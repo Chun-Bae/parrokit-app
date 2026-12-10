@@ -1,6 +1,8 @@
 // 단어 복습 일정(5차 358). 간격·쉬움 계수는 눈으로 보기 어려운 규칙이라
 // 여기에 묶어 둔다. 전에는 다른 테스트들이 일부만 스쳐 지나갔다.
 
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/content/word_review_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -109,6 +111,29 @@ void main() {
       final mine = await WordReviewStore.loadAll('me');
       expect(mine['w1']?.step, 1);
       expect(await WordReviewStore.loadAll('other'), isEmpty);
+    });
+
+    // 깨진 줄 하나 때문에 나머지를 잃지 않는다(정리 잡 반복 942). 읽을 때
+    // `entry.key is String && entry.value is Map`으로 거르는데, 테스트는 다 멀쩡한
+    // 기록만 넣어서 `&&`를 `||`로 바꿔도 통과했다 - 바뀌면 깨진 줄에서 터져 **빈
+    // 기록을 돌려주고, 그다음 복습 한 번이 그 빈 기록 위에 저장돼 복습 기록이 통째로
+    // 사라진다.**
+    test('값이 맵이 아닌 줄은 건너뛰고 나머지 기록은 그대로 읽는다', () async {
+      SharedPreferences.setMockInitialValues({
+        WordReviewStore.book.keyFor('me'): jsonEncode({
+          'broken': '깨진 값',
+          'w1': {'step': 2, 'intervalDays': 3},
+        }),
+      });
+
+      final all = await WordReviewStore.loadAll('me');
+      expect(all.keys, ['w1']);
+      expect(all['w1']?.step, 2);
+
+      // 그 뒤에 복습해도 w1은 남는다.
+      await WordReviewStore.record('me', 'w2',
+          rating: ReviewRating.known, now: DateTime(2026, 12, 10));
+      expect((await WordReviewStore.loadAll('me')).keys, {'w1', 'w2'});
     });
   });
 
