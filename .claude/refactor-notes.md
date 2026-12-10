@@ -22325,3 +22325,30 @@ lib은 손대지 않았다.
 
 lib은 손대지 않았다.
 analyze 깨끗, 전체 테스트 5769개 통과(작업 폴더에 같이 있는 단어 게임 고르기 시트 작업 포함, 그것은 커밋하지 않았다). 푸시하지 않았다.
+
+## 반복 943 — `q30` 이어서: 자막 구간 믹스인의 경계 넷을 묶는다, 결함 후보 하나를 찾았다 (테스트만)
+
+**`q30`**(그동안 빠졌던 파일): `edit_segment_mixin`에 지난 자 셋(`>=`·`<=` 밀기 10, `>`·`<` 넓히기 28, `&&`·`||` 뒤바꾸기 15)을 53곳. 잡힘 22, **살아남음 31**, 전부 되돌림 확인. 결과는 scratchpad `q30/results.txt`.
+- 묶음 11곳(`edit_segment_mixin_test.dart`에 테스트 4개, 열한 곳 다 잡힌다):
+  - 없는 자리 가드 일곱(`index >= segmentForms.length`를 `>`로 넷, `||`를 `&&`로 셋 — 범위 쓰기·시작 끌기·끝 끌기·검사) — 없는 자리를 5·9·-1로만 봤다. 바뀌면 **자리 수와 꼭 같은 번호에서 조용히 돌아서지 않고 터진다**
+  - `_maxDurationMs`의 `ms > 0` — 바뀌면 영상 길이 칸이 '0'(아직 모름)일 때 **끝을 끌어도 제 시작 + 50ms에 붙어 움직이지 않는다**
+  - `validateSegmentAt`의 `startMs < 0 || endMs < 0` 둘 — 검사 테스트가 다 1초부터였다. `<= 0`이 되면 **영상 맨 앞(00:00.000)에서 시작하는 구간마다 '구간 시간 형식을 다시 확인해 주세요.'가 뜬다**
+  - `adjustReasonFor`의 `endMs > upperBound` — `>=`가 되면 끝이 영상 끝과 꼭 같을 때 겹쳐서 옮긴 것을 **'영상 길이에 맞춰 B를 옮겼어요'라고 틀리게 말한다**
+- 같은 뜻(묶을 것 없음, 19): 같은 값을 다시 넣는 가두기(`if (x < bound) x = bound` 꼴 일곱), 개수 맞추기의 바깥 `if` 둘(안쪽 `while`이 같은 조건), 스냅숏 길이 비교 둘과 `_syncSnapshotAt`·`_writeSegmentRange`의 가드 다섯(유효한 번호로만 불리고, 스냅숏은 읽는 곳이 없다 — 아래), `startMs < 0 && endMs < 0`(음수는 나오지 않는다 — 아래), `clamp` 뒤의 `adjustedEnd <= adjustedStart` 둘(아래)
+- 묶지 않음(1): `upperBound < lowerBound`를 `<=`로 — 둘이 꼭 같을 때만 다른데, 그때 지금 코드는 아래 결함대로 던진다. 지금 동작(던짐)을 테스트로 못 박지 않았다
+
+**찾은 결함 후보(고치지 않았다 — 동작이 바뀐다, 사용자 결정)**
+- `validateSegmentAt`: 앞 구간의 끝과 뒤 구간의 시작 사이가 **100~149ms**면 가운데 구간을 검사할 때 `adjustedEnd.clamp(adjustedStart + gapMs, upperBound)`가 아래가 위보다 커서 `ArgumentError`(`Invalid argument(s): 1100`)를 던진다. 실제 코드로 쟀다(앞 끝 1.000, 뒤 시작 1.100·1.110·1.149는 던지고, 1.050과 1.150은 안 던진다). 시각 칸을 고치거나 끌 때 불리므로, 그 자리에서는 **보정도 알림도 없이 멈춘다**. 틈이 100ms 아래면 `upperBound < lowerBound` 갈래가 위를 넓혀 주는데, 0~49ms 남는 경우만 빠져 있다
+
+**쓰는 곳이 없는 코드 후보(지우지 않았다)**
+- `_segmentSnapshots`·`_SegmentRangeSnapshot`: 더하고 빼고 덮어쓰기만 하고 **값을 읽는 곳이 없다**(`_syncSnapshotAt`도 그 목록만 고친다)
+- `validateSegmentAt`의 `clamp` 뒤 `if (adjustedEnd <= adjustedStart)` 두 덩어리: `clamp`가 통과하면 늘 `adjustedEnd >= adjustedStart + gapMs`라 들어가지 않는다(위 결함의 경우를 받으려던 것으로 보이나 `clamp`가 먼저 던진다)
+- `validateSegmentAt`의 `startMs < 0 || endMs < 0` 갈래: 시각은 `^\d{2}:\d{2}\.\d{3}$`로만 읽혀 음수가 나오지 않는다
+
+**`q29` 이어 돌리기**: 106번째부터 139번째까지 34곳을 더 돌았다(275곳 중 139). 살아남음 2(`audio_bg` #1, `native_player` #1 — 다음 반복에서 따진다), 멈춤 1(`app_input_theme` #1). 남은 136곳은 이어 돈다.
+
+lib은 손대지 않았다.
+
+analyze 깨끗, 전체 테스트 5773개 통과(작업 폴더에 같이 있는 단어 게임 고르기 시트 작업 포함, 그것은 커밋하지 않았다). 푸시하지 않았다.
+
+**여기서 잠시 멈춤(2026-12-10)**: 사용자가 한동안 단어 게임 만들기에 집중하자고 해서 정리 잡을 멈춘다. 다시 시작할 때는 `q29`를 140번째(`iap_provider` #1 다음)부터 이어 돌리고, `q30`은 `clip_player_view_model`(`&&`/`||` 21)·`community_provider` 차례다. `q29`에서 살아남은 `native_player` #1(`nativePlayerSupported`)은 테스트 기계가 iOS가 아니라 '지원 안 함'으로 묶을 수 있고, `audio_bg` #1은 진짜 just_audio 플레이어가 있어야 닿아 못 묶는다.

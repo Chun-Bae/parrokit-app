@@ -93,6 +93,25 @@ void main() {
       host.updateSegmentRange(-1, startMs: 0, endMs: 1);
       expect(host.notified, before);
     });
+
+    // 자리 수와 꼭 같은 번호도 없는 자리다(정리 잡 반복 943). 없는 자리는 5·9·-1로만
+    // 봐서 `index >= segmentForms.length`를 `>`로 바꿔도 통과했다 - 바뀌면 **마지막
+    // 다음 번호에서 조용히 돌아서지 않고 터진다**(구간을 지운 직후 옛 번호로 불릴 때).
+    test('자리 수와 꼭 같은 번호도 없는 자리로 본다(범위 쓰기·끌기·검사)', () {
+      host.ensureSegmentFormsLength(2);
+      put(0, 1000, 2000);
+      put(1, 3000, 4000);
+      final n = host.segmentForms.length;
+      final before = host.notified;
+
+      host.updateSegmentRange(n, startMs: 0, endMs: 1);
+      host.adjustSegmentStartConstrained(n, 100);
+      host.adjustSegmentEndConstrained(n, 100);
+      expect(host.validateSegmentAt(n), isTrue);
+
+      expect(host.notified, before);
+      expect(ranges(), [(t(1000), t(2000)), (t(3000), t(4000))]);
+    });
   });
 
   group('시작 끌기', () {
@@ -155,6 +174,15 @@ void main() {
       host.adjustSegmentEndConstrained(0, -5000);
       expect(ranges()[0], (t(1000), t(1050)));
     });
+
+    // 길이 칸이 '0'이면 모르는 것이다(정리 잡 반복 943). `ms > 0`을 `>= 0`으로 바꿔도
+    // 통과했다 - 바뀌면 영상 길이를 읽기 전(0)에는 **끝을 끌어도 제 시작 + 50ms에
+    // 붙어 움직이지 않는다.**
+    test("영상 길이 칸이 '0'이면 모르는 것으로 보고 막지 않는다", () {
+      host.durationCtl.text = '0';
+      host.adjustSegmentEndConstrained(1, 5000);
+      expect(ranges()[1], (t(3000), t(9000)));
+    });
   });
 
   group('검사', () {
@@ -193,6 +221,34 @@ void main() {
       expect(host.validateSegmentAt(1), isTrue);
       expect(host.segmentForms[1].startCtl.text, '1초');
       expect(host.validateSegmentAt(9), isTrue);
+    });
+
+    // 0은 잘못된 시각이 아니다(정리 잡 반복 943). 검사 테스트가 다 1초부터라
+    // `startMs < 0 || endMs < 0`을 `<= 0`으로 바꿔도 통과했다 - 바뀌면 **영상 맨
+    // 앞(00:00.000)에서 시작하는 구간마다 '시간 형식을 다시 확인해 주세요'가 뜬다.**
+    test('0에서 시작하는 구간은 형식 오류가 아니다', () {
+      put(0, 0, 2000);
+      expect(host.validateSegmentAt(0), isTrue);
+      expect(ranges()[0], (t(0), t(2000)));
+
+      // 끝도 0이면 형식 오류가 아니라 끝을 시작 + 50ms로 옮긴다.
+      put(0, 0, 0);
+      expect(host.validateSegmentAt(0), isTrue);
+      expect(ranges()[0], (t(0), t(50)));
+    });
+
+    // 끝이 영상 끝과 꼭 같으면 영상 길이 탓이 아니다. `endMs > upperBound`를
+    // `>=`로 바꿔도 통과했다 - 바뀌면 앞 구간과 겹쳐서 옮긴 것인데 **'영상 길이에
+    // 맞춰 B를 옮겼어요'라고 틀린 까닭을 말한다.**
+    test('옮긴 까닭: 끝이 영상 끝과 꼭 같으면 겹침, 넘으면 영상 길이', () {
+      expect(
+          EditSegmentMixin.adjustReasonFor(500, 3000, 1050, 3000,
+              upperIsVideoEnd: true),
+          '앞뒤 구간과 겹치지 않게 시각을 옮겼어요.');
+      expect(
+          EditSegmentMixin.adjustReasonFor(500, 3001, 1050, 3000,
+              upperIsVideoEnd: true),
+          '영상 길이에 맞춰 B를 옮겼어요.');
     });
   });
 
