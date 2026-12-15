@@ -103,6 +103,11 @@ class CommunityProvider with ChangeNotifier {
 
   AppUser? getCachedUser(String uid) => _userCache[uid];
 
+  /// 글쓴이의 지금 이름·사진을 읽어 둔다.
+  ///
+  /// 공개 프로필(`profiles/{uid}`)을 읽는다(2026-12-15). 남의 `users/{uid}`는
+  /// 이제 주인만 읽어서, 전처럼 읽으면 모두 실패해 늘 글에 박힌 옛 이름이 보인다.
+  /// 프로필이 없으면 계정을 지운 사람이다('알 수 없음').
   Future<void> _fetchMissingUsers(Iterable<String> uids) async {
     final missingUids = uids
         .where((uid) => !_userCache.containsKey(uid) && uid.isNotEmpty)
@@ -111,7 +116,7 @@ class CommunityProvider with ChangeNotifier {
 
     await Future.wait(missingUids.map((uid) async {
       try {
-        final user = await _userService.loadUserDocument(uid: uid);
+        final user = await _userService.loadPublicProfile(uid: uid);
         if (user != null) {
           _userCache[uid] = user;
         } else {

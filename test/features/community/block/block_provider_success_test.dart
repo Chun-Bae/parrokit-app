@@ -41,12 +41,19 @@ void main() {
   late _Users users;
   late BlockProvider provider;
 
-  Future<void> person(String uid, String name, {List<String>? blocked}) =>
-      firestore.collection('users').doc(uid).set({
-        'displayName': name,
-        'photoUrl': 'https://img/$uid',
-        if (blocked != null) 'blockedUserIds': blocked,
-      });
+  // 사람 문서와, 서버(mirrorPublicProfile)가 옮겨 두는 공개 프로필을 같이
+  // 만든다. 남을 찾을 때는 공개 프로필만 읽는다(users/{uid}는 주인만 읽는다).
+  Future<void> person(String uid, String name, {List<String>? blocked}) async {
+    await firestore.collection('users').doc(uid).set({
+      'displayName': name,
+      'photoUrl': 'https://img/$uid',
+      if (blocked != null) 'blockedUserIds': blocked,
+    });
+    await firestore
+        .collection('profiles')
+        .doc(uid)
+        .set({'displayName': name, 'photoUrl': 'https://img/$uid'});
+  }
 
   Future<List<String>> serverBlocked() async {
     final data = (await firestore.collection('users').doc('me').get()).data()!;

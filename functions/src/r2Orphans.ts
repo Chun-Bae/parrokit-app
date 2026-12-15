@@ -14,14 +14,45 @@
  * 사람이나 읽기가 한 번 실패한 사람의 파일이 날아간다. **되돌릴 수 없는 삭제라
  * 모르는 쪽은 전부 '건드리지 않는다'로 둔다.**
  *
- * 지우는 범위는 `userObjects.ts`의 접두사뿐이다. 공개 글 사진과 프로필 사진은
- * 애초에 담기지 않으므로 이 함수가 지울 수 없다.
+ * 지우는 범위는 `userObjects.ts`의 좁은 접두사(userObjectPrefixes)다. 공개 글
+ * 사진과 프로필 사진은 담기지 않는다 - 1.0.5로 탈퇴한 사람은 글이 아직 남아
+ * 그 사진을 박아 두고 있다.
+ *
+ * **예외는 하나다(A2).** 새 `deleteAccount`는 글·댓글을 먼저 지우고 파일을
+ * 지운다. 거기서 파일을 못 지우면 `r2_orphans/{uid}`에 `contentDeleted: true`를
+ * 적는다. 그 사람은 사진을 가리킬 글이 없으므로 탈퇴 목록 전부
+ * (accountObjectPrefixes)를 치운다. 그래도 위의 '둘 다 없을 때만'은 똑같이
+ * 지킨다. 표시를 못 읽으면 좁게 치운다.
  */
 
 import * as admin from "firebase-admin";
 import {onSchedule} from "firebase-functions/v2/scheduler";
 import {r2DeleteKeys, r2List, r2Secrets} from "./r2Client";
 import {sweepTargets} from "./userObjects";
+
+/**
+ * 글·댓글까지 지운 뒤 파일을 못 지운 사람(`r2_orphans/{uid}.contentDeleted`).
+ *
+ * 읽다가 터지면 빈 목록이다. 모르면 좁게 치운다.
+ *
+ * @param {admin.firestore.Firestore} db Firestore
+ * @return {Promise<Set<string>>} 넓게 치워도 되는 사람
+ */
+async function contentDeletedUids(
+  db: admin.firestore.Firestore
+): Promise<Set<string>> {
+  try {
+    const snapshot = await db
+      .collection("r2_orphans")
+      .where("contentDeleted", "==", true)
+      .select()
+      .get();
+    return new Set(snapshot.docs.map((doc) => doc.id));
+  } catch (error) {
+    console.warn("[R2] orphan sweep: contentDeleted 표시를 못 읽었다", error);
+    return new Set();
+  }
+}
 
 /**
  * 한 번에 보는 사람 수. 넘으면 다음 차례로 넘긴다.
@@ -85,9 +116,9 @@ export const cleanupOrphanUserObjects = onSchedule(
       ...(await r2List("users/")).map((object) => object.key),
       ...(await r2List("caption-inputs/")).map((object) => object.key),
     ];
-    const targets = sweepTargets(keys);
-
     const db = admin.firestore();
+    const targets = sweepTargets(keys, await contentDeletedUids(db));
+
     const auth = admin.auth();
     let checked = 0;
     let goneUids = 0;

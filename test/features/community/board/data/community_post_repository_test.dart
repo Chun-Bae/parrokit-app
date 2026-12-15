@@ -45,7 +45,7 @@ void main() {
   setUp(() async {
     fs = FakeFirebaseFirestore();
     repo = CommunityRepository(firestore: fs);
-    await fs.collection('users').doc('a1').set({'displayName': '새이름'});
+    await fs.collection('profiles').doc('a1').set({'displayName': '새이름'});
   });
 
   group('한 글', () {

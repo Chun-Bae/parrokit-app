@@ -39,6 +39,11 @@ class CommunityRepository
       _functionsOverride ?? FirebaseFunctions.instance;
   final Map<String, String> _authorNicknameCache = {};
 
+  /// 글쓴이들의 지금 닉네임. 공개 프로필(`profiles/{uid}`)에서 읽는다.
+  ///
+  /// 전에는 `users`를 whereIn으로 읽었다(2026-12-15에 바꿨다). 그 문서는 이제
+  /// 주인만 읽어서(email·fcmTokens가 있다), 남이 한 명이라도 섞이면 **조회가
+  /// 통째로 거절되고 글·댓글 목록이 안 뜬다.**
   @override
   Future<Map<String, String>> _getAuthorNicknames(Set<String> authorIds) async {
     final nicknames = <String, String>{};
@@ -63,10 +68,19 @@ class CommunityRepository
     for (var i = 0; i < idsList.length; i += 10) {
       final end = i + 10 > idsList.length ? idsList.length : i + 10;
       final chunk = idsList.sublist(i, end);
-      final snap = await _firestore
-          .collection('users')
-          .where(FieldPath.documentId, whereIn: chunk)
-          .get();
+      final QuerySnapshot<Map<String, dynamic>> snap;
+      try {
+        snap = await _firestore
+            .collection(publicProfilesCollection)
+            .where(FieldPath.documentId, whereIn: chunk)
+            .get();
+      } catch (e) {
+        // 지금 이름 붙이기는 덤이다. 못 읽어도 글에 박힌 이름으로 목록은
+        // 띄운다 - 공개 프로필 규칙이 아직 안 나갔거나 잠깐 끊겼을 때 글·댓글
+        // 목록이 통째로 안 뜨면 안 된다. 담아 두지 않아서 다음에 다시 묻는다.
+        AppLogger.w('[CommunityRepository] 글쓴이 이름을 읽지 못함: $e');
+        continue;
+      }
 
       for (final doc in snap.docs) {
         final displayName = doc.data()[displayNameField] as String?;

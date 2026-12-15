@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/features/community/shared/presentation/comment_input_text.dart';
 import 'package:parrokit/features/community/shared/presentation/comment_list_scroll.dart';
+import 'package:parrokit/features/community/shared/presentation/community_write_gate.dart';
 import 'package:parrokit/features/community/shared/presentation/widgets/post_action_taps.dart';
 import 'package:parrokit/features/community/shell/presentation/providers/community_provider.dart';
 import 'package:provider/provider.dart';
@@ -16,6 +17,7 @@ import 'package:provider/provider.dart';
 /// 하는 일은 차례까지 그대로 옮겼다.
 /// 1. 빈칸을 걷고, 비었으면 나서지 않는다
 /// 2. 로그인하지 않았으면 안내만 하고 돌아선다 — **칸은 아직 안 비운다**
+///    거를 말이 있거나 커뮤니티 약속에 동의하지 않아도 같다(2026-12-15)
 /// 3. 칸을 비우고 포커스를 푼다(빨라 보이려고 미리 한다)
 /// 4. 보낸다
 /// 5. 됐으면 목록을 맨 아래로, 안 됐으면 **쓴 글을 돌려주고** 알린다
@@ -36,6 +38,13 @@ mixin CommentSubmit<T extends StatefulWidget> on CommentListScroll<T> {
 
     final user = signedInUserOrNotify(context);
     if (user == null) return;
+
+    // 거를 말과 커뮤니티 약속 동의(애플 1.2). 칸은 아직 안 비운다 - 막히면
+    // 쓴 글을 고쳐 다시 보내야 한다.
+    if (!await passCommunityWriteGate(context, uid: user.id, texts: [text]) ||
+        !mounted) {
+      return;
+    }
 
     controller.clear();
     focusNode.unfocus();

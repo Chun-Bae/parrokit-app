@@ -18,6 +18,7 @@ import 'package:parrokit/data/models/comment.dart';
 import 'package:parrokit/features/community/shared/presentation/comment_edit_dialog.dart';
 import 'package:parrokit/features/community/shared/presentation/community_delete_confirm.dart';
 import 'package:parrokit/features/community/shared/presentation/community_delete_text.dart';
+import 'package:parrokit/features/community/shared/presentation/community_write_gate.dart';
 import 'package:parrokit/features/community/shared/presentation/widgets/community_block_actions.dart';
 import 'package:parrokit/features/community/shared/presentation/widgets/community_options_sheet.dart';
 import 'package:parrokit/features/community/shared/presentation/widgets/community_report_actions.dart';
@@ -89,6 +90,12 @@ Future<void> _editComment(
     reply: comment.parentId != null,
   );
   if (next == null || !context.mounted) return;
+  // 고친 글도 남에게 보인다. 올릴 때와 같은 문을 지난다(애플 1.2).
+  if (!await passCommunityWriteGate(context,
+          uid: comment.authorId, texts: [next]) ||
+      !context.mounted) {
+    return;
+  }
   final edited = await provider.updateComment(postId, comment.id, next);
   if (!context.mounted) return;
   showToast(edited ? commentEditedMessage : commentEditFailedMessage);

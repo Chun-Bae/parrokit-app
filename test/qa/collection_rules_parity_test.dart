@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/content/progress_cloud_sync.dart';
 import 'package:parrokit/core/content/sentence_cloud_store.dart';
 import 'package:parrokit/core/content/word_cloud_store.dart';
+import 'package:parrokit/data/models/user.dart';
 import 'package:parrokit/features/community/shell/data/community_collections.dart';
 
 /// 상수로 넘기는 컬렉션(이름 → 값). 새 상수를 쓰면 여기에 더해야 아래가 지나간다.
@@ -30,6 +31,8 @@ const _constants = {
   // 문장·단어·진도 저장소 안에서는 제 상수를 `collection`으로 부른다.
   'FirestoreWordCloud.collection': FirestoreWordCloud.collection,
   'ProgressCloudSync.collection': ProgressCloudSync.collection,
+  // 남에게 보이는 공개 프로필(2026-12-15). users/{uid}는 주인만 읽는다.
+  'publicProfilesCollection': publicProfilesCollection,
 };
 
 /// 값을 받아 넘기는 자리: 그 파일 안의 `collection`(저장소 제 상수)과 라이브러리

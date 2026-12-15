@@ -1,14 +1,16 @@
 // 공유 문장을 올린 사람의 프로필 사진(5차 338, 사용자 요청).
 //
-// 공유 문서에는 올린 사람의 uid와 그때 닉네임만 들어 있다. 사진은 users/{uid}의
-// photoUrl에 있다. 문장 하나를 볼 때마다 읽으면 같은 사람을 여러 번 읽게 되니
-// 한 번 읽은 것은 들고 있는다(앱을 켜 둔 동안만).
+// 공유 문서에는 올린 사람의 uid와 그때 닉네임만 들어 있다. 사진은 공개 프로필
+// profiles/{uid}의 photoUrl에서 읽는다. 문장 하나를 볼 때마다 읽으면 같은 사람을
+// 여러 번 읽게 되니 한 번 읽은 것은 들고 있는다(앱을 켜 둔 동안만).
 //
-// 남의 users 문서는 로그인했으면 읽을 수 있다(firestore.rules: allow read if
-// request.auth != null). 못 읽으면 기본 아이콘으로 둔다.
+// 전에는 users/{uid}를 읽었다. 그 문서에는 email·fcmTokens가 있어서 2026-12-15에
+// 주인만 읽게 좁혔고, 남에게 보일 이름·사진은 서버 함수 mirrorPublicProfile이
+// profiles/{uid}에 옮겨 둔다(앱은 쓰지 못한다). 못 읽으면 기본 아이콘으로 둔다.
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
+import 'package:parrokit/data/models/user.dart' show publicProfilesCollection;
 
 class AuthorProfiles {
   AuthorProfiles._();
@@ -54,7 +56,7 @@ class AuthorProfiles {
     if (_cache.containsKey(id)) return _cache[id];
     try {
       final db = firestore ?? FirebaseFirestore.instance;
-      final doc = await db.collection('users').doc(id).get();
+      final doc = await db.collection(publicProfilesCollection).doc(id).get();
       final url = (doc.data()?['photoUrl'] as String?)?.trim();
       return _cache[id] = (url == null || url.isEmpty) ? null : url;
     } catch (_) {

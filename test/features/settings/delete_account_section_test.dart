@@ -67,8 +67,12 @@ void main() {
 
   testWidgets('누르면 되돌릴 수 없다고 묻기만 하고, 아직 탈퇴하지 않는다', (tester) async {
     await ask(tester);
+    // 탈퇴해도 스토어 구독은 끝나지 않는다. 그걸 함께 알린다(애플 5.1.1(v)).
     expect(
-        find.text('탈퇴하면 모든 데이터가 지워지고 되돌릴 수 없어요.\n정말 탈퇴할까요?'), findsOneWidget);
+        find.text('탈퇴하면 모든 데이터가 지워지고 되돌릴 수 없어요.\n'
+            '구독은 스토어에서 따로 해지해야 해요.\n'
+            '정말 탈퇴할까요?'),
+        findsOneWidget);
     expect(find.widgetWithText(TextButton, '취소'), findsOneWidget);
     expect(find.widgetWithText(TextButton, '탈퇴'), findsOneWidget);
     expect(user.deletes, 0);

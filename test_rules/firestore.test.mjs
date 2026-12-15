@@ -24,6 +24,11 @@ import {
   addDoc,
   collection,
   serverTimestamp,
+  getDocs,
+  query,
+  where,
+  documentId,
+  limit,
 } from "firebase/firestore";
 import { makeTestEnv, seed, post, comment } from "./helpers.mjs";
 
@@ -525,4 +530,98 @@ test("구독 칸을 건드리지 않는 수정은 그대로 된다", async () =>
   await assertSucceeds(
     updateDoc(doc(bob(), "users/bob"), { nickname: "밥2" })
   );
+});
+
+// ------------------------------------------------- 남의 사람 문서·공개 프로필
+
+// users/{uid}에는 email과 fcmTokens가 있다. 전에는 로그인한 누구나 읽었다.
+test("사람 문서는 주인만 읽는다", async () => {
+  await seed(testEnv, (db) =>
+    setDoc(doc(db, "users/bob"), { displayName: "밥", email: "bob@example.com" })
+  );
+  await assertSucceeds(getDoc(doc(bob(), "users/bob")));
+  await assertFails(getDoc(doc(alice(), "users/bob")));
+  await assertFails(getDoc(doc(stranger(), "users/bob")));
+});
+
+// 부모 규칙을 좁혀도 하위 컬렉션은 저마다 match가 있어 그대로여야 한다.
+test("주인은 자기 하위 컬렉션을 그대로 읽고 쓴다", async () => {
+  await seed(testEnv, (db) => setDoc(doc(db, "users/bob"), { displayName: "밥" }));
+  await assertSucceeds(setDoc(doc(bob(), "users/bob/likes/p1"), { createdAt: 1 }));
+  await assertSucceeds(getDoc(doc(bob(), "users/bob/likes/p1")));
+  await assertSucceeds(getDoc(doc(bob(), "users/bob/notifications/n1")));
+  await assertSucceeds(
+    setDoc(doc(bob(), "users/bob/progress/xp"), { value: "{}", updatedAt: 1 })
+  );
+  await assertFails(getDoc(doc(alice(), "users/bob/likes/p1")));
+});
+
+// 커뮤니티 약속 동의는 주인이 자기 문서에 남긴다.
+test("주인은 커뮤니티 약속 동의 시각을 자기 문서에 쓸 수 있다", async () => {
+  await seed(testEnv, (db) => setDoc(doc(db, "users/bob"), { displayName: "밥" }));
+  await assertSucceeds(
+    setDoc(doc(bob(), "users/bob"),
+      { communityTermsAcceptedAt: serverTimestamp() }, { merge: true })
+  );
+  await assertFails(
+    setDoc(doc(alice(), "users/bob"),
+      { communityTermsAcceptedAt: serverTimestamp() }, { merge: true })
+  );
+});
+
+test("공개 프로필은 로그인한 누구나 읽고, 목록으로도 읽는다", async () => {
+  await seed(testEnv, async (db) => {
+    await setDoc(doc(db, "profiles/bob"), { displayName: "밥", photoUrl: null });
+    await setDoc(doc(db, "profiles/carol"), { displayName: "캐럴", photoUrl: null });
+  });
+  await assertSucceeds(getDoc(doc(alice(), "profiles/bob")));
+  await assertSucceeds(
+    getDocs(query(collection(alice(), "profiles"),
+      where(documentId(), "in", ["bob", "carol"])))
+  );
+  await assertSucceeds(
+    getDocs(query(collection(alice(), "profiles"),
+      where("displayName", "==", "밥"), limit(1)))
+  );
+  await assertFails(getDoc(doc(stranger(), "profiles/bob")));
+});
+
+test("공개 프로필은 앱이 쓰지 못한다(주인이어도)", async () => {
+  await assertFails(setDoc(doc(bob(), "profiles/bob"), { displayName: "밥" }));
+  await assertFails(setDoc(doc(alice(), "profiles/bob"), { displayName: "가짜" }));
+  await seed(testEnv, (db) => setDoc(doc(db, "profiles/bob"), { displayName: "밥" }));
+  await assertFails(updateDoc(doc(bob(), "profiles/bob"), { displayName: "밥2" }));
+  await assertFails(deleteDoc(doc(bob(), "profiles/bob")));
+});
+
+// ------------------------------------------------- 공유 문장 신고(2026-12-15)
+const sentenceReport = (over = {}) => ({
+  reporterId: "alice",
+  targetType: "sentence",
+  sentenceId: "s1",
+  targetAuthorId: "bob",
+  reason: "abuse",
+  createdAt: serverTimestamp(),
+  ...over,
+});
+
+test("둘러보기 문장을 자기 이름으로 신고할 수 있다", async () => {
+  await assertSucceeds(addDoc(collection(alice(), "reports"), sentenceReport()));
+});
+
+test("문장 신고는 sentenceId만 갖고, 글 신고는 sentenceId를 못 갖는다", async () => {
+  await assertFails(addDoc(collection(alice(), "reports"),
+    sentenceReport({ sentenceId: "" })));
+  await assertFails(addDoc(collection(alice(), "reports"),
+    (({ sentenceId, ...rest }) => rest)(sentenceReport())));
+  await assertFails(addDoc(collection(alice(), "reports"),
+    sentenceReport({ postId: "p1" })));
+  await assertFails(addDoc(collection(alice(), "reports"),
+    sentenceReport({ commentId: "c1" })));
+  await assertFails(addDoc(collection(alice(), "reports"),
+    report({ sentenceId: "s1" })));
+  await assertFails(addDoc(collection(bob(), "reports"), sentenceReport()));
+  // 글 신고에서 postId를 빼면 안 된다(hasAll에서 postId가 빠졌어도).
+  await assertFails(addDoc(collection(alice(), "reports"),
+    (({ postId, ...rest }) => rest)(report())));
 });

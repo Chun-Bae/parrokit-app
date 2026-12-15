@@ -40,14 +40,21 @@ void main() {
   });
 
   test('앱이 가리키는 문서가 현행 쪽이다', () {
+    // 주소는 2026-12-15부터 legal_links.dart 한 곳에 둔다. 더보기는 그 이름을
+    // 쓴다.
     final info = File(
       'lib/features/settings/more/presentation/sections/info_section.dart',
     ).readAsStringSync();
+    final links = File('lib/core/shared/legal_links.dart').readAsStringSync();
     // 2025-11-20 옛 쪽에는 약관 자리에 개인정보처리방침이 한 번 더 들어
     // 있었고, 시행일도 비어 있었다(5차).
     expect(info.contains('2025-11-20'), isFalse,
         reason: '옛 문서를 가리키면 안 된다');
-    expect(info, contains('421b6c6245ad813f8060ce2b10735561')); // 방침
-    expect(info, contains('421b6c6245ad81c48b1ed73a4c6ed4a7')); // 약관
+    expect(links.contains('2025-11-20'), isFalse,
+        reason: '옛 문서를 가리키면 안 된다');
+    expect(info, contains('appPrivacyUrl'));
+    expect(info, contains('appTermsUrl'));
+    expect(links, contains('421b6c6245ad813f8060ce2b10735561')); // 방침
+    expect(links, contains('421b6c6245ad81c48b1ed73a4c6ed4a7')); // 약관
   });
 }

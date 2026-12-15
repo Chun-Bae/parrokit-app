@@ -10,10 +10,18 @@ import 'package:provider/provider.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
 
+/// 글·댓글·공유 문장 옵션의 '차단'.
+///
+/// 차단하면 보통은 커뮤니티 첫 화면으로 돌아간다(차단한 사람의 글 화면에 남지
+/// 않게). [onBlocked]를 주면 그 대신 그것을 부른다 - 둘러보기 문장 상세처럼
+/// 시트 안에서 차단할 때는 시트만 닫으면 된다(2026-12-15). [notify]는 실패를
+/// 알리는 자리다. 시트 안에서는 토스트가 시트 뒤에 가려서 시트 안에 띄운다.
 CommunityOptionAction buildCommunityBlockAction({
   required BuildContext context,
   required String targetUid,
   required String? targetDisplayName,
+  Future<void> Function()? onBlocked,
+  void Function(String message)? notify,
 }) {
   return CommunityOptionAction(
     label: '차단',
@@ -61,11 +69,15 @@ CommunityOptionAction buildCommunityBlockAction({
       if (!context.mounted) return;
 
       if (!success) {
-        showToast(
+        (notify ?? showToast)(
             context.read<BlockProvider>().errorMessage ?? blockFailedMessage);
         return;
       }
 
+      if (onBlocked != null) {
+        await onBlocked();
+        return;
+      }
       showToast(blockedMessage);
       context.go(AppRoutes.communityPath);
     },

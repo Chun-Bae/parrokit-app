@@ -45,6 +45,14 @@ const String unreadNotificationCountField = 'unreadNotificationCount';
 /// 본다.
 const String displayNameField = 'displayName';
 
+/// 남에게 보이는 프로필 컬렉션. `profiles/{uid}`(2026-12-15).
+///
+/// `users/{uid}`는 email·fcmTokens가 있어 **주인만 읽는다**(firestore.rules).
+/// 글쓴이 이름·사진처럼 남의 것을 보여 줄 때는 여기를 읽는다. 앱은 쓰지
+/// 못하고, 서버 함수 `mirrorPublicProfile`이 사람 문서의 [displayNameField]와
+/// `photoUrl`을 같은 이름으로 옮겨 둔다. 사람 문서가 지워지면 같이 지워진다.
+const String publicProfilesCollection = 'profiles';
+
 const String guestAccountId = 'guest';
 
 /// 이 계정의 것을 **서버에 둘지**. 아니면 이 기기에만 둔다.

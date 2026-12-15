@@ -301,9 +301,10 @@ void main() {
       expect(inItem('w1', named('공감 1')), findsOneWidget);
     });
 
-    // 이름을 바꾸면 옛 글에도 새 이름이 보여야 한다.
+    // 이름을 바꾸면 옛 글에도 새 이름이 보여야 한다. 남의 이름은 공개
+    // 프로필(profiles)에서 읽는다(users/{uid}는 주인만 읽는다).
     testWidgets('글에 박힌 이름이 아니라 지금 이름으로 보인다(나도, 남도)', (tester) async {
-      await users.collection('users').doc('other').set({
+      await users.collection('profiles').doc('other').set({
         'id': 'other',
         'displayName': '지금 그 사람 이름',
       });

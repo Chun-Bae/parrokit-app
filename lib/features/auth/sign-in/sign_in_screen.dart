@@ -1,5 +1,6 @@
 import 'package:parrokit/features/auth/auth_result_text.dart';
 import 'package:parrokit/features/auth/auth_input_text.dart';
+import 'package:parrokit/features/auth/legal_consent_notice.dart';
 import 'package:parrokit/core/shared/utils/user_error_message.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -224,6 +225,8 @@ class _SignInScreenState extends State<SignInScreen> {
                           label: '애플로 로그인', onTap: _onAppleSignIn),
                     ],
                   ),
+                  const SizedBox(height: 32),
+                  const LegalConsentNotice(action: '로그인하면'),
                 ],
               ),
             ),

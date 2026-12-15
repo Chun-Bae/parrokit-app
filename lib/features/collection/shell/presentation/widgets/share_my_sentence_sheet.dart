@@ -16,6 +16,7 @@ import 'package:parrokit/core/content/shared_sentence_repository.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
+import 'package:parrokit/features/community/shared/presentation/community_write_gate.dart';
 
 /// 내 문장 공유 시트를 연다.
 Future<void> showShareMySentenceSheet(
@@ -113,6 +114,15 @@ class _ShareMySentenceSheetState extends State<ShareMySentenceSheet> {
     final isPublished = published.contains(sentence.id);
     if (!isPublished && widget.authorName.trim().isEmpty) {
       _say(sentenceShareNeedsNickname);
+      return;
+    }
+    // 공개하기 전에 거를 말과 커뮤니티 약속 동의(애플 1.2).
+    if (!isPublished &&
+        (!await passCommunityWriteGate(context,
+                uid: widget.accountId,
+                texts: sharedSentenceTexts(sentence),
+                onBlocked: _say) ||
+            !mounted)) {
       return;
     }
     final ok = await showDialog<bool>(

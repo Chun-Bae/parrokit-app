@@ -36,7 +36,7 @@ void main() {
           ).toJson());
 
   Future<void> user(String id, String? name) =>
-      db.collection('users').doc(id).set({'displayName': name});
+      db.collection('profiles').doc(id).set({'displayName': name});
 
   Future<Map<String, String>> names() async => {
         for (final p in (await repo.getPosts(limit: 50)).posts)

@@ -3,6 +3,7 @@ import 'package:parrokit/core/shared/utils/action_failed_text.dart';
 import 'package:flutter/foundation.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
 import 'package:parrokit/core/shared/utils/user_error_message.dart';
+import 'package:parrokit/core/content/shared_sentence_repository.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/data/models/user.dart';
 import 'package:parrokit/features/community/block/data/repositories/block_repository_impl.dart';
@@ -154,6 +155,10 @@ class BlockProvider extends ChangeNotifier {
 
   Future<void> _syncCurrentUser(AppUser user) async {
     await _userProvider.updateUser(user);
+    // 둘러보기 문장도 차단한 사람 것을 뺀다(SharedSentenceRepository가 읽을 때
+    // 내 차단 목록으로 거른다). 목록에 다시 읽으라고 알린다 - 안 그러면 다시
+    // 열 때까지 방금 차단한 사람의 문장이 그대로 보인다(2026-12-15).
+    SharedSentenceRepository.revision.value++;
   }
 
   List<String> _appendBlockedUserId(

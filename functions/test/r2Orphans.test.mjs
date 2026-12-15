@@ -9,7 +9,7 @@ import {createRequire} from "node:module";
 import {readFileSync} from "node:fs";
 
 const require = createRequire(import.meta.url);
-const {sweepTargets, uidOfKey, userObjectPrefixes} =
+const {sweepTargets, uidOfKey, userObjectPrefixes, accountObjectPrefixes} =
   require("../lib/userObjects.js");
 const {accountGone, MAX_UIDS_PER_RUN} = require("../lib/r2Orphans.js");
 
@@ -40,6 +40,42 @@ test("공개 글·프로필 사진은 담지 않는다", () => {
   ]);
   assert.equal(targets.get("a").length, 1);
   assert.deepEqual(targets.get("a"), ["users/a/clips/c1/video.mp4"]);
+});
+
+// 새 deleteAccount로 탈퇴하다 파일을 못 지운 사람(contentDeleted)은 글·댓글이
+// 이미 없다. 그 사람만 글 사진·프로필 사진까지 담는다(A2).
+test("글을 이미 지운 사람만 글·프로필 사진까지 담는다", () => {
+  const keys = [
+    "users/a/posts/p1/photo.jpg",
+    "users/a/profile_1763000000000.jpg",
+    "users/a/clips/c1/video.mp4",
+    "users/b/posts/p2/photo.jpg",
+    "users/b/profile_1763000000000.jpg",
+    "users/b/clips/c2/video.mp4",
+  ];
+  const targets = sweepTargets(keys, new Set(["a"]));
+  assert.equal(targets.get("a").length, 3);
+  // b는 1.0.5로 떠났을 수 있다 - 글이 남아 사진을 박아 두고 있다.
+  assert.deepEqual(targets.get("b"), ["users/b/clips/c2/video.mp4"]);
+});
+
+test("넓게 담아도 그 사람의 탈퇴 목록 밖은 담지 않는다", () => {
+  const targets = sweepTargets(
+    [
+      "users/a/posts/p1/photo.jpg",
+      "users/ab/posts/p1/photo.jpg",
+      "caption-inputs/a/r1/source.m4a",
+    ],
+    new Set(["a"])
+  );
+  for (const key of targets.get("a")) {
+    assert.ok(
+      accountObjectPrefixes("a").some((prefix) => key.startsWith(prefix)),
+      `${key}가 a의 탈퇴 목록 밖이다`
+    );
+  }
+  assert.equal(targets.get("a").length, 2);
+  assert.equal(targets.has("ab"), false, "ab는 넓게 담을 사람이 아니다");
 });
 
 test("모르는 모양은 담지 않는다", () => {
@@ -159,8 +195,22 @@ test("떠나지 않은 사람은 넘어간다", () => {
 test("다 지운 사람만 r2_orphans 기록을 치운다", () => {
   assert.match(source, /if \(result\.failed\.length === 0\) cleared\.push\(uid\)/);
   assert.match(source, /for \(const uid of cleared\)/);
-  const at = source.indexOf('collection("r2_orphans")');
+  const at = source.indexOf('collection("r2_orphans").doc(uid).delete()');
   assert.ok(at > source.indexOf("for (const uid of cleared)"));
+});
+
+// 넓게 치울 사람은 새 탈퇴가 남긴 표시로만 고른다. 표시를 못 읽으면 좁게 —
+// 모르는 쪽은 '건드리지 않는다'로 둔다.
+test("contentDeleted 표시로만 넓게 치우고, 못 읽으면 좁게 치운다", () => {
+  assert.match(source, /where\("contentDeleted", "==", true\)/);
+  assert.match(source, /sweepTargets\(keys, await contentDeletedUids\(db\)\)/);
+  const fn = source.slice(
+    source.indexOf("async function contentDeletedUids"),
+    source.indexOf("export const cleanupOrphanUserObjects")
+  );
+  const catchAt = fn.indexOf("} catch (error) {");
+  assert.ok(catchAt > 0, "읽기 실패를 잡지 않는다");
+  assert.match(fn.slice(catchAt), /return new Set\(\);/);
 });
 
 test("한 번에 보는 사람 수에 상한이 있다", () => {

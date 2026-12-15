@@ -19,6 +19,7 @@ import 'package:provider/provider.dart';
 import 'package:parrokit/core/shared/widgets/draft_pop_scope.dart';
 import 'package:parrokit/features/community/shell/presentation/providers/community_provider.dart';
 import 'package:parrokit/features/community/shared/presentation/write_failed_message.dart';
+import 'package:parrokit/features/community/shared/presentation/community_write_gate.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/data/models/vote_option.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
@@ -181,6 +182,19 @@ class _VoteWriteScreenState extends State<VoteWriteScreen> {
 
     // 포커스 해제 (키보드 내림)
     FocusScope.of(context).unfocus();
+
+    // 거를 말과 커뮤니티 약속 동의(애플 1.2). 투표 항목도 남에게 보인다.
+    final allowed = await passCommunityWriteGate(
+      context,
+      uid: user.id,
+      texts: [
+        _titleController.text,
+        _contentController.text,
+        for (final option in _optionControllers) option.text,
+      ],
+      onBlocked: (message) => showWriteFailedMessage(context, message),
+    );
+    if (!allowed || !mounted) return;
 
     // 입력된 옵션들을 VoteOption 객체 배열로 변환
     final List<VoteOption> voteOptions = [];

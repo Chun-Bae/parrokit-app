@@ -188,7 +188,7 @@ void main() {
   test('목록 불러오기가 터지면 까닭을 적고 로딩을 끄고 보던 목록은 둔다', () async {
     final firestore = FakeFirebaseFirestore();
     await firestore
-        .collection('users')
+        .collection('profiles')
         .doc('u2')
         .set({'displayName': '친구', 'photoUrl': ''});
     final repository = _LoadFails(firestore);

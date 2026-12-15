@@ -2,6 +2,11 @@ import 'package:parrokit/core/infrastructure/services/firebase/firebase_user_ser
 import 'package:parrokit/features/community/block/domain/entities/blocked_user.dart';
 import 'package:parrokit/features/community/block/domain/repositories/block_repository.dart';
 
+/// 차단할 사람을 찾고 차단 목록을 그린다.
+///
+/// 남의 것은 모두 공개 프로필(`profiles/{uid}`)에서 읽는다(2026-12-15). 전에는
+/// 남의 `users/{uid}`를 읽었는데, 그 문서는 이제 주인만 읽는다(email·fcmTokens가
+/// 있다). 그대로 두면 **차단이 '찾지 못했어요'로 끝나고 차단 목록이 안 뜬다.**
 class BlockRepositoryImpl implements BlockRepository {
   final FirebaseUserService _firebaseUserService;
 
@@ -16,7 +21,7 @@ class BlockRepositoryImpl implements BlockRepository {
 
     final users = await Future.wait(
       blockedUserIds.map((userId) async {
-        final user = await _firebaseUserService.loadUserDocument(uid: userId);
+        final user = await _firebaseUserService.loadPublicProfile(uid: userId);
         if (user == null) {
           return null;
         }
@@ -36,7 +41,7 @@ class BlockRepositoryImpl implements BlockRepository {
     if (displayName.isEmpty) return null;
 
     final byDisplayName =
-        await _firebaseUserService.loadUserDocumentByDisplayName(displayName);
+        await _firebaseUserService.loadPublicProfileByDisplayName(displayName);
     return byDisplayName?.id;
   }
 
@@ -44,7 +49,7 @@ class BlockRepositoryImpl implements BlockRepository {
   Future<String?> resolveUserIdByUid(String uid) async {
     if (uid.isEmpty) return null;
 
-    final byUid = await _firebaseUserService.loadUserDocument(uid: uid);
+    final byUid = await _firebaseUserService.loadPublicProfile(uid: uid);
     return byUid?.id;
   }
 

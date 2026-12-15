@@ -53,11 +53,12 @@ class _Users extends FirebaseUserService {
   int reads = 0;
   bool fail = false;
 
+  // 남의 것은 공개 프로필에서 읽는다(users/{uid}는 주인만 읽는다).
   @override
-  Future<AppUser?> loadUserDocument({required String uid}) async {
+  Future<AppUser?> loadPublicProfile({required String uid}) async {
     reads++;
     if (fail) throw StateError('offline');
-    return super.loadUserDocument(uid: uid);
+    return super.loadPublicProfile(uid: uid);
   }
 }
 
@@ -70,7 +71,7 @@ void main() {
   setUp(() async {
     repo = _Repo();
     fs = FakeFirebaseFirestore();
-    await fs.collection('users').doc('known').set({'displayName': '아는 사람'});
+    await fs.collection('profiles').doc('known').set({'displayName': '아는 사람'});
     users = _Users(fs);
     provider = CommunityProvider(repository: repo, userService: users);
   });

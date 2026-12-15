@@ -13,6 +13,7 @@ const {
   shouldGrant,
   grantAmountFor,
   grantedFrom,
+  grantCheckAtMs,
   DEFAULT_GRANTS,
 } = require("../lib/subscriptionGrant.js");
 const {splitParrotSpend} = require("../lib/wallet.js");
@@ -146,4 +147,32 @@ test("저장된 맵에서 지급 기록을 읽는다", () => {
     amount: 100,
     periodEnd: null,
   });
+});
+
+// 애플은 기간이 시작하기 최대 24시간 전에 갱신을 결제한다. 이벤트 시각으로
+// 갱신과 업그레이드를 가르면 같은 단계 갱신이 '기간 중 업그레이드'로 읽혀
+// 그달 몫이 0이 됐다. 새 기간의 시작(purchased_at_ms)으로 가른다.
+test("갱신·업그레이드는 새 기간의 시작으로 가른다", () => {
+  assert.equal(grantCheckAtMs({periodStart: 500, eventAtMs: 100}), 500);
+  assert.equal(grantCheckAtMs({periodStart: null, eventAtMs: 100}), 100);
+  assert.equal(grantCheckAtMs({eventAtMs: 100}), 100, "옛 상태에는 칸이 없다");
+  assert.equal(grantCheckAtMs({periodStart: 0, eventAtMs: 100}), 100);
+});
+
+test("일찍 결제한 같은 단계 갱신도 전액", () => {
+  const oldEnd = 1_000_000_000_000;
+  const granted = {amount: 400, periodEnd: oldEnd};
+  // 12시간 일찍 결제했다. 새 기간은 이전 기간 끝에서 시작한다.
+  const early = {periodStart: oldEnd, eventAtMs: oldEnd - 12 * 60 * 60 * 1000};
+  assert.equal(grantAmountFor(400, granted, grantCheckAtMs(early)), 400);
+  // 이벤트 시각으로 봤으면 0이었다(고치기 전).
+  assert.equal(grantAmountFor(400, granted, early.eventAtMs), 0);
+});
+
+test("기간 끝 직전에 올렸는데 이벤트가 늦게 와도 차액만", () => {
+  const oldEnd = 1_000_000_000_000;
+  const granted = {amount: 100, periodEnd: oldEnd};
+  // 끝 이틀 전에 올렸고, 이벤트는 이전 기간 끝이 지난 뒤에 도착했다.
+  const late = {periodStart: oldEnd - 2 * DAY, eventAtMs: oldEnd + 60_000};
+  assert.equal(grantAmountFor(400, granted, grantCheckAtMs(late)), 300);
 });

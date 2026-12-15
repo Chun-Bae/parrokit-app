@@ -73,7 +73,7 @@ void main() {
 
   testWidgets('사진이 있으면 읽어 오고, 못 내려받으면 아이콘으로 돌아간다', (tester) async {
     await (AuthorProfiles.firestore!)
-        .collection('users')
+        .collection('profiles')
         .doc('mina')
         .set({'photoUrl': 'https://example.com/mina.jpg'});
 
@@ -132,7 +132,7 @@ void main() {
 
   testWidgets('들고 있던 사진을 잊으면 다시 읽어 새 사진을 보인다', (tester) async {
     await (AuthorProfiles.firestore!)
-        .collection('users')
+        .collection('profiles')
         .doc('me')
         .set({'photoUrl': 'https://example.com/fresh.jpg'});
     AuthorProfiles.remember('me', 'https://example.com/old.jpg');

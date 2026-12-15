@@ -341,6 +341,42 @@ async function safeSendPushNotification(payload: NotificationPayload): Promise<v
   }
 }
 
+/**
+ * 한 사람의 기기 모두에 푸시를 보낸다. 알림 목록에는 남기지 않는다.
+ *
+ * 신고가 들어왔을 때 운영자에게 알리려고 둔다(reportNotify.ts). 커뮤니티
+ * 알림과 달리 알림 설정(notificationPrefs)을 보지 않는다 - 운영자가 꺼 둔
+ * 커뮤니티 알림 종류에 신고 알림이 같이 묶여 꺼지면 안 된다.
+ * 못 보내도 던지지 않는다. 신고 문서는 이미 남아 있다.
+ *
+ * @param {string} uid 받을 사람.
+ * @param {{title: string, body: string, data: Object<string, string>}} message 보낼 내용.
+ * @return {Promise<void>}
+ */
+export async function sendPushToUser(
+  uid: string,
+  message: {title: string; body: string; data: Record<string, string>},
+): Promise<void> {
+  try {
+    const userSnap = await db.collection("users").doc(uid).get();
+    if (!userSnap.exists) return;
+
+    const tokens = (userSnap.get("fcmTokens") as unknown[] | undefined)
+      ?.map((value) => String(value))
+      .filter((token) => token.length > 0) ?? [];
+    if (tokens.length === 0) return;
+
+    const result = await admin.messaging().sendEachForMulticast({
+      tokens,
+      notification: {title: message.title, body: message.body},
+      data: message.data,
+    });
+    await pruneDeadTokens(uid, tokens, result);
+  } catch (error) {
+    console.error("[CommunityNotification][FCM] direct send failed", uid, error);
+  }
+}
+
 // 앱을 지우거나 토큰이 바뀌면 옛 토큰은 영영 쓸 수 없게 된다. 앱은 자기
 // 토큰만 arrayRemove할 수 있으므로, 못 쓰게 된 토큰은 아무도 치우지
 // 않고 fcmTokens에 계속 쌓인다. 쌓인 만큼 매번 발송 대상에 들어가고

@@ -1,8 +1,12 @@
 // 구독으로 매달 주는 패롯.
 //
-// 라이트 100, 프로 400을 기간마다 한 번 준다. 받은 것은 보통 패롯과 따로
+// 라이트 100, 프로 400을 달마다 한 번 준다. 받은 것은 보통 패롯과 따로
 // 세고(subParrots), 쓸 때 먼저 깎인다. 같은 기간에 이벤트가 여러 번 와도
 // 장부 키가 같아서 한 번만 들어간다.
+//
+// 여기서는 기간의 첫 달(0번째 달)만 준다. 월간은 그것으로 끝이다. 연간처럼
+// 여러 달짜리 기간의 나머지 달은 subscriptionMonthly.ts의 예약 함수가 그
+// 달이 되면 준다(출시 뒤 B1). 전에는 연간 구독자가 1년에 한 번만 받았다.
 //
 // 안 쓰고 남은 것은 다음 기간으로 넘어간다. 지우는 것은 구독이 끝났을
 // 때(status 'expired')뿐이다. 화면의 subscriptionParrotNotice가 이 규칙을
@@ -43,6 +47,8 @@ export function grantForTier(
  * 이번 기간의 장부 키. 같은 기간에는 한 번만 들어간다.
  *
  * 기간 끝(periodEnd)이 기간을 구분하는 값이다. 갱신될 때마다 뒤로 밀린다.
+ * 기간의 첫 달(0번째 달) 몫의 키다. 나머지 달은 뒤에 _m{k}를 붙인다
+ * (subscriptionMonthly.monthlyGrantKey).
  *
  * @param {SubscriptionTier} tier 단계
  * @param {number | null} periodEnd 기간이 끝나는 시각(ms)
@@ -68,9 +74,14 @@ export function expireKey(periodEnd: number | null): string {
 /**
  * 기간이 아직 남았는데 갈아탄 것으로 볼 최소 간격(ms).
  *
- * 갱신은 이전 기간이 끝나는 그 시각에 온다(차이 ~0). 업그레이드는 기간
- * 한가운데서 오므로 며칠이 남아 있다. 시계 오차로 갱신을 업그레이드로
- * 잘못 보면 지급이 깎이므로 넉넉히 1분을 둔다.
+ * 갱신은 새 기간이 이전 기간 끝에서 시작한다(차이 ~0). 업그레이드는 기간
+ * 한가운데서 새 기간을 시작하므로 며칠이 남아 있다. 시계 오차로 갱신을
+ * 업그레이드로 잘못 보면 지급이 깎이므로 넉넉히 1분을 둔다.
+ *
+ * 비교하는 시각은 이벤트 시각이 아니라 **새 기간의 시작**이다
+ * ([grantCheckAtMs]). 애플은 기간이 시작하기 최대 24시간 전에 갱신을
+ * 결제해서 이벤트 시각이 이전 기간 끝보다 이르다. 이벤트 시각으로 보면
+ * 같은 단계 갱신이 '기간 중 업그레이드'로 읽혀 그달 몫이 0이 됐다.
  */
 const MID_PERIOD_MARGIN_MS = 60_000;
 
@@ -92,20 +103,38 @@ export interface GrantedRecord {
  *
  * @param {number} full 새 단계가 한 기간에 받는 전액
  * @param {GrantedRecord | null} granted 지난번 지급 기록
- * @param {number} eventAtMs 이번 이벤트 시각
+ * @param {number} startedAtMs 새 기간이 시작한 시각([grantCheckAtMs])
  * @return {number} 이번에 줄 수(0이면 주지 않는다)
  */
 export function grantAmountFor(
   full: number,
   granted: GrantedRecord | null,
-  eventAtMs: number
+  startedAtMs: number
 ): number {
   if (!granted || granted.periodEnd == null) return full;
-  const left = granted.periodEnd - eventAtMs;
+  const left = granted.periodEnd - startedAtMs;
   // 이전 기간이 이미 끝났으면 정상 갱신이다. 전액을 준다.
   if (left <= MID_PERIOD_MARGIN_MS) return full;
   const already = granted.amount > 0 ? granted.amount : 0;
   return Math.max(full - already, 0);
+}
+
+/**
+ * 갱신인지 업그레이드인지 가를 때 쓰는 시각. 새 기간의 시작
+ * (purchased_at_ms)이 있으면 그것, 없으면 이벤트 시각.
+ *
+ * 새 기간 시작이 이벤트 시각보다 맞다. 애플이 일찍 결제한 갱신은 시작이
+ * 이전 기간 끝과 같고, 업그레이드는 시작이 이전 기간 한가운데다. 기간
+ * 끝 직전에 올렸는데 이벤트가 늦게 와도 시작은 기간 안이라 차액만 준다.
+ *
+ * @param {Pick<SubscriptionState, "periodStart" | "eventAtMs">} state 상태
+ * @return {number} 비교할 시각(ms)
+ */
+export function grantCheckAtMs(
+  state: Pick<SubscriptionState, "periodStart" | "eventAtMs">
+): number {
+  const start = state.periodStart;
+  return typeof start === "number" && start > 0 ? start : state.eventAtMs;
 }
 
 /**
@@ -130,12 +159,15 @@ export function grantedFrom(saved: unknown): GrantedRecord | null {
  * 이 상태에서 패롯을 줘야 하는지.
  *
  * 끝난 구독(expired)과 무료는 주지 않는다. 해지를 예약했어도(canceled)
- * 기간이 남아 있으면 그 기간 몫은 준다.
+ * 기간이 남아 있으면 그 기간 몫은 준다. 달마다 지급(subscriptionMonthly)도
+ * 같은 판단을 쓴다.
  *
- * @param {SubscriptionState} state 저장한 상태
+ * @param {Pick<SubscriptionState, "tier" | "status">} state 저장한 상태
  * @return {boolean} 줄지
  */
-export function shouldGrant(state: SubscriptionState): boolean {
+export function shouldGrant(
+  state: Pick<SubscriptionState, "tier" | "status">
+): boolean {
   return state.tier !== "free" && state.status !== "expired";
 }
 
@@ -168,7 +200,7 @@ export async function grantSubscriptionParrots(
   if (!shouldGrant(state)) return 0;
   const full = grantForTier(state.tier, await loadGrants());
   if (full <= 0) return 0;
-  const amount = grantAmountFor(full, granted, state.eventAtMs);
+  const amount = grantAmountFor(full, granted, grantCheckAtMs(state));
   if (amount <= 0) return 0;
   const result = await applyLedger(
     state.uid,

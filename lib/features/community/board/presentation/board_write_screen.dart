@@ -3,6 +3,7 @@ import 'package:parrokit/features/community/shared/presentation/comment_input_te
 import 'package:parrokit/features/community/shared/presentation/write_blocked_reason.dart';
 import 'package:parrokit/core/shared/widgets/draft_pop_scope.dart';
 import 'package:parrokit/features/community/shared/presentation/write_failed_message.dart';
+import 'package:parrokit/features/community/shared/presentation/community_write_gate.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/features/community/shell/presentation/providers/community_provider.dart';
 import 'package:provider/provider.dart';
@@ -160,6 +161,15 @@ class _BoardWriteScreenState extends State<BoardWriteScreen> {
 
     final currentUser = writerOrExplain(context);
     if (currentUser == null) return;
+
+    // 거를 말과 커뮤니티 약속 동의(애플 1.2). 고치기도 지난다.
+    final allowed = await passCommunityWriteGate(
+      context,
+      uid: currentUser.id,
+      texts: [_titleController.text, _contentController.text, ..._tags],
+      onBlocked: (message) => showWriteFailedMessage(context, message),
+    );
+    if (!allowed || !mounted) return;
 
     // 다이얼로그 텍스트와 퍼센티지를 업데이트하기 위한 변수 및 함수
     String statusText = _selectedImages.isEmpty

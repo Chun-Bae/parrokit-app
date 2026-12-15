@@ -19,15 +19,13 @@
 import * as admin from "firebase-admin";
 import {HttpsError, onCall} from "firebase-functions/v2/https";
 import {ENFORCE_APP_CHECK} from "./appCheck";
+import {deleteUserContent} from "./accountContent";
 import {r2DeletePrefix, r2Secrets} from "./r2Client";
-import {userObjectPrefixes} from "./userObjects";
+import {accountObjectPrefixes, userObjectPrefixes} from "./userObjects";
 
-// 지우는 접두사는 userObjects.ts 한 군데에만 적어 둔다. 뒤늦게 고아를
-// 치우는 r2Orphans.ts가 같은 목록을 본다. 두 벌이 되면 어긋난다.
-export {userObjectPrefixes};
-
-/** 한 번에 지우는 하위 문서 수. recursiveDelete의 기본값을 그대로 쓴다. */
-const DELETE_CONCURRENCY = 50;
+// 접두사는 userObjects.ts 한 군데에만 적어 둔다. 뒤늦게 고아를 치우는
+// r2Orphans.ts도 거기서 읽는다. 두 벌이 되면 어긋난다.
+export {accountObjectPrefixes, userObjectPrefixes};
 
 /**
  * 닉네임 선점을 푼다. **내가 쓰던 것일 때만** 지운다.
@@ -83,21 +81,36 @@ export const deleteAccount = onCall(
       typeof nickname === "string" ? nickname : undefined
     );
 
-    // 2. 문서와 그 아래 전부. 문서만 지우면 하위 컬렉션(추천·스크랩·댓글
+    // BulkWriter는 기본 속도(초당 500에서 시작해 올라간다)로 둔다. 전에는
+    // maxOpsPerSecond: 50을 걸어 두었는데, 그러면 시작 속도도 50으로 묶여
+    // 문서 1만 개에 200초가 든다. 이 함수는 300초 안에 끝나야 한다.
+    const writer = db.bulkWriter();
+
+    // 2. users/{uid} 밖의 것 - 공개 글, 남의 글에 단 댓글, 투표 기록, 신고,
+    //    문장, 단어, 사용량(accountContent.ts). 투표한 글 목록이
+    //    users/{uid}/voted_posts에 있으므로 3번보다 먼저다. 여기서 실패하면
+    //    던진다 - 계정이 남아 있으니 다시 부르면 남은 것부터 지운다.
+    const content = await deleteUserContent(db, uid, {writer});
+    console.log("[account-delete] content", JSON.stringify(content));
+
+    // 3. 문서와 그 아래 전부. 문서만 지우면 하위 컬렉션(추천·스크랩·댓글
     //    좋아요·투표 기록, storage_objects)이 주인 없이 남는다. Firestore는
     //    부모를 지워도 하위를 지우지 않으므로 recursiveDelete를 쓴다.
-    await db.recursiveDelete(
-      userRef,
-      db.bulkWriter({throttling: {maxOpsPerSecond: DELETE_CONCURRENCY}})
-    );
+    await db.recursiveDelete(userRef, writer);
 
-    // 3. R2 파일. 문서가 아니라 접두사로 찾으므로 2번과 순서는 상관없다.
+    // 4. 공개 프로필. users/{uid}를 지우면 profileMirror 트리거도 지우지만
+    //    트리거는 늦거나 실패할 수 있다. 없는 문서를 지워도 오류가 아니다.
+    await db.collection("profiles").doc(uid).delete();
+
+    // 5. R2 파일 - 그 사람 몫 전부(accountObjectPrefixes). 글 사진과 프로필
+    //    사진도 지운다. 그 주소를 박아 둔 글·댓글을 2번에서 이미 지웠다.
+    //    문서가 아니라 접두사로 찾으므로 3번과 순서는 상관없다.
     //    여기서 막혀도 탈퇴 자체는 끝낸다. 던지면 R2 설정이 어긋난 동안
     //    아무도 탈퇴할 수 없게 되는데, 그건 지금보다 나쁘다. 대신 못 지운
     //    것을 r2_orphans에 적어 둔다 - Auth 계정이 사라지면 그게 유일한
     //    흔적이다.
     const leftover: string[] = [];
-    for (const prefix of userObjectPrefixes(uid)) {
+    for (const prefix of accountObjectPrefixes(uid)) {
       try {
         const {deleted, failed} = await r2DeletePrefix(prefix);
         console.log(`[account-delete] ${prefix} ${deleted} removed`);
@@ -112,6 +125,10 @@ export const deleteAccount = onCall(
         await db.collection("r2_orphans").doc(uid).set({
           keys: leftover.slice(0, 100),
           count: leftover.length,
+          // 글·댓글을 지운 뒤에 남긴 기록이라는 표시. 고아 청소
+          // (r2Orphans.ts)는 이게 있는 사람만 글 사진·프로필 사진까지
+          // 치운다. 이 표시가 없는 옛 기록의 글은 아직 남아 있다.
+          contentDeleted: true,
           at: admin.firestore.FieldValue.serverTimestamp(),
         });
       } catch (error) {
@@ -119,7 +136,7 @@ export const deleteAccount = onCall(
       }
     }
 
-    // 4. 계정. 반드시 맨 마지막이다.
+    // 6. 계정. 반드시 맨 마지막이다.
     //    이미 지워져 있으면(앞 단계가 끊겨 다시 부른 경우) 끝난 것으로 본다.
     try {
       await admin.auth().deleteUser(uid);

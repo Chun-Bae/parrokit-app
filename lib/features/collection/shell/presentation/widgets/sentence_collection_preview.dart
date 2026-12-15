@@ -58,6 +58,12 @@ import 'package:parrokit/core/shared/widgets/learning_language_picker.dart';
 import 'package:parrokit/core/shared/widgets/speak_controls.dart';
 import 'package:parrokit/core/content/my_word_store.dart';
 import 'package:parrokit/core/content/sentence_share_text.dart';
+import 'package:parrokit/features/community/shared/presentation/community_write_gate.dart';
+import 'package:parrokit/core/shared/utils/show_toast.dart';
+import 'package:parrokit/features/community/shared/presentation/community_block_text.dart';
+import 'package:parrokit/features/community/shared/presentation/widgets/community_block_actions.dart';
+import 'package:parrokit/features/community/shared/presentation/widgets/community_options_sheet.dart';
+import 'package:parrokit/features/community/shared/presentation/widgets/community_report_actions.dart';
 import 'share_my_sentence_sheet.dart';
 import 'package:parrokit/core/content/sentence_topic_label.dart';
 import 'package:parrokit/core/shared/widgets/author_avatar.dart';
@@ -1251,6 +1257,15 @@ class _MySentenceTile extends StatelessWidget {
       return;
     }
     if (!context.mounted) return;
+    // 공개하기 전에 거를 말과 커뮤니티 약속 동의(애플 1.2). 내리기는 묻지 않는다.
+    if (!published &&
+        (!await passCommunityWriteGate(context,
+                uid: accountId,
+                texts: sharedSentenceTexts(sentence),
+                onBlocked: (message) => _toast(context, message)) ||
+            !context.mounted)) {
+      return;
+    }
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -2229,6 +2244,43 @@ class _SentenceDetailSheetState extends State<_SentenceDetailSheet>
       );
 
 
+  /// 남이 올린 둘러보기 문장인지. 그러면 신고·차단할 수 있다(애플 1.2).
+  bool get canReportShared {
+    final authorId = widget.shared?.authorId.trim() ?? '';
+    return authorId.isNotEmpty && authorId != widget.accountId;
+  }
+
+  /// 신고·차단 창. 글·댓글 옵션과 같은 창·같은 신고 저장소·같은 차단을 쓴다
+  /// (2026-12-15). 전에는 둘러보기 문장에 신고도 차단도 없었다.
+  Future<void> openSharedOptions() async {
+    final shared = widget.shared;
+    if (shared == null) return;
+    await showCommunityOptionsSheet(
+      context: context,
+      title: '문장 옵션',
+      actions: [
+        buildCommunityBlockAction(
+          context: context,
+          targetUid: shared.authorId,
+          targetDisplayName: shared.authorName,
+          notify: showNotice,
+          // 차단한 사람의 문장은 둘러보기에서 빠진다(BlockProvider가 목록에
+          // 다시 읽으라고 알린다). 이 문장도 닫는다.
+          onBlocked: () async {
+            if (mounted) await Navigator.of(context).maybePop();
+            showToast(blockedMessage);
+          },
+        ),
+        buildSharedSentenceReportAction(
+          context: context,
+          sentenceId: shared.id,
+          targetAuthorId: shared.authorId,
+          notify: showNotice,
+        ),
+      ],
+    );
+  }
+
   Future<void> loadPublished() async {
     final repo = widget.repository;
     if (!canPublish || repo == null || widget.accountId == 'guest') return;
@@ -2268,6 +2320,14 @@ class _SentenceDetailSheetState extends State<_SentenceDetailSheet>
     if (published != true) {
       if (widget.authorName.trim().isEmpty) {
         showNotice(sentenceShareNeedsNickname);
+        return;
+      }
+      // 거를 말과 커뮤니티 약속 동의(애플 1.2).
+      if (!await passCommunityWriteGate(context,
+              uid: widget.accountId,
+              texts: sharedSentenceTexts(widget.sentence),
+              onBlocked: showNotice) ||
+          !mounted) {
         return;
       }
       final ok = await showDialog<bool>(
@@ -2734,6 +2794,9 @@ class _SentenceDetailSheetState extends State<_SentenceDetailSheet>
                     // 끝까지 들으면 '듣기 N회'에 적는다. 홈 무대만 세고 있어서
                     // 여기서 들으면 0회 그대로였다(5차 338, 사용자 신고).
                     onListened: countListen,
+                    // 소리를 못 낼 때 알림은 시트 안에 띄운다(토스트는 시트
+                    // 뒤에 가린다, 2026-12-14).
+                    onNotice: showNotice,
                   ),
                 ],
               ),
@@ -2748,7 +2811,7 @@ class _SentenceDetailSheetState extends State<_SentenceDetailSheet>
                 style: context.texts.bodyLarge
                     .copyWith(color: colors.onSurfaceVariant),
               ),
-              if (widget.sentence.author.isNotEmpty) ...[
+              if (widget.sentence.author.isNotEmpty || canReportShared) ...[
                 const SizedBox(height: 12),
                 Row(
                   key: const ValueKey('sentence-author'),
@@ -2761,10 +2824,25 @@ class _SentenceDetailSheetState extends State<_SentenceDetailSheet>
                         iconSize: 14),
                     const SizedBox(width: 6),
                     Text(
-                      widget.sentence.author,
+                      widget.sentence.author.isEmpty
+                          ? '익명'
+                          : widget.sentence.author,
                       style: context.texts.labelMedium
                           .copyWith(color: colors.onSurfaceVariant),
                     ),
+                    // 남이 올린 문장은 신고·차단할 수 있다(애플 1.2,
+                    // 2026-12-15). 올린 사람 줄 끝에 둔다 - 머리줄은 이미 꽉 찼다.
+                    if (canReportShared) ...[
+                      const Spacer(),
+                      IconButton(
+                        key: const ValueKey('shared-sentence-options'),
+                        tooltip: '신고·차단',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: openSharedOptions,
+                        icon: Icon(Icons.more_horiz_rounded,
+                            color: colors.onSurfaceVariant),
+                      ),
+                    ],
                   ],
                 ),
               ],

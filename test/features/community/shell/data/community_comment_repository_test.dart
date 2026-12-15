@@ -33,7 +33,7 @@ void main() {
     fs = FakeFirebaseFirestore();
     repo = CommunityRepository(firestore: fs);
     await fs.collection('posts').doc('p1').set({'commentCount': 2});
-    await fs.collection('users').doc('a1').set({'displayName': '새이름'});
+    await fs.collection('profiles').doc('a1').set({'displayName': '새이름'});
   });
 
   DocumentReference<Map<String, dynamic>> commentRef(String id) =>

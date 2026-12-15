@@ -1,3 +1,4 @@
+import 'package:parrokit/core/shared/legal_links.dart';
 import 'package:parrokit/core/shared/utils/request_id.dart';
 import 'package:parrokit/core/shared/utils/remote_call_timeout.dart';
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
@@ -51,6 +52,10 @@ class FirebaseUserService {
       'email': email,
       if (photoUrl != null) 'photoUrl': photoUrl,
       'createdAt': FieldValue.serverTimestamp(),
+      // 가입할 때 로그인·가입 화면의 동의 안내(LegalConsentNotice)를 지나왔다.
+      // 언제, 어느 판에 동의했는지 남긴다(2026-12-15, 출시 점검 A1).
+      'termsAgreedAt': FieldValue.serverTimestamp(),
+      'termsVersion': appTermsVersion,
       'parrots': 0,
       unreadNotificationCountField: 0,
       'blockedUserIds': <String>[],
@@ -299,6 +304,41 @@ class FirebaseUserService {
     return _coinsToParrotsMigration.buildAppUser(uid: uid, data: data);
   }
 
+  /// 남의 공개 프로필(이름·사진). 없으면 null(2026-12-15).
+  ///
+  /// 남의 `users/{uid}`는 이제 못 읽는다(email·fcmTokens가 있다). 글쓴이
+  /// 이름·사진, 차단 목록처럼 **남을 보여 주는 자리는 모두 이것을 쓴다.**
+  /// [loadUserDocument]는 내 문서 전용이다.
+  ///
+  /// 없으면 계정이 지워진 사람이다 — 서버가 사람 문서를 지울 때 프로필도
+  /// 같이 지운다.
+  Future<AppUser?> loadPublicProfile({required String uid}) async {
+    final snap = await _firestore
+        .collection(publicProfilesCollection)
+        .doc(uid)
+        .get()
+        .timeout(const Duration(seconds: 5),
+            onTimeout: () =>
+                throw TimeoutException('loadPublicProfile timeout'));
+    final data = snap.data();
+    if (!snap.exists || data == null) return null;
+    return publicProfileUser(uid, data);
+  }
+
+  /// 닉네임으로 공개 프로필을 찾는다. 차단 목록 화면에서 닉네임을 적어
+  /// 막을 때 쓴다. 전에는 `users`를 닉네임으로 조회했다.
+  Future<AppUser?> loadPublicProfileByDisplayName(String displayName) async {
+    if (displayName.isEmpty) return null;
+    final snapshot = await _firestore
+        .collection(publicProfilesCollection)
+        .where(displayNameField, isEqualTo: displayName)
+        .limit(1)
+        .get();
+    if (snapshot.docs.isEmpty) return null;
+    final doc = snapshot.docs.first;
+    return publicProfileUser(doc.id, doc.data());
+  }
+
   Future<void> deleteUserDocument({required String uid}) async {
     await _firestore.collection('users').doc(uid).delete();
   }
@@ -393,4 +433,24 @@ class FirebaseUserService {
       return _coinsToParrotsMigration.buildAppUser(uid: uid, data: data);
     });
   }
+}
+
+/// 공개 프로필 문서 하나를 사람으로 바꾼다. 이름과 사진만 있다.
+///
+/// 재화·차단 목록 같은 칸은 공개 프로필에 없으므로 비워 둔다. 남의 것을
+/// 보여 주는 자리만 쓰므로 그 칸을 읽는 곳은 없다.
+AppUser publicProfileUser(String uid, Map<String, dynamic> data) {
+  String? text(Object? value) {
+    if (value is! String) return null;
+    final trimmed = value.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
+  return AppUser(
+    id: uid,
+    displayName: text(data[displayNameField]),
+    photoUrl: text(data['photoUrl']),
+    parrots: 0,
+    crackers: 0,
+  );
 }

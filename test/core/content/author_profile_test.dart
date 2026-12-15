@@ -17,7 +17,7 @@ void main() {
 
   test('사진이 있으면 주소를 돌려주고 두 번째부터는 들고 있던 것을 쓴다', () async {
     await firestore
-        .collection('users')
+        .collection('profiles')
         .doc('mina')
         .set({'photoUrl': 'https://example.com/mina.jpg'});
 
@@ -26,13 +26,13 @@ void main() {
     expect(AuthorProfiles.cached('mina'), 'https://example.com/mina.jpg');
 
     // 서버에서 지워도 들고 있던 값을 쓴다(앱을 켜 둔 동안).
-    await firestore.collection('users').doc('mina').delete();
+    await firestore.collection('profiles').doc('mina').delete();
     expect(
         await AuthorProfiles.photoUrl('mina'), 'https://example.com/mina.jpg');
   });
 
   test('사진이 없거나 사람이 없으면 null', () async {
-    await firestore.collection('users').doc('noPhoto').set({'photoUrl': ''});
+    await firestore.collection('profiles').doc('noPhoto').set({'photoUrl': ''});
     expect(await AuthorProfiles.photoUrl('noPhoto'), isNull);
     expect(await AuthorProfiles.photoUrl('없는사람'), isNull);
   });
@@ -42,10 +42,13 @@ void main() {
   // 기본 얼굴 대신 못 읽는 그림을 그리고, 빈칸 붙은 주소로 사진을 부른다.
   test('사진 주소의 앞뒤 빈칸을 떼고, 빈칸뿐이면 사진이 없다', () async {
     await firestore
-        .collection('users')
+        .collection('profiles')
         .doc('spaced')
         .set({'photoUrl': '  https://example.com/a.jpg  '});
-    await firestore.collection('users').doc('blank').set({'photoUrl': '   '});
+    await firestore
+        .collection('profiles')
+        .doc('blank')
+        .set({'photoUrl': '   '});
     expect(await AuthorProfiles.photoUrl('spaced'), 'https://example.com/a.jpg');
     expect(await AuthorProfiles.photoUrl('blank'), isNull);
   });
@@ -61,7 +64,7 @@ void main() {
   group('앞뒤 공백', () {
     test('읽을 때 uid 공백을 떼고 같은 사람으로 든다', () async {
       await firestore
-          .collection('users')
+          .collection('profiles')
           .doc('mina')
           .set({'photoUrl': 'https://example.com/mina.jpg'});
       expect(await AuthorProfiles.photoUrl(' mina '),

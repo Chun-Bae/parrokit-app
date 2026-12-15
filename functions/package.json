@@ -29,6 +29,7 @@
     "test:reward": "npm run build && node --test test/practiceReward.test.mjs",
     "test:level": "npm run build && node --test test/levelReward.test.mjs",
     "test:accountdelete": "npm run build && node --test test/accountDeleteR2.test.mjs",
+    "test:accountcontent": "npm run build && npx -y firebase-tools@latest --project=demo-parrokit emulators:exec --only firestore \"node --test test/accountContent.test.mjs\"",
     "test:orphans": "npm run build && node --test test/r2Orphans.test.mjs",
     "test:nicknames": "npm run build && node --test test/nicknameOrphans.test.mjs"
   },

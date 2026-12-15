@@ -19,6 +19,7 @@ import {
   grantedFrom,
   grantSubscriptionParrots,
 } from "./subscriptionGrant";
+import {grantDueMonthlyParrots, scheduleFieldsFor} from "./subscriptionMonthly";
 import {
   coinPurchaseFromEvent,
   coinRefundFromEvent,
@@ -74,6 +75,13 @@ export interface SubscriptionState {
   status: SubscriptionStatus;
   /** 이 기간이 끝나는 시각(ms). 모르면 null. */
   periodEnd: number | null;
+  /**
+   * 이 기간이 시작한 시각(ms, RevenueCat purchased_at_ms). 모르면 null.
+   * periodEnd와의 차이로 기간이 몇 달짜리인지(연간인지) 안다(B1).
+   */
+  periodStart: number | null;
+  /** 스토어 상품 id. 시작 시각이 없을 때만 연간인지 가리는 데 쓴다. */
+  productId: string;
   store: string;
   eventId: string;
   eventAtMs: number;
@@ -174,6 +182,8 @@ export function subscriptionFromEvent(body: unknown): SubscriptionState | null {
     tier: statusOf(type, tier) === "expired" ? "free" : tier,
     status: statusOf(type, tier),
     periodEnd: toInt(data.expiration_at_ms),
+    periodStart: toInt(data.purchased_at_ms),
+    productId: typeof data.product_id === "string" ? data.product_id : "",
     store: typeof data.store === "string" ? data.store : "unknown",
     eventId,
     eventAtMs: toInt(data.event_timestamp_ms) ?? Date.now(),
@@ -290,6 +300,20 @@ export const onSubscriptionEvent = onRequest(
       return;
     }
 
+    // 연간 구독자 몫으로 밀린 달이 있으면 상태를 바꾸기 전에 먼저 준다(B1).
+    //
+    // 예약 함수는 한 시간마다 돈다. 그 사이에 이번 달이 시작됐는데 아직
+    // 못 받은 사람이 단계를 올리면, 새 기간이 일정을 덮어써 그달 옛 단계
+    // 몫이 사라지고 차액도 지난달 기준으로 계산된다. 예약 함수가 지금
+    // 돌았을 때와 똑같은 일을 하므로(장부 키가 같다) 두 번 들어가지 않는다.
+    //
+    // 실패해도 상태 저장은 막지 않는다. 밀린 달은 예약 함수가 다시 본다.
+    try {
+      await grantDueMonthlyParrots(next.uid, Date.now());
+    } catch (error) {
+      console.error("[Subscription] monthly catch-up failed", error);
+    }
+
     const ref = admin.firestore().collection("users").doc(next.uid);
     // 트랜잭션 안에서 바깥 변수에 적으면 타입이 좁혀져서 뒤에서 비교가
     // 막힌다. 결과를 돌려받는다.
@@ -307,6 +331,9 @@ export const onSubscriptionEvent = onRequest(
           const before = grantedFrom(saved);
           const reason = skipReasonFor(saved, next);
           if (reason !== "none") return {skip: reason, granted: before};
+          // 달마다 지급 일정(B1). 상태와 같은 트랜잭션에서 적어야 상태만
+          // 바뀌고 일정이 옛 기간에 남는 일이 없다. null이면 그대로 둔다.
+          const schedule = scheduleFieldsFor(saved, next);
           tx.set(
             ref,
             {
@@ -318,6 +345,7 @@ export const onSubscriptionEvent = onRequest(
                 lastEventId: next.eventId,
                 lastEventAtMs: next.eventAtMs,
                 updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+                ...(schedule ?? {}),
               },
             },
             {merge: true}

@@ -8,6 +8,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:parrokit/core/app/navigation/push_screen.dart';
+import 'package:parrokit/core/shared/legal_links.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:parrokit/core/shared/widgets/tip_dialog.dart';
 
@@ -68,7 +69,7 @@ class _InfoSectionState extends State<InfoSection> {
                 context,
                 const WebDocumentScreen(
                   title: '개인정보 처리방침',
-                  url: 'https://www.notion.so/421b6c6245ad813f8060ce2b10735561',
+                  url: appPrivacyUrl,
                 ),
               );
             },
@@ -82,7 +83,7 @@ class _InfoSectionState extends State<InfoSection> {
                 context,
                 const WebDocumentScreen(
                   title: '이용 약관',
-                  url: 'https://www.notion.so/421b6c6245ad81c48b1ed73a4c6ed4a7',
+                  url: appTermsUrl,
                 ),
               );
             },

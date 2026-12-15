@@ -18,6 +18,7 @@ import 'package:parrokit/core/shared/widgets/draft_pop_scope.dart';
 import 'package:parrokit/core/shared/widgets/currency_icon.dart';
 import 'package:provider/provider.dart';
 import 'package:parrokit/features/community/shared/presentation/write_failed_message.dart';
+import 'package:parrokit/features/community/shared/presentation/community_write_gate.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/features/community/shell/presentation/providers/community_provider.dart';
@@ -82,6 +83,19 @@ class _QuestionWriteScreenState extends State<QuestionWriteScreen> {
     }
 
     setState(() => _isSubmitting = true);
+
+    // 거를 말과 커뮤니티 약속 동의(애플 1.2). 묻는 동안 단추는 꺼 둔다.
+    final allowed = await passCommunityWriteGate(
+      context,
+      uid: user.id,
+      texts: [_titleController.text, _contentController.text],
+      onBlocked: (message) => showWriteFailedMessage(context, message),
+    );
+    if (!mounted) return;
+    if (!allowed) {
+      setState(() => _isSubmitting = false);
+      return;
+    }
 
     final commProvider = context.read<CommunityProvider>();
     final title = _titleController.text.trim();

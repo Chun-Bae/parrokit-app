@@ -3,6 +3,7 @@
 // 같은 말이 문장 상세, 내 문장 목록의 밀기 동작, 커뮤니티 문장 탭의 공유
 // 시트 세 곳에 따로 적혀 있었다. 한 곳에 둔다.
 
+import 'package:parrokit/core/content/default_conversation_sentences.dart';
 import 'package:parrokit/core/content/shared_sentence_repository.dart';
 
 String sentenceShareTitle({required bool published}) =>
@@ -81,3 +82,13 @@ const String likeFailedMessage = '좋아요를 저장하지 못했어요. 다시
 
 /// 내 문장을 둘러보기에 올리는 자리의 이름.
 const String shareMySentenceLabel = '내 문장 공유하기';
+
+/// 둘러보기에 공개하면 남에게 보이는 글(문장·뜻·발음·주제). 올리기 전에 이것을
+/// 거른다(2026-12-15, 애플 1.2). 공개되는 것은 위 [sentenceShareBody]가 적은 것과
+/// 같아야 한다 - 한쪽만 늘면 거르지 않은 글이 올라간다.
+List<String> sharedSentenceTexts(DefaultConversationSentence sentence) => [
+      sentence.text,
+      sentence.translation,
+      sentence.pronunciation,
+      sentence.topic,
+    ];

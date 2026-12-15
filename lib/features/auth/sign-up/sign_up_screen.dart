@@ -1,3 +1,4 @@
+import 'package:parrokit/features/auth/legal_consent_notice.dart';
 import 'package:parrokit/features/auth/nickname_check.dart';
 import 'package:parrokit/features/auth/auth_result_text.dart';
 import 'package:parrokit/features/auth/auth_input_text.dart';
@@ -160,6 +161,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   ),
                   const SizedBox(height: 48),
                   _buildSubmitButton(),
+                  const SizedBox(height: 16),
+                  const LegalConsentNotice(action: '가입하면'),
                 ],
               ),
             ),

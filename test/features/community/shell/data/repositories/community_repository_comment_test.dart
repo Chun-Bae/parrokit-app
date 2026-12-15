@@ -82,7 +82,7 @@ void main() {
   // 읽는 칸을 바꿔도 통과했다(정리 잡 반복 158).
   test('글쓴이 id로 지금 닉네임을 붙인다', () async {
     await seedPost();
-    await firestore.collection('users').doc('user_1').set({'displayName': '새이름'});
+    await firestore.collection('profiles').doc('user_1').set({'displayName': '새이름'});
     await repository.addComment(
         'post_1', buildComment().copyWith(authorNickname: '옛이름'));
 
