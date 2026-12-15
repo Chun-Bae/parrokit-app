@@ -37,7 +37,9 @@ class SpeakControls extends StatefulWidget {
     this.repeatKey = const ValueKey('repeat-text'),
     this.speechRate = 0.45,
     this.showRepeat = true,
+    this.autoPlay = false,
     this.onListened,
+    this.onNotice,
   });
 
   /// 읽어 줄 글.
@@ -53,10 +55,20 @@ class SpeakControls extends StatefulWidget {
   /// 반복 단추를 함께 둘지. 복습 카드처럼 한 번만 듣는 자리에서는 끈다(5차 329).
   final bool showRepeat;
 
+  /// 화면에 뜨자마자 스스로 한 번 읽을지. 듣고 고르는 단어 게임이 쓴다
+  /// (2026-12-10). 다시 들으려면 듣기 단추를 누른다.
+  final bool autoPlay;
+
   /// 한 번 끝까지 읽어 준 뒤에 부른다. 듣기 횟수를 적는 데 쓴다(5차 338,
   /// 사용자 신고: 문장 상세에서 들어도 '듣기 0회'였다). 홈 무대와 같은 규칙
   /// (끝까지 들은 것만 센다)이라 중간에 멈추면 세지 않는다.
   final VoidCallback? onListened;
+
+  /// 소리를 낼 수 없을 때 알릴 말을 받는다. 주지 않으면 토스트로 띄운다.
+  ///
+  /// 토스트는 바닥 시트 **뒤에** 깔려 보이지 않는다. 시트 안에서 쓸 때는
+  /// 이것으로 받아 시트 안에 적어야 한다(2026-12-11, 단어 게임).
+  final ValueChanged<String>? onNotice;
 
   @override
   State<SpeakControls> createState() => _SpeakControlsState();
@@ -107,8 +119,15 @@ class _SpeakControlsState extends State<SpeakControls> {
       _tts.setErrorHandler((_) => _setSpeaking(false));
       await _tts.setSpeechRate(widget.speechRate);
       _ready = true;
-    } catch (_) {/* 소리를 쓸 수 없으면 눌렀을 때 알린다. */}
+      if (widget.autoPlay && mounted) unawaited(_speakOnce());
+    } catch (_) {
+      // 소리를 쓸 수 없으면 눌렀을 때 알린다. 스스로 읽기로 한 자리에서는
+      // 누르지 않아도 읽어 줄 줄 알고 기다리므로 바로 알린다.
+      if (widget.autoPlay && mounted) _notify(ttsNotReadyHint);
+    }
   }
+
+  void _notify(String message) => (widget.onNotice ?? showToast)(message);
 
   void _setSpeaking(bool value) {
     if (mounted) setState(() => _speaking = value);
@@ -126,7 +145,7 @@ class _SpeakControlsState extends State<SpeakControls> {
   /// 듣기 단추. 읽는 중이면 멈춘다(반복 중이었으면 반복도 끈다).
   Future<void> _toggleSpeak() async {
     if (!_ready) {
-      showToast(ttsNotReadyHint);
+      _notify(ttsNotReadyHint);
       return;
     }
     if (_speaking || _repeating) {
@@ -141,7 +160,7 @@ class _SpeakControlsState extends State<SpeakControls> {
   /// 반복 단추.
   Future<void> _toggleRepeat() async {
     if (!_ready) {
-      showToast(ttsNotReadyHint);
+      _notify(ttsNotReadyHint);
       return;
     }
     if (_repeating) {
@@ -163,7 +182,7 @@ class _SpeakControlsState extends State<SpeakControls> {
     try {
       final locale = ttsLocales[widget.language.trim()] ?? 'en-US';
       if (await _tts.isLanguageAvailable(locale) != true) {
-        if (mounted) showToast(ttsNoVoiceHint);
+        if (mounted) _notify(ttsNoVoiceHint);
         await _stopRepeat();
         return;
       }

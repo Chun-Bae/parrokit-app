@@ -76,6 +76,27 @@ void main() {
       .widget<IconButton>(find.byKey(const ValueKey('repeat-text')))
       .isSelected!;
 
+  // 듣고 고르는 단어 게임이 쓴다(2026-12-10). 뜨자마자 한 번 읽고, 켜지 않으면
+  // 전처럼 눌러야 읽는다.
+  group('스스로 읽기', () {
+    testWidgets('켜 두면 뜨자마자 한 번 읽는다', (tester) async {
+      await tester.pumpWidget(const MaterialApp(
+        home: Scaffold(
+            body:
+                SpeakControls(text: 'nervous', language: '영어', autoPlay: true)),
+      ));
+      await tester.pumpAndSettle();
+      expect(calls.where((c) => c.startsWith('speak ')).toList(),
+          ['speak nervous']);
+      expect(calls, contains('setLanguage en-US'));
+    });
+
+    testWidgets('켜지 않으면 누르기 전에는 읽지 않는다', (tester) async {
+      await pump(tester);
+      expect(speaks(), 0);
+    });
+  });
+
   group('반복 듣기', () {
     testWidgets('다 읽고 0.7초 쉰 뒤 다시 읽는다', (tester) async {
       await pump(tester);

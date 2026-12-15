@@ -18,9 +18,14 @@ DialogThemeData appDialogTheme(ColorScheme cs, {required bool isDark}) {
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(AppRadius.lg),
     ),
-    titleTextStyle: AppTextScale.titleLarge.copyWith(color: cs.onSurface),
-    contentTextStyle: AppTextScale.bodyMedium
-        .copyWith(color: cs.onSurface.withValues(alpha: 0.8), height: 1.5),
+    // 글꼴 이름을 적는다. AppTextScale에는 글꼴이 없어, 창의 제목과 본문이
+    // 기기 기본 글꼴로 그려지고 단추만 앱 글꼴이었다(사용자 결정 2026-12-14).
+    titleTextStyle: AppTextScale.titleLarge
+        .copyWith(fontFamily: 'IBMPlexSansKR', color: cs.onSurface),
+    contentTextStyle: AppTextScale.bodyMedium.copyWith(
+        fontFamily: 'IBMPlexSansKR',
+        color: cs.onSurface.withValues(alpha: 0.8),
+        height: 1.5),
     actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
   );
 }

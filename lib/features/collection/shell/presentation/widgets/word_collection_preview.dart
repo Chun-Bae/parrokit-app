@@ -8,6 +8,8 @@ import 'package:parrokit/core/shared/utils/optional_field_label.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/example_count_sheet.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/word_edit_sheet.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/word_review_entry.dart';
+import 'package:parrokit/features/collection/shell/presentation/widgets/word_game_picker_sheet.dart';
+import 'package:parrokit/features/collection/shell/presentation/widgets/word_game_play_sheet.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/word_test_maker_sheet.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/word_review_deck.dart';
 import 'dart:async';
@@ -56,6 +58,12 @@ String wordCountLabel({
 /// 거른 결과가 비었을 때.
 const String wordFilterEmptyText = '이 조건에 맞는 단어가 없어요.';
 const String wordFilterClearLabel = '전체 보기';
+
+/// 단어 상세의 게임별 푼 횟수 칸의 가로세로 비. 글자를 키운 만큼([textScale])
+/// 칸을 높인다 - 높이를 폭에만 맞추면 좁은 폰에서 숫자와 게임 이름이 칸 아래로
+/// 넘친다. 작게 볼 때는 줄이지 않는다.
+double wordDetailGameCountAspect(double textScale) =>
+    1.9 / (textScale > 1 ? textScale : 1);
 
 /// 보관함 > 단어 탭. 문장 탭과 같은 구조로 "내 단어"를 보여준다(5차 6번).
 ///
@@ -227,6 +235,18 @@ class _WordCollectionPreviewState extends State<WordCollectionPreview> {
                       .copyWith(color: colors.onSurfaceVariant),
                 ),
                 const Spacer(),
+                // 모은 단어로 하는 게임을 골라 시작한다(2026-12-10, 사용자 요청).
+                if (languageWords.isNotEmpty)
+                  IconButton(
+                    key: const ValueKey('word-game-picker'),
+                    tooltip: '단어 게임',
+                    onPressed: () => openWordGames(context,
+                        accountId: accountId,
+                        words: languageWords,
+                        reviews: reviews,
+                        language: language),
+                    icon: const Icon(Icons.sports_esports_outlined),
+                  ),
                 // 모은 단어로 A4 시험지를 만든다(2026-12-09, 사용자 요청).
                 if (languageWords.isNotEmpty)
                   IconButton(
@@ -791,6 +811,8 @@ class _WordDetailSheetState extends State<_WordDetailSheet>
                       language: languageOf,
                       speakKey: const ValueKey('speak-word'),
                       repeatKey: const ValueKey('repeat-word'),
+                      // 소리를 못 낼 때 알림은 시트 안에 띄운다(2026-12-14).
+                      onNotice: showNotice,
                     ),
                   ],
                 ),
@@ -954,6 +976,47 @@ class _WordDetailSheetState extends State<_WordDetailSheet>
                         ),
                       ),
                     ],
+                  ],
+                ),
+                // 단어 게임에서 이 단어를 푼 횟수, 게임별로(2026-12-10, 사용자
+                // 요청). 이 칸이 생기기 전에 푼 것은 남아 있지 않아 0부터 센다.
+                const SizedBox(height: 14),
+                Text('게임에서 푼 횟수', style: muted),
+                const SizedBox(height: 6),
+                GridView.count(
+                  key: const ValueKey('word-detail-game-counts'),
+                  crossAxisCount: 3,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 8,
+                  // 글자를 키우면 칸도 그만큼 높인다. 높이를 폭에만 맞추면 좁은
+                  // 폰에서 숫자와 게임 이름이 칸 아래로 넘친다(2026-12-11).
+                  childAspectRatio: wordDetailGameCountAspect(
+                      MediaQuery.textScalerOf(context).scale(1)),
+                  children: [
+                    for (final game in WordGame.values)
+                      Container(
+                        key: ValueKey('word-detail-game-${game.name}'),
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        decoration: BoxDecoration(
+                          color: context.tokens.surfaceContainer,
+                          borderRadius: BorderRadius.circular(AppRadius.md),
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text('${review?.gamePlayCount(game.name) ?? 0}',
+                                style: context.texts.titleMedium
+                                    .copyWith(fontWeight: FontWeight.w800)),
+                            const SizedBox(height: 2),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(game.title, style: muted),
+                            ),
+                          ],
+                        ),
+                      ),
                   ],
                 ),
                 const SizedBox(height: 16),
@@ -2030,6 +2093,12 @@ class WordReviewProgress {
   /// 끝내지 않고 닫았을 때 알릴 말. 알릴 것이 없으면 null.
   String? get unfinishedMessage =>
       roundDone ? null : wordReviewPartialMessage(solved);
+
+  /// 이 창에서 알림 없이 쓴 복습 기록(2026-12-14). 창을 닫은 쪽이 다 쓰이기를
+  /// 기다렸다가 한 번 알린다([WordReviewStore.notifyChanged]). 전에는 답
+  /// 하나마다 알려, 단어 탭과 홈이 단어 전체를 다시 읽고 로그인 계정은 서버에서
+  /// 다시 받았다 - 스무 개를 복습하면 스무 번.
+  final List<Future<void>> writes = [];
 }
 
 class WordReviewSheet extends StatefulWidget {
@@ -2060,7 +2129,14 @@ class WordReviewSheet extends StatefulWidget {
   State<WordReviewSheet> createState() => _WordReviewSheetState();
 }
 
-class _WordReviewSheetState extends State<WordReviewSheet> {
+class _WordReviewSheetState extends State<WordReviewSheet>
+    with NoticeState<WordReviewSheet> {
+  @override
+  void dispose() {
+    disposeNotice();
+    super.dispose();
+  }
+
   /// 이번 바퀴에서 볼 단어. '다시'를 고른 단어만 모아 한 바퀴 더 돌 수 있다.
   late List<MyWord> queue = widget.words;
 
@@ -2104,10 +2180,15 @@ class _WordReviewSheetState extends State<WordReviewSheet> {
     // 단어 글자는 적지 않는다 - id면 충분하다.
     AppLogger.i('[WordReview][Answer] wordId=${word.id} rating=${rating.name} '
         'round=$round position=${index + 1}/${queue.length}');
-    unawaited(WordReviewStore.record(widget.accountId, word.id, rating: rating)
+    // 셈을 받는 쪽(창을 연 쪽)이 있으면 알림 없이 쓰고, 닫을 때 한 번 알린다.
+    final progress = widget.progress;
+    final written = WordReviewStore.record(widget.accountId, word.id,
+            rating: rating, notify: progress == null)
         .then((next) {
       if (mounted) setState(() => reviews[word.id] = next);
-    }));
+    });
+    progress?.writes.add(written);
+    unawaited(written);
     // 학습 캘린더에도 쌓는다(사용자 요청). 따라 말하기와 다른 자리에 세므로
     // 하루 목표와 칸 색은 그대로다. '다시'도 복습이라 센다(크래커와 같은 셈).
     unawaited(PracticeCalendar.recordWordReview(widget.accountId));
@@ -2349,7 +2430,15 @@ class _WordReviewSheetState extends State<WordReviewSheet> {
                 language: queue[index].language,
                 speakKey: const ValueKey('speak-review-word'),
                 showRepeat: false,
+                // 소리를 못 낼 때 알림은 시트 안에 띄운다(토스트는 시트 뒤에
+                // 가린다, 2026-12-14).
+                onNotice: showNotice,
               ),
+              if (notice case final shown?)
+                ReviewSheetNotice(
+                    text: shown,
+                    onTap: hideNotice,
+                    noticeKey: const ValueKey('word-review-notice')),
               const SizedBox(height: 8),
               SizedBox(
                 height: 96,
@@ -2530,5 +2619,36 @@ class _RatingChoice extends StatelessWidget {
             context.texts.labelSmall.copyWith(color: colors.onSurfaceVariant),
       ),
     ]);
+  }
+}
+
+/// 복습 창 안에 잠시 띄우는 알림 한 줄(2026-12-14). 누르면 지운다.
+/// 단어 복습과 문장 복습이 같이 쓴다.
+class ReviewSheetNotice extends StatelessWidget {
+  const ReviewSheetNotice({
+    super.key,
+    required this.text,
+    required this.onTap,
+    this.noticeKey,
+  });
+
+  final String text;
+  final VoidCallback onTap;
+  final Key? noticeKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return GestureDetector(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Text(text,
+            key: noticeKey,
+            textAlign: TextAlign.center,
+            style: context.texts.bodySmall
+                .copyWith(color: colors.onSurfaceVariant)),
+      ),
+    );
   }
 }

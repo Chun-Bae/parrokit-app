@@ -1,0 +1,420 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'package:parrokit/core/content/word_game.dart';
+import 'package:parrokit/core/shared/theme/app_radius.dart';
+import 'package:parrokit/core/shared/theme/app_spacing.dart';
+import 'package:parrokit/core/shared/theme/app_tokens.dart';
+import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
+import 'package:parrokit/features/collection/shell/presentation/widgets/notice_state.dart';
+import 'package:parrokit/features/collection/shell/presentation/widgets/word_game_frame.dart';
+
+/// 답을 글로 적는 게임 한 판(2026-12-10, 사용자 요청: 뜻 그대로 쓰기·스펠링
+/// 쓰기). 문제는 만들어서 넘겨받는다.
+///
+/// 맞는지는 [typedAnswerMatches]가 본다(대소문자·띄어쓰기·문장 부호는 보지
+/// 않는다). 모르면 '모르겠어요'로 정답을 보고 넘어간다 — 틀린 것으로 센다.
+class WordTypingSheet extends StatefulWidget {
+  const WordTypingSheet({
+    super.key,
+    required this.title,
+    required this.questions,
+    this.inputHint = '여기에 적어요',
+    this.spelling = false,
+    this.language = '',
+    this.onPlayed,
+    this.onWrongAnswer,
+  });
+
+  final String title;
+  final List<WordTypingQuestion> questions;
+
+  /// 빈 입력 칸에 흐리게 적는 말.
+  final String inputHint;
+
+  /// 철자를 적는 게임인지. 켜면 자동 고침·추천 낱말을 끈다(기기가 답을
+  /// 고쳐 주면 안 된다). 추천은 영문 자판으로 적을 수 있는 답만 있을 때 끈다
+  /// ([_WordTypingSheetState._suggestionsOff]).
+  final bool spelling;
+
+  /// 답한 뒤 그 단어를 읽어 줄 언어('영어', '일본어'…).
+  final String language;
+
+  /// 문제 하나를 확인할 때마다 그 단어의 id로 부른다(맞든 틀리든). 여는
+  /// 쪽이 게임별 푼 횟수를 센다.
+  final void Function(String wordId)? onPlayed;
+
+  /// 틀렸을 때 그 단어의 id로 부른다. 여는 쪽이 오늘 복습에 올린다.
+  final void Function(String wordId)? onWrongAnswer;
+
+  @override
+  State<WordTypingSheet> createState() => _WordTypingSheetState();
+}
+
+// 소리를 낼 수 없다는 알림은 시트 안(머리줄 아래)에 적는다.
+class _WordTypingSheetState extends State<WordTypingSheet> with NoticeState {
+  late List<WordTypingQuestion> queue = widget.questions;
+  final TextEditingController _input = TextEditingController();
+  final FocusNode _focus = FocusNode();
+  int index = 0;
+
+  /// 이번 문제를 맞혔는지. 아직 확인하지 않았으면 null.
+  bool? correct;
+
+  /// 이번 문제를 글자 하나 차이로 틀렸는지. 틀렸다고 알릴 때 덧붙인다. 답을
+  /// 매길 때마다([_check]·[_giveUp]) 새로 정한다.
+  bool close = false;
+
+  /// 틀린 답에서, 정답의 어느 글자를 빠뜨렸거나 다르게 적었는지(정답의 rune
+  /// 차례). 정답을 보일 때 그 글자를 짚는다. [close]처럼 답을 매길
+  /// 때마다 새로 정한다.
+  Set<int> missed = const {};
+
+  /// 이번 문제에서 첫 글자 힌트를 봤는지. 다음 문제로 가면 다시 가린다.
+  bool hinted = false;
+  int correctCount = 0;
+  final List<WordTypingQuestion> wrong = [];
+
+  /// 이 창에서 풀었다고 이미 알린 단어. 틀린 문제를 다시 풀 때는 또 알리지
+  /// 않는다(고르는 게임의 `_played`와 같은 까닭, 2026-12-12).
+  final Set<String> _played = {};
+
+  bool get done => index >= queue.length;
+
+  /// 한 문제라도 답했고 아직 끝나지 않았다. 이때 닫으면 한 번 묻는다.
+  bool get inProgress => !done && (index > 0 || correct != null);
+
+  @override
+  void initState() {
+    super.initState();
+    _input.addListener(_onTyped);
+  }
+
+  @override
+  void dispose() {
+    disposeNotice();
+    _input.dispose();
+    _focus.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  final ScrollController _scroll = ScrollController();
+
+  // 확인 단추는 적은 것이 있을 때만 켠다.
+  void _onTyped() => setState(() {});
+
+  /// 자판의 추천을 끌지. 철자 게임이고, 이 판의 답을 모두 영문 자판으로 적을 수
+  /// 있을 때만 끈다(2026-12-12).
+  ///
+  /// 안드로이드는 '추천 끔'을 받으면 영문 전용 자판을 띄운다 - 일본어·중국어
+  /// 답을 아예 못 적는다. 문제마다 바꾸지 않고 판 전체로 정한다: 자판이 붙어
+  /// 있는 동안에는 바뀐 설정이 자판으로 넘어가지 않는다.
+  bool get _suggestionsOff =>
+      widget.spelling &&
+      widget.questions.every((q) => typedWithLatinKeys(q.answer));
+
+  void _grade(bool isCorrect) {
+    final question = queue[index];
+    setState(() {
+      correct = isCorrect;
+      if (isCorrect) {
+        correctCount++;
+      } else {
+        wrong.add(question);
+      }
+    });
+    wordGameHaptic(correct: isCorrect);
+    final missedSpoken = wordGameMissedSpoken(question.answer, missed);
+    announceWordGame(
+        context,
+        missedSpoken.isEmpty
+            ? _feedbackText(question, isCorrect)
+            : '${_feedbackText(question, isCorrect)} · $missedSpoken');
+    revealWordGameFeedback(this, _scroll);
+    if (_played.add(question.wordId)) widget.onPlayed?.call(question.wordId);
+    if (!isCorrect) widget.onWrongAnswer?.call(question.wordId);
+  }
+
+  /// 매긴 뒤에 알리는 한 줄. 화면에 적고, 화면 읽기에도 같은 말을 한다.
+  String _feedbackText(WordTypingQuestion question, bool isCorrect) => isCorrect
+      ? '맞았어요!'
+      : close
+          ? '거의 맞았어요 · 정답은 ${question.answer}'
+          : '정답은 ${question.answer}';
+
+  // 매긴 뒤에는 단추도 자판의 완료도 `_next`로 가지만, 그것은 화면이 다시
+  // 그려진 뒤다. 그 사이에 들어온 두 번째 누름('확인'과 '모르겠어요'를 한꺼번에,
+  // 버벅이는 화면에서 연달아)은 여기서 막는다 - 막지 않으면 한 문제를 두 번
+  // 매긴다. 빈 답은 자판의 완료로 들어올 수 있어 같이 막는다(단추는 꺼져 있다).
+  void _check() {
+    if (correct != null) return;
+    if (_input.text.trim().isEmpty) return;
+    final question = queue[index];
+    close = question.isClose(_input.text);
+    missed = question.missedLetters(_input.text);
+    _grade(question.accepts(_input.text));
+  }
+
+  // '모르겠어요' 단추는 매기기 전에만 보인다. 사라지기 전에 한 번 더 눌려도
+  // 다시 매기지 않는다.
+  void _giveUp() {
+    if (correct != null) return;
+    close = false;
+    missed = const {};
+    _grade(false);
+  }
+
+  void _next() {
+    // 아직 매기지 않은 문제는 넘기지 않는다. '다음'이 두 번 눌리면 한 문제를
+    // 건너뛴다.
+    if (correct == null) return;
+    setState(() {
+      index++;
+      correct = null;
+      hinted = false;
+    });
+    _input.clear();
+    // 판이 끝나면 결과를 읽어 준다. 화면 읽기는 새로 뜬 결과를 스스로 읽지 않는다.
+    if (done) {
+      announceWordGame(context, _resultTitle);
+      return;
+    }
+    // 자판을 내려 둔 채 넘어가도 다음 문제에서는 다시 올린다.
+    _focus.requestFocus();
+    rewindWordGameScroll(this, _scroll);
+  }
+
+  String get _resultTitle => '${queue.length}문제 중 $correctCount개 맞혔어요';
+
+  /// 첫 글자 힌트를 보인다. 화면 읽기에는 가린 표를 하나씩 읽는 대신 말로 알린다.
+  void _showHint(WordTypingQuestion question) {
+    setState(() => hinted = true);
+    announceWordGame(context, firstLetterHintSpoken(question.answer));
+  }
+
+  void _retryWrong() {
+    // 다시 단추가 두 번 눌리면 둘째 누름은 방금 비운 틀린 목록으로 판을 다시
+    // 차려, 풀 문제가 없는 '0문제 중 0개'가 뜬다. 틀린 것이 있을 때만 한다.
+    if (wrong.isEmpty) return;
+    setState(() {
+      queue = List.of(wrong);
+      wrong.clear();
+      index = 0;
+      correctCount = 0;
+    });
+    // 입력 칸은 새로 뜨면서 스스로 커서를 잡는다(`autofocus`).
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      WordGameLeaveScope(inProgress: inProgress, child: _sheet(context));
+
+  Widget _sheet(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+            20, 8, 20, 16 + MediaQuery.viewInsetsOf(context).bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            WordGameHeader(
+              title: widget.title,
+              progressText: done
+                  ? '${queue.length} / ${queue.length}'
+                  : '${index + 1} / ${queue.length}',
+              progress: queue.isEmpty
+                  ? 0
+                  : (done ? queue.length : index) / queue.length,
+              notice: notice,
+            ),
+            const SizedBox(height: 20),
+            if (done)
+              Flexible(
+                child: WordGameResultView(
+                  title: _resultTitle,
+                  note: wrong.isEmpty
+                      ? '모두 맞혔어요!'
+                      : widget.onWrongAnswer != null
+                          ? '틀린 단어는 오늘 복습에 올려 두었어요.'
+                          : '틀린 문제를 한 번 더 볼 수 있어요.',
+                  perfect: wrong.isEmpty,
+                  showIcon: correctCount > 0,
+                  rows: [for (final q in wrong) (q.prompt, q.answer)],
+                  retryLabel: '틀린 ${wrong.length}문제 다시',
+                  // 틀린 것이 없으면 다시 할 것도 없다. 단추는 이것이 있을 때만 선다.
+                  onRetry: wrong.isEmpty ? null : _retryWrong,
+                ),
+              )
+            else
+              Flexible(child: _question(context, queue[index])),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _question(BuildContext context, WordTypingQuestion question) {
+    final cs = Theme.of(context).colorScheme;
+    final muted = context.texts.bodySmall.copyWith(color: cs.onSurfaceVariant);
+    final checked = correct != null;
+    final isCorrect = correct == true;
+    final last = index == queue.length - 1;
+    final letterHint = firstLetterHint(question.answer);
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: SingleChildScrollView(
+            controller: _scroll,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  decoration: BoxDecoration(
+                    color: context.tokens.surfaceContainer,
+                    borderRadius: BorderRadius.circular(AppRadius.lg),
+                  ),
+                  child: Column(
+                    children: [
+                      WordGameText(question.prompt,
+                          textKey: const ValueKey('word-game-prompt'),
+                          textAlign: TextAlign.center,
+                          style: context.texts.titleLarge.copyWith(
+                              fontWeight: FontWeight.w700, height: 1.4)),
+                      if (question.hint.isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.sm),
+                        WordGameText(question.hint,
+                            textKey: const ValueKey('word-game-hint'),
+                            textAlign: TextAlign.center,
+                            style: muted),
+                      ],
+                      if (hinted) ...[
+                        const SizedBox(height: AppSpacing.sm),
+                        Text(letterHint,
+                            key: const ValueKey('word-game-letter-hint'),
+                            semanticsLabel:
+                                firstLetterHintSpoken(question.answer),
+                            textAlign: TextAlign.center,
+                            style: context.texts.titleMedium.copyWith(
+                                color: context.tokens.primary,
+                                letterSpacing: 3)),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                TextField(
+                  key: const ValueKey('word-game-input'),
+                  controller: _input,
+                  focusNode: _focus,
+                  autofocus: true,
+                  // 확인한 뒤에는 글을 못 바꾸게만 한다. 읽기 전용으로 두면
+                  // 자판이 내려갔다가 다음 문제에서 다시 올라온다.
+                  inputFormatters: [if (checked) const _KeepText()],
+                  autocorrect: !widget.spelling,
+                  enableSuggestions: !_suggestionsOff,
+                  textCapitalization: TextCapitalization.none,
+                  textInputAction: TextInputAction.done,
+                  // 자판의 완료로 확인하고 넘어간다. 기본 동작(자판 내리기)
+                  // 대신 이것만 한다.
+                  onEditingComplete: () => checked ? _next() : _check(),
+                  decoration: InputDecoration(
+                    hintText: widget.inputHint,
+                    // 매기기 전에는 첫 글자 힌트 단추, 매긴 뒤에는 맞음·틀림.
+                    suffixIcon: !checked
+                        ? (letterHint.isEmpty
+                            ? null
+                            : IconButton(
+                                key: const ValueKey('word-game-hint-button'),
+                                tooltip: '첫 글자 보기',
+                                onPressed:
+                                    hinted ? null : () => _showHint(question),
+                                icon: Icon(hinted
+                                    ? Icons.lightbulb_rounded
+                                    : Icons.lightbulb_outline_rounded),
+                              ))
+                        : Icon(
+                            isCorrect
+                                ? Icons.check_circle_rounded
+                                : Icons.cancel_rounded,
+                            color: isCorrect
+                                ? context.tokens.success
+                                : context.tokens.danger),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                WordGameFeedback(
+                  key: ValueKey('word-game-feedback-row-$index'),
+                  shown: checked,
+                  correct: isCorrect,
+                  text: _feedbackText(question, isCorrect),
+                  answer: question.answer,
+                  // 매기기 전에는 앞 문제의 것이 남아 있다.
+                  missed: checked ? missed : const {},
+                  say: question.say,
+                  language: widget.language,
+                  onNotice: showNotice,
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        Row(
+          children: [
+            if (!checked) ...[
+              Expanded(
+                child: OutlinedButton(
+                  key: const ValueKey('word-game-give-up'),
+                  onPressed: _giveUp,
+                  // 이 단추는 폭의 3분의 1이라 좁다. 기본 옆 여백(24)으로는 폭
+                  // 360에서 '모르겠어/요'로 줄이 바뀐다. 여백을 줄이고, 그래도
+                  // 넘치면(글자를 키웠을 때) 줄여 넣는다.
+                  style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.sm)),
+                  child: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('모르겠어요', maxLines: 1, softWrap: false),
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+            ],
+            Expanded(
+              flex: 2,
+              child: FilledButton(
+                key: const ValueKey('word-game-next'),
+                onPressed: checked
+                    ? _next
+                    : (_input.text.trim().isEmpty ? null : _check),
+                style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48)),
+                child: Text(!checked
+                    ? '확인'
+                    : last
+                        ? '결과 보기'
+                        : '다음'),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// 글을 바꾸지 못하게 한다(확인한 뒤의 입력 칸).
+class _KeepText extends TextInputFormatter {
+  const _KeepText();
+
+  @override
+  TextEditingValue formatEditUpdate(
+          TextEditingValue oldValue, TextEditingValue newValue) =>
+      oldValue;
+}

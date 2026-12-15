@@ -25,6 +25,7 @@ class WordReview {
     this.againCount = 0,
     this.knownCount = 0,
     this.easyCount = 0,
+    this.gamePlays = const {},
   });
 
   /// 몇 번 연달아 맞췄는지. 0이면 새 단어거나 "다시"를 누른 단어.
@@ -48,6 +49,14 @@ class WordReview {
   final int againCount;
   final int knownCount;
   final int easyCount;
+
+  /// 단어 게임에서 이 단어를 푼 횟수, 게임별로(2026-12-10, 사용자 요청).
+  /// 키는 게임의 이름(`WordGame.name`)이다. 한 번도 안 푼 게임은 없다.
+  /// 단어 상세가 보여 준다.
+  final Map<String, int> gamePlays;
+
+  /// [game]에서 이 단어를 푼 횟수.
+  int gamePlayCount(String game) => gamePlays[game] ?? 0;
 
   double get easeOrDefault => ease ?? WordReviewStore.defaultEase;
 
@@ -193,11 +202,48 @@ class WordReviewStore {
   }
 
   /// 복습 결과를 남긴다. 간격과 쉬움 계수를 함께 갱신한다.
+  ///
+  /// [notify]가 false면 [MyWordStore.revision]을 올리지 않는다. 복습 창은 꺼
+  /// 두고 쓰고, 창을 닫을 때 [notifyChanged]를 한 번 부른다(2026-12-14).
   static Future<WordReview> record(
     String accountId,
     String wordId, {
     required ReviewRating rating,
     DateTime? now,
+    bool notify = true,
   }) =>
-      book.record(accountId, wordId, rating: rating, now: now);
+      book.record(accountId, wordId, rating: rating, now: now, notify: notify);
+
+  /// 아직 기한이 안 된 단어를 오늘 복습할 것으로 당긴다. 단어 게임에서 틀린
+  /// 단어에 쓴다(2026-12-10, 사용자 결정). 기한만 바꾸고 등급은 그대로다.
+  /// 바꾼 것이 있으면 true.
+  ///
+  /// [notify]가 false면 [MyWordStore.revision]을 올리지 않는다(아래
+  /// [notifyChanged] 참고).
+  static Future<bool> bringForward(
+    String accountId,
+    String wordId, {
+    DateTime? now,
+    bool notify = true,
+  }) =>
+      book.bringForward(accountId, wordId, now: now, notify: notify);
+
+  /// 단어 게임 [game]에서 이 단어를 한 번 푼 것으로 센다(2026-12-10, 사용자
+  /// 요청). 복습 기한·등급은 건드리지 않는다.
+  /// 썼으면 true.
+  static Future<bool> countGamePlay(
+    String accountId,
+    String wordId, {
+    required String game,
+    bool notify = true,
+  }) =>
+      book.countGamePlay(accountId, wordId, game: game, notify: notify);
+
+  /// 알림 없이(`notify: false`) 쓴 것을 한 번에 알린다(2026-12-12).
+  ///
+  /// [MyWordStore.revision]이 오르면 단어 탭과 홈이 단어와 기록을 전부 다시
+  /// 읽는다 - 로그인 계정은 서버에서 단어 전체를 다시 받는다. 단어 게임은 답
+  /// 하나마다 한두 번씩 써서, 열 문제짜리 한 판에 알림이 열 번에서 스무 번
+  /// 갔다. 게임은 알림을 꺼 두고 쓰고, 판을 닫을 때 이것을 한 번 부른다.
+  static void notifyChanged() => book.notifyChanged();
 }

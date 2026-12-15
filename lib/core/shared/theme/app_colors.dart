@@ -80,8 +80,9 @@ abstract final class AppColors {
   // Feedback (피드백)
   // ─────────────────────────────────────────────────────────────────
 
-  /// 성공 (그린)
-  static const Color success = Color(0xFF16A34A);
+  /// 성공 (그린). 흰 바탕 위의 글로 읽기 편한 기준(4.5)을 넘게 한 단계 짙게
+  /// 했다(사용자 결정 2026-12-14 - #16A34A는 3.3이었다. #15803D는 5.0).
+  static const Color success = Color(0xFF15803D);
 
   /// 성공 소프트 배경
   static const Color successSoft = Color(0xFFECFDF5);

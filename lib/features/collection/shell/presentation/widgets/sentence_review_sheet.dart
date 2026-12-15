@@ -7,8 +7,9 @@ import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
 import 'package:parrokit/core/shared/widgets/speak_controls.dart';
+import 'package:parrokit/features/collection/shell/presentation/widgets/notice_state.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/word_collection_preview.dart'
-    show wordReviewProgress;
+    show ReviewSheetNotice, wordReviewProgress;
 
 /// 문장 복습 창을 연다(사용자 요청 2026-12-02: "문장도 단어처럼 복습").
 ///
@@ -49,7 +50,14 @@ class SentenceReviewSheet extends StatefulWidget {
   State<SentenceReviewSheet> createState() => _SentenceReviewSheetState();
 }
 
-class _SentenceReviewSheetState extends State<SentenceReviewSheet> {
+class _SentenceReviewSheetState extends State<SentenceReviewSheet>
+    with NoticeState<SentenceReviewSheet> {
+  @override
+  void dispose() {
+    disposeNotice();
+    super.dispose();
+  }
+
   late List<DefaultConversationSentence> queue = widget.sentences;
   late final Map<String, WordReview> reviews = {...widget.reviews};
   int index = 0;
@@ -174,7 +182,14 @@ class _SentenceReviewSheetState extends State<SentenceReviewSheet> {
                 language: queue[index].language,
                 speakKey: const ValueKey('speak-review-sentence'),
                 showRepeat: false,
+                // 소리를 못 낼 때 알림은 시트 안에 띄운다(2026-12-14).
+                onNotice: showNotice,
               ),
+              if (notice case final shown?)
+                ReviewSheetNotice(
+                    text: shown,
+                    onTap: hideNotice,
+                    noticeKey: const ValueKey('sentence-review-notice')),
               const SizedBox(height: 8),
               SizedBox(
                 height: 96,

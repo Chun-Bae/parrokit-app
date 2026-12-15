@@ -10,6 +10,7 @@ import 'package:parrokit/core/content/my_word_store.dart';
 import 'package:parrokit/core/content/word_review_store.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/word_collection_preview.dart';
+import 'package:parrokit/features/collection/shell/presentation/widgets/word_game_picker_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -101,6 +102,108 @@ void main() {
     expect(count('again'), '1');
     expect(count('known'), '1');
     expect(count('easy'), '0');
+  });
+
+  // 게임별로 이 단어를 몇 번 풀었는지(2026-12-10, 사용자 요청).
+  testWidgets('단어 상세에 게임마다 푼 횟수를 보인다', (tester) async {
+    tester.view.physicalSize = const Size(440, 956);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await MyWordStore.add('guest', language: '영어', word: 'trend');
+    final id = (await MyWordStore.load('guest')).single.id;
+    for (final game in [
+      WordGame.matchCards,
+      WordGame.matchCards,
+      WordGame.typeSpelling,
+    ]) {
+      await WordReviewStore.countGamePlay('guest', id, game: game.name);
+    }
+
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: const Scaffold(body: WordCollectionPreview()),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('trend'));
+    await tester.pumpAndSettle();
+
+    String count(WordGame game) => tester
+        .widget<Text>(find
+            .descendant(
+                of: find.byKey(ValueKey('word-detail-game-${game.name}')),
+                matching: find.byType(Text))
+            .first)
+        .data!;
+    expect(find.text('게임에서 푼 횟수'), findsOneWidget);
+    expect(count(WordGame.matchCards), '2');
+    expect(count(WordGame.typeSpelling), '1');
+    expect(count(WordGame.clozeExample), '0');
+    for (final game in WordGame.values) {
+      expect(
+          find.byKey(ValueKey('word-detail-game-${game.name}')), findsOneWidget,
+          reason: game.title);
+    }
+  });
+
+  // 칸의 높이를 폭에 맞춰 두었더니, 좁은 폰에서 글자를 키우면 숫자와 게임 이름이
+  // 칸 아래로 넘쳤다(2026-12-11, 폭 360 아래 + 글자 1.3배). 글자를 키운 만큼
+  // 칸도 높인다.
+  for (final size in const [Size(320, 568), Size(360, 640), Size(375, 667)]) {
+    testWidgets(
+        '게임별 푼 횟수 칸은 좁은 폰(${size.width.round()})에서 글자를 가장 크게 해도 넘치지 않는다',
+        (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await MyWordStore.add('guest', language: '영어', word: 'trend');
+
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: const Scaffold(body: WordCollectionPreview()),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('trend'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      // 숫자와 게임 이름이 칸 안에 있다.
+      for (final game in WordGame.values) {
+        final box = find.byKey(ValueKey('word-detail-game-${game.name}'));
+        final cell = tester.getRect(box);
+        for (final text in find
+            .descendant(of: box, matching: find.byType(Text))
+            .evaluate()) {
+          final rect = tester.getRect(find.byWidget(text.widget));
+          expect(rect.top, greaterThanOrEqualTo(cell.top), reason: game.title);
+          expect(rect.bottom, lessThanOrEqualTo(cell.bottom),
+              reason: game.title);
+        }
+      }
+    });
+  }
+
+  test('게임별 푼 횟수 칸: 글자를 키운 만큼만 높이고, 작게 볼 때는 줄이지 않는다', () {
+    expect(wordDetailGameCountAspect(1), 1.9);
+    expect(wordDetailGameCountAspect(0.85), 1.9);
+    expect(wordDetailGameCountAspect(1.3), closeTo(1.9 / 1.3, 0.0001));
+  });
+
+  testWidgets('글자를 키우지 않으면 게임별 푼 횟수 칸의 꼴은 그대로다', (tester) async {
+    tester.view.physicalSize = const Size(440, 956);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await MyWordStore.add('guest', language: '영어', word: 'trend');
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: const Scaffold(body: WordCollectionPreview()),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('trend'));
+    await tester.pumpAndSettle();
+    final cell = tester.getSize(
+        find.byKey(ValueKey('word-detail-game-${WordGame.clozeExample.name}')));
+    expect(cell.width / cell.height, closeTo(1.9, 0.01));
   });
 
   testWidgets('단어 추가 시트에는 머리 아래 안내 글이 없다', (tester) async {

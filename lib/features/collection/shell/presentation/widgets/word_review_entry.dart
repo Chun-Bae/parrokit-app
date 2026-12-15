@@ -10,7 +10,9 @@ import 'package:parrokit/features/collection/shell/presentation/widgets/word_col
 class DueWords {
   const DueWords({required this.words, required this.reviews});
 
-  const DueWords.none() : words = const [], reviews = const {};
+  const DueWords.none()
+      : words = const [],
+        reviews = const {};
 
   /// 오늘 볼 단어만. 기한이 지난 것부터다(`WordReviewStore.dueWords` 순서).
   final List<MyWord> words;
@@ -60,6 +62,11 @@ Future<void> openWordReview(
       progress: progress,
     ),
   );
+  // 창에서 쓴 기록을 한 번에 알린다(답마다 알리면 단어를 그만큼 다시 읽는다).
+  if (progress.writes.isNotEmpty) {
+    await Future.wait(progress.writes);
+    WordReviewStore.notifyChanged();
+  }
   final message = progress.unfinishedMessage;
   if (message == null || !context.mounted) return;
   await showDoneCelebration(context, title: '수고했어요!', text: message);

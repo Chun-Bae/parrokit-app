@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/widgets.dart';
+import 'package:parrokit/core/content/spaced_review_book.dart';
 import 'package:parrokit/core/content/my_word_store.dart';
 import 'package:parrokit/core/content/practice_calendar.dart';
 import 'package:parrokit/core/content/practice_log.dart';
@@ -267,9 +268,8 @@ Object? mergeProgressValue(String key, Object? local, Object? server) {
       };
       for (final e in l.entries) {
         final k = '${e.key}';
-        merged[k] = merged.containsKey(k)
-            ? _pickInner(e.value, merged[k])
-            : e.value;
+        merged[k] =
+            merged.containsKey(k) ? _pickInner(e.value, merged[k]) : e.value;
       }
       return jsonEncode(merged);
     }
@@ -289,14 +289,42 @@ Object? mergeProgressValue(String key, Object? local, Object? server) {
 Object? _pickInner(Object? local, Object? server) {
   if (local is num && server is num) return local >= server ? local : server;
   if (local is Map && server is Map) {
-    for (final field in ProgressCloudSync.recencyFields) {
-      final l = local[field];
-      final s = server[field];
-      if (l is num && s is num) return s > l ? server : local;
-      if (l is String && s is String) return s.compareTo(l) > 0 ? server : local;
-      if (l == null && s != null) return server;
-      if (l != null && s == null) return local;
-    }
+    return _withGamePlays(_newerRecord(local, server), local, server);
   }
   return local;
+}
+
+/// 두 기록 가운데 더 최근에 한 쪽. 못 가리면 이 기기 것([local]).
+Map _newerRecord(Map local, Map server) {
+  for (final field in ProgressCloudSync.recencyFields) {
+    final l = local[field];
+    final s = server[field];
+    if (l is num && s is num) return s > l ? server : local;
+    if (l is String && s is String) return s.compareTo(l) > 0 ? server : local;
+    if (l == null && s != null) return server;
+    if (l != null && s == null) return local;
+  }
+  return local;
+}
+
+/// 고른 기록 [picked]에 **게임별 푼 횟수를 두 쪽에서 모아** 넣는다(2026-12-12).
+///
+/// 푼 횟수는 쌓이기만 하는 수라 게임마다 큰 쪽이 맞다(XP와 같은 까닭). 게임은
+/// `lastReviewedAt`을 바꾸지 않으므로, '더 최근에 복습한 쪽'만 남기면 다른
+/// 쪽에서 한 게임이 통째로 사라진다 - 폰에서 게임을 하고 태블릿에서 복습하면
+/// 폰의 푼 횟수가 없어졌다. 두 쪽 다 그 칸이 없으면 [picked] 그대로다.
+Map _withGamePlays(Map picked, Map local, Map server) {
+  const field = SpacedReviewBook.gamePlaysField;
+  final plays = <String, num>{};
+  for (final side in [server[field], local[field]]) {
+    if (side is! Map) continue;
+    for (final entry in side.entries) {
+      final count = entry.value;
+      if (count is! num) continue;
+      final had = plays['${entry.key}'];
+      if (had == null || count > had) plays['${entry.key}'] = count;
+    }
+  }
+  if (plays.isEmpty) return picked;
+  return {...picked, field: plays};
 }

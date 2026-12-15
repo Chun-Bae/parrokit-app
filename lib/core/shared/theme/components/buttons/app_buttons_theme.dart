@@ -1,6 +1,14 @@
 // lib/theme/components/app_buttons_theme.dart
 import 'package:flutter/material.dart';
+import 'package:parrokit/core/shared/theme/app_colors.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
+
+/// 글로 된 단추(테두리 단추·글자 단추)의 파랑. 어두운 화면에서는 밝은 파랑을
+/// 쓴다 - 앱 파랑(#0064FF)은 어두운 바탕 위의 글로는 3.9라 읽기 편한
+/// 기준(4.5)에 못 미쳤다(사용자 결정 2026-12-14). 바탕을 칠하는 단추는 흰 글이
+/// 올라가니 그대로 앱 파랑을 쓴다(밝은 파랑에 흰 글은 3.3이다).
+Color _textAccent(ColorScheme cs, {required bool isDark}) =>
+    isDark ? AppColors.primaryDark : cs.primary;
 
 ButtonStyle _baseButton(ColorScheme cs, {required bool isDark}) {
   return ButtonStyle(
@@ -48,13 +56,14 @@ ElevatedButtonThemeData appElevatedButtonTheme(ColorScheme cs,
 
 OutlinedButtonThemeData appOutlinedButtonTheme(ColorScheme cs,
     {required bool isDark}) {
+  final accent = _textAccent(cs, isDark: isDark);
   return OutlinedButtonThemeData(
     style: _baseButton(cs, isDark: isDark).copyWith(
       foregroundColor: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.disabled)) {
           return cs.onSurface.withValues(alpha: 0.38);
         }
-        return cs.primary;
+        return accent;
       }),
       side: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.disabled)) {
@@ -62,16 +71,16 @@ OutlinedButtonThemeData appOutlinedButtonTheme(ColorScheme cs,
         }
         if (states.contains(WidgetState.pressed) ||
             states.contains(WidgetState.hovered)) {
-          return BorderSide(color: cs.primary.withValues(alpha: 0.75));
+          return BorderSide(color: accent.withValues(alpha: 0.75));
         }
         return BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6));
       }),
       overlayColor: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.pressed)) {
-          return cs.primary.withValues(alpha: 0.08);
+          return accent.withValues(alpha: 0.08);
         }
         if (states.contains(WidgetState.hovered)) {
-          return cs.primary.withValues(alpha: 0.04);
+          return accent.withValues(alpha: 0.04);
         }
         return null;
       }),
@@ -80,6 +89,7 @@ OutlinedButtonThemeData appOutlinedButtonTheme(ColorScheme cs,
 }
 
 TextButtonThemeData appTextButtonTheme(ColorScheme cs, {required bool isDark}) {
+  final accent = _textAccent(cs, isDark: isDark);
   return TextButtonThemeData(
     style: _baseButton(cs, isDark: isDark).copyWith(
       padding: const WidgetStatePropertyAll(
@@ -98,17 +108,17 @@ TextButtonThemeData appTextButtonTheme(ColorScheme cs, {required bool isDark}) {
           return cs.onSurface.withValues(alpha: 0.38);
         }
         if (states.contains(WidgetState.pressed)) {
-          return cs.primary.withValues(alpha: 0.90);
+          return accent.withValues(alpha: 0.90);
         }
-        return cs.primary;
+        return accent;
       }),
       backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
       overlayColor: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.pressed)) {
-          return cs.primary.withValues(alpha: 0.10);
+          return accent.withValues(alpha: 0.10);
         }
         if (states.contains(WidgetState.hovered)) {
-          return cs.primary.withValues(alpha: 0.05);
+          return accent.withValues(alpha: 0.05);
         }
         return null;
       }),
