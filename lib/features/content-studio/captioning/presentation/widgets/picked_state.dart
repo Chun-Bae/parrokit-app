@@ -697,53 +697,58 @@ class _VideoSettingsBarState extends State<_VideoSettingsBar> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // 탭 버튼 영역
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              _TabButton(
-                icon: Icons.auto_awesome_rounded,
-                // 가격표·안내와 같은 띄어쓰기로(5차).
-                label: '자동 자막',
-                isActive: false,
-                isGradient: true,
-                onTap: widget.onSttRequest ?? () {},
-              ),
-              const SizedBox(width: 8),
-              _TabButton(
-                icon: Icons.list_alt_rounded,
-                // 'A-B 리스트'는 반은 영어, 반은 외래어였다(5차).
-                label: '구간 목록',
-                isActive: _isExpanded[1],
-                onTap: () => setState(() => _isExpanded[1] = !_isExpanded[1]),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                height: 32,
-                width: 1,
-                color: Theme.of(context)
-                    .colorScheme
-                    .onSurface
-                    .withValues(alpha: 0.1),
-              ),
-              const SizedBox(width: 8),
-              _TabButton(
-                icon: Icons.info_outline_rounded,
-                // '메타데이터'는 개발 용어다. 이 칸이 여는 것은 고른 영상
-                // 파일의 이름·길이·형식이다. 폴더·제목·태그는 접어도 늘
-                // 보이므로 '클립 정보'보다 '파일 정보'가 맞다(5차).
-                label: '파일 정보',
-                isActive: _isExpanded[0],
-                onTap: () => setState(() => _isExpanded[0] = !_isExpanded[0]),
-              ),
-              const SizedBox(width: 8),
-              _TabButton(
-                icon: Icons.settings_rounded,
-                label: '영상 설정',
-                isActive: _isExpanded[2],
-                onTap: () => setState(() => _isExpanded[2] = !_isExpanded[2]),
-              ),
-            ],
+          // 탭 버튼 영역. 좁은 화면에선 '영상 설정'이 잘렸다(안드로이드 점검
+          // 68번) — 넘칠 때만 줄 전체를 줄인다.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                _TabButton(
+                  icon: Icons.auto_awesome_rounded,
+                  // 가격표·안내와 같은 띄어쓰기로(5차).
+                  label: '자동 자막',
+                  isActive: false,
+                  isGradient: true,
+                  onTap: widget.onSttRequest ?? () {},
+                ),
+                const SizedBox(width: 8),
+                _TabButton(
+                  icon: Icons.list_alt_rounded,
+                  // 'A-B 리스트'는 반은 영어, 반은 외래어였다(5차).
+                  label: '구간 목록',
+                  isActive: _isExpanded[1],
+                  onTap: () => setState(() => _isExpanded[1] = !_isExpanded[1]),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  height: 32,
+                  width: 1,
+                  color: Theme.of(context)
+                      .colorScheme
+                      .onSurface
+                      .withValues(alpha: 0.1),
+                ),
+                const SizedBox(width: 8),
+                _TabButton(
+                  icon: Icons.info_outline_rounded,
+                  // '메타데이터'는 개발 용어다. 이 칸이 여는 것은 고른 영상
+                  // 파일의 이름·길이·형식이다. 폴더·제목·태그는 접어도 늘
+                  // 보이므로 '클립 정보'보다 '파일 정보'가 맞다(5차).
+                  label: '파일 정보',
+                  isActive: _isExpanded[0],
+                  onTap: () => setState(() => _isExpanded[0] = !_isExpanded[0]),
+                ),
+                const SizedBox(width: 8),
+                _TabButton(
+                  icon: Icons.settings_rounded,
+                  label: '영상 설정',
+                  isActive: _isExpanded[2],
+                  onTap: () => setState(() => _isExpanded[2] = !_isExpanded[2]),
+                ),
+              ],
+            ),
           ),
 
           // 콘텐츠 영역 (열려있는 탭 내용 표시)

@@ -1,4 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     package="com.bull.parrokit">
     <!-- 네트워크 (AdMob, API 호출, WebView 등) -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -9,15 +10,17 @@
     <!-- 광고 식별자 (Android 13+) -->
     <uses-permission android:name="com.google.android.gms.permission.AD_ID" />
 
-    <!-- 카메라/마이크 (촬영/녹음) -->
-    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- 마이크(따라 말하기). 카메라는 쓰는 곳이 없어(사진·영상은 갤러리에서만 고름) 권한을
+         뺐다 — Play 목록에 '카메라'가 떠 있었다(안드로이드 점검 12-20). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
-    <!-- 갤러리 읽기 (Android 13, API 33+ 권장 권한) -->
-    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
-    <!-- (선택) 오디오 파일도 다룬다면 -->
-    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <!-- 사진·동영상은 시스템 선택 도구(image_picker·file_picker)로만 고른다. Play 사진·동영상 권한 정책에 따라
+         넓은 읽기 권한은 두지 않고, 라이브러리가 끼워 넣어도 빠지게 remove로 막는다. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" tools:node="remove" />
+    <!-- 오디오 파일을 고르는 곳이 없어(백업·문장·영상은 모두 시스템 선택 도구) 뺐다 — Play 목록에
+         '음악 및 오디오'가 떠 있었다(안드로이드 점검 12-20). -->
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" tools:node="remove" />
 
     <!-- 갤러리 쓰기: API 28 이하에서만 유효. 29+는 스코프드 스토리지 사용 -->
     <uses-permission
@@ -31,14 +34,57 @@
 
     <!-- 알림 권한 (Android 13+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 연습 알림을 재부팅 뒤 다시 건다(flutter_local_notifications README). -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <application
-        android:label="Parrokit"
+        android:label="@string/app_name"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
+        <!-- 재생 알림의 이전·재생/일시정지·정지·다음 단추와 알림을 쓸어 없애는 것은
+             audio_service가 아래 MediaButtonReceiver로 보내는 브로드캐스트다. 받을 곳이 없어
+             안드로이드 7~12에서 알림 단추가 아무것도 안 했다(13+는 시스템이 미디어 세션으로
+             바로 조작해서 멀쩡, 안드로이드 점검 165). 수신기는 처리할 서비스를 미디어 브라우저
+             필터로 찾으므로 서비스에 그 필터를 같이 단다 — 없으면 수신기가
+             IllegalStateException으로 앱을 죽인다. 알림 단추는 앱 자신의 PendingIntent, 이어폰
+             단추는 시스템이 보내므로 둘 다 남에게 열지 않는다(exported=false). -->
         <service
             android:name="com.ryanheise.audioservice.AudioService"
             android:exported="false"
-            android:foregroundServiceType="mediaPlayback" />
+            android:foregroundServiceType="mediaPlayback"
+            tools:ignore="Instantiatable">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+        <receiver
+            android:name="com.ryanheise.audioservice.MediaButtonReceiver"
+            android:exported="false"
+            tools:ignore="Instantiatable">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
+        <!-- 연습 알림(zonedSchedule). flutter_local_notifications 16판부터 앱이 직접 적어야
+             한다 — 없으면 예약 시각에 알람이 울려도 받을 곳이 없어 알림이 안 뜬다(안드로이드
+             점검 12-20, 아이폰은 상관없음). 두 번째는 재부팅·앱 갱신 뒤 예약을 다시 건다. -->
+        <!-- 커뮤니티 푸시(FCM)가 앱이 뒤에 있을 때 쓰는 작은 아이콘. 없으면 런처 아이콘을 써서
+             상태 줄·알림에 덩어리로 보인다(안드로이드 점검 12-20). -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_parrokit" />
+        <receiver
+            android:exported="false"
+            android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
+        <receiver
+            android:exported="false"
+            android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -49,13 +95,10 @@
             android:hardwareAccelerated="true"
             android:windowSoftInputMode="adjustResize">
 
-            <!-- deep link / launcher intent-filter 그대로 유지 -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="parrokit" />
-            </intent-filter>
+            <!-- parrokit:// 딥링크는 뺐다(안드로이드 점검 57번, 12-21). 예전 결제
+                 (iamport)가 돌아올 주소로 쓰던 것인데 결제가 빠진 뒤 쓰는 곳이 없고
+                 아이폰엔 이 스킴이 없다. 남아 있으면 아무 parrokit:// 링크나 앱을
+                 열어 'Page Not Found / GoException' 영어 오류 화면을 띄웠다. -->
 
             <meta-data
                 android:name="io.flutter.embedding.android.NormalTheme"
@@ -111,6 +154,12 @@
 
         <intent>
             <action android:name="com.google.android.gms.ads.service.START" />
+        </intent>
+
+        <!-- 듣기(flutter_tts). 안드로이드 11+는 TTS 엔진이 보이도록 적어야 한다(flutter_tts README).
+             없으면 기기 기본 엔진이 시스템 앱이 아닐 때 연결이 안 될 수 있다(안드로이드 점검 12-20). -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
 
         <!-- 따라 말하기 음성 인식(speech_to_text) -->

@@ -32,6 +32,10 @@ class AppConfig {
   /// 보관함: 마지막으로 본 상단 탭(0 문장, 1 클립, 2 단어)
   static int libraryTab = 0;
 
+  /// 홈: 마지막으로 고른 학습 언어. 전엔 홈 화면 상태라 탭을 옮겼다 오면 늘
+  /// '영어'로 돌아가, 일본어를 하는 사람이 홈에 올 때마다 다시 골랐다(12-20).
+  static String homeLanguage = '영어';
+
   // '새 클립 화면' 스위치는 없앴다(사용자 결정 2026-11-17). 클립 탭은
   // 새 화면만 쓴다. 예전에 저장해 둔 newClipLibrary 값은 읽지 않는다.
 
@@ -55,6 +59,7 @@ class AppConfig {
     sentenceExplore = p.getBool('sentenceExplore') ?? true;
     wordExplore = p.getBool('wordExplore') ?? false;
     libraryTab = (p.getInt('libraryTab') ?? 0).clamp(0, 2);
+    homeLanguage = p.getString('homeLanguage') ?? '영어';
     localKeepSpaceBytes =
         p.getInt('localKeepSpaceBytes') ?? _defaultLocalKeepSpaceBytes;
   }
@@ -75,6 +80,7 @@ class AppConfig {
     await p.setBool('sentenceExplore', sentenceExplore);
     await p.setBool('wordExplore', wordExplore);
     await p.setInt('libraryTab', libraryTab);
+    await p.setString('homeLanguage', homeLanguage);
     await p.setInt('localKeepSpaceBytes', localKeepSpaceBytes);
   }
 }

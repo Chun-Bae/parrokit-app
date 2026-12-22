@@ -152,10 +152,31 @@ class LocalNotificationService {
           requestBadgePermission: false,
           requestSoundPermission: false,
         ),
-        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        // 작은 아이콘은 흰 실루엣이어야 한다. 런처 아이콘은 바탕이 꽉 차 덩어리로
+        // 보였다(안드로이드 점검 12-20).
+        android: AndroidInitializationSettings('@drawable/ic_stat_parrokit'),
       ),
     );
     _ready = true;
+  }
+
+  /// 안드로이드에서 이 앱 알림이 켜져 있는지(권한·앱 알림 끔 모두 본다).
+  /// 모르면 null. 묻지는 않는다(창을 띄우지 않는다).
+  ///
+  /// firebase_messaging의 `getNotificationSettings`는 안드로이드에서 두 번째
+  /// 거절부터 '영구 거절'(3)을 돌려주는데 다트 쪽 변환표에 그 값이 없어
+  /// `notDetermined`가 된다 - 꺼져 있는데 '모름'으로 읽혔다(안드로이드 점검
+  /// 99번, 12-21). 안드로이드는 이것으로 직접 본다.
+  static Future<bool?> notificationsEnabled() async {
+    await init();
+    try {
+      final android = plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+      return await android?.areNotificationsEnabled();
+    } catch (e) {
+      AppLogger.e('[Reminder] 알림 켜짐 확인 실패', error: e);
+      return null;
+    }
   }
 
   /// 알림 권한을 묻는다. 허락했으면 true.

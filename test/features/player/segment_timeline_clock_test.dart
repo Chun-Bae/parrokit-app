@@ -143,4 +143,31 @@ void main() {
     expect(find.text('0:02'), findsOneWidget);
     expect(find.text('0:08'), findsOneWidget);
   });
+
+  // 화면 읽기(TalkBack·VoiceOver)가 막대를 이름 없이 '버튼'으로만 읽었다
+  // (안드로이드 점검 67번). 이름과 지금 위치를 읽게 한다.
+  testWidgets('재생 위치 막대에 이름과 위치가 붙는다', (tester) async {
+    final handle = tester.ensureSemantics();
+    await pump(
+      tester,
+      position: const Duration(milliseconds: 1500),
+      duration: const Duration(seconds: 8),
+      start: const Duration(milliseconds: 1200),
+      end: const Duration(milliseconds: 2400),
+      segmentScope: false,
+    );
+
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('재생 위치')),
+      matchesSemantics(
+        label: '재생 위치',
+        value: '0:01 / 0:08',
+        hasTapAction: true,
+        // 끌어서 옮기는 것도 화면 읽기에서 넘기기로 쓸 수 있다.
+        hasScrollLeftAction: true,
+        hasScrollRightAction: true,
+      ),
+    );
+    handle.dispose();
+  });
 }

@@ -1,5 +1,6 @@
 import 'package:parrokit/features/community/shared/presentation/comment_list_scroll.dart';
 import 'package:parrokit/features/community/shared/presentation/comment_submit.dart';
+import 'package:parrokit/core/shared/widgets/draft_pop_scope.dart';
 import 'package:parrokit/features/community/shared/presentation/comment_threads.dart';
 import 'package:flutter/material.dart';
 import 'package:parrokit/features/community/question/presentation/question_filter.dart';
@@ -162,10 +163,14 @@ class _QuestionViewScreenState extends State<QuestionViewScreen>
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    return Scaffold(
-      backgroundColor: colorScheme.surface,
-      appBar: _buildAppBar(),
-      body: _buildBody(),
+    // 답변을 적다 뒤로를 누르면 버릴지 묻는다(안드로이드 점검 139).
+    return DraftFieldPopScope(
+      controller: _replyController,
+      child: Scaffold(
+        backgroundColor: colorScheme.surface,
+        appBar: _buildAppBar(),
+        body: _buildBody(),
+      ),
     );
   }
 

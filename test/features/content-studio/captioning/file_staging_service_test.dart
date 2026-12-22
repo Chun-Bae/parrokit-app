@@ -118,4 +118,30 @@ void main() {
     expect(await File(fresh).exists(), isTrue);
     expect(await File(old).exists(), isFalse);
   });
+
+  // 안드로이드 file_picker는 고른 파일을 cache/file_picker/ 아래에 한 벌 복사해
+  // 준다. 스테이징으로 옮긴 뒤 그 사본을 안 지워서 고를 때마다 영상 크기 두
+  // 배가 쌓였다(안드로이드 점검 100번, 12-21).
+  group('고르기 플러그인 사본 지우기', () {
+    test('임시 폴더 안 사본은 지운다', () async {
+      final copy = File('${root.path}/tmp/file_picker/123/clip.mp4');
+      await copy.create(recursive: true);
+      await copy.writeAsBytes([1, 2, 3]);
+      await service.discardPickerCopy(copy.path);
+      expect(copy.existsSync(), isFalse);
+    });
+
+    test('임시 폴더 밖(사용자 원본)은 건드리지 않는다', () async {
+      final original = File('${root.path}/docs/my_video.mp4');
+      await original.writeAsBytes([1, 2, 3]);
+      await service.discardPickerCopy(original.path);
+      expect(original.existsSync(), isTrue);
+    });
+
+    test('스테이징 안 파일은 건드리지 않는다', () async {
+      final staged = await writeStagedFile([1, 2, 3]);
+      await service.discardPickerCopy(staged);
+      expect(File(staged).existsSync(), isTrue);
+    });
+  });
 }

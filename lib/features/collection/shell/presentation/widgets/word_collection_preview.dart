@@ -1,3 +1,4 @@
+import 'package:parrokit/core/shared/widgets/draft_pop_scope.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/word_example_fill.dart';
 import 'package:parrokit/core/content/assist_error_note.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/notice_state.dart';
@@ -1494,6 +1495,13 @@ class _AddWordSheetState extends State<AddWordSheet> {
         _word.text.trim().toLowerCase() != typed) {
       return;
     }
+    // '웹에서 찾기'를 누르면 단어 칸을 떠나며 여기가 돌고, 답이 오기 전에 웹
+    // 화면이 올라간다. 그 위로 이 창이 떴다(안드로이드 점검 113번, 12-21).
+    // 이 창이 맨 위가 아니면 묻지 않고, 돌아와 칸을 떠날 때 다시 묻는다.
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) {
+      _askedFor = null;
+      return;
+    }
     _askingLoad = true;
     final load = await askLoadExistingWord(context);
     _askingLoad = false;
@@ -1986,21 +1994,53 @@ class _AddWordSheetState extends State<AddWordSheet> {
     );
   }
 
+  /// 연 뒤로 적은 것이 있는지. 문장 상세에서 열어 미리 들어간 단어·예문은
+  /// 적은 것으로 치지 않는다.
+  bool get _hasDraft {
+    if (_word.text.trim() != widget.initialWord.trim()) return true;
+    if (_meaning.text.trim().isNotEmpty) return true;
+    if (_pronunciation.text.trim().isNotEmpty) return true;
+    if (_synonymList.isNotEmpty) return true;
+    for (final (i, c) in _examples.indexed) {
+      if (c.text.trim() != (i == 0 ? widget.example.trim() : '')) return true;
+    }
+    for (final (i, c) in _exampleMeanings.indexed) {
+      final initial = i == 0 ? widget.exampleTranslation.trim() : '';
+      if (c.text.trim() != initial) return true;
+    }
+    return false;
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: SafeArea(
-        top: false,
-        // 칸이 늘어 화면이 작으면 넘쳤다(유의어 칩·찾을 곳 고르기, 5차).
-        // 가운데만 구르고 머리와 저장은 제자리에 있는다(5차 565).
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _header(),
-            Flexible(child: SheetScrollBody(child: _body())),
-            _footer(),
-          ],
+    // 적은 것이 있으면 닫을 때 묻는다. 문장 추가 창은 묻는데 이 창은 뒤로
+    // 한 번에 적은 단어·뜻(자동 채우기 한 번 쓴 것까지)이 사라졌다(안드로이드
+    // 점검 62번, 12-21). 저장하면 Navigator.pop으로 바로 닫혀 묻지 않는다.
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        _word,
+        _meaning,
+        _pronunciation,
+        ..._examples,
+        ..._exampleMeanings,
+      ]),
+      builder: (context, child) =>
+          DraftPopScope(hasDraft: _hasDraft, child: child!),
+      child: Padding(
+        padding:
+            EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: SafeArea(
+          top: false,
+          // 칸이 늘어 화면이 작으면 넘쳤다(유의어 칩·찾을 곳 고르기, 5차).
+          // 가운데만 구르고 머리와 저장은 제자리에 있는다(5차 565).
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _header(),
+              Flexible(child: SheetScrollBody(child: _body())),
+              _footer(),
+            ],
+          ),
         ),
       ),
     );
@@ -2497,7 +2537,7 @@ class _WordReviewSheetState extends State<WordReviewSheet>
                         onPressed: () => answer(ReviewRating.again),
                         style: OutlinedButton.styleFrom(
                             minimumSize: const Size.fromHeight(48)),
-                        child: const Text('다시'),
+                        child: const ReviewButtonLabel('다시'),
                       ),
                     ),
                   ),
@@ -2512,7 +2552,7 @@ class _WordReviewSheetState extends State<WordReviewSheet>
                         onPressed: () => answer(ReviewRating.known),
                         style: FilledButton.styleFrom(
                             minimumSize: const Size.fromHeight(48)),
-                        child: const Text('알아요'),
+                        child: const ReviewButtonLabel('알아요'),
                       ),
                     ),
                   ),
@@ -2527,7 +2567,7 @@ class _WordReviewSheetState extends State<WordReviewSheet>
                         onPressed: () => answer(ReviewRating.easy),
                         style: FilledButton.styleFrom(
                             minimumSize: const Size.fromHeight(48)),
-                        child: const Text('쉬워요'),
+                        child: const ReviewButtonLabel('쉬워요'),
                       ),
                     ),
                   ),
@@ -2651,4 +2691,19 @@ class ReviewSheetNotice extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 복습 등급 단추 글자. 큰 글꼴 + 디스플레이 가장 크게(약 316dp)에서 '알아/요',
+/// '쉬워/요'로 글자 가운데서 줄이 갈렸다(안드로이드 점검 69번, 12-21). 한 줄로
+/// 두고 넘칠 때만 줄인다. 문장 복습 창도 같은 것을 쓴다.
+class ReviewButtonLabel extends StatelessWidget {
+  const ReviewButtonLabel(this.label, {super.key});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(label, maxLines: 1),
+      );
 }

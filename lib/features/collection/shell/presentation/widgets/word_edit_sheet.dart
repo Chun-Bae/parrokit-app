@@ -19,6 +19,7 @@
 
 import 'package:parrokit/features/collection/shell/presentation/widgets/word_example_fill.dart';
 import 'package:parrokit/core/content/assist_error_note.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:parrokit/core/shared/widgets/assist_icon.dart';
 import 'package:parrokit/core/shared/widgets/assist_fill_button.dart';
@@ -35,6 +36,7 @@ import 'package:parrokit/core/shared/utils/action_failed_text.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/core/shared/utils/optional_field_label.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
+import 'package:parrokit/core/shared/widgets/draft_pop_scope.dart';
 import 'package:parrokit/core/shared/widgets/learning_language_picker.dart';
 import 'package:parrokit/core/shared/widgets/sheet_scroll_body.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/example_count_sheet.dart';
@@ -547,8 +549,42 @@ class _WordEditSheetState extends State<WordEditSheet> {
     );
   }
 
+  /// 처음과 달라진 것이 있는지. 있으면 뒤로·밀어서 닫기에 버릴지 묻는다.
+  /// 전에는 고친 뜻·예문(자동 채우기로 받은 것까지)이 뒤로 한 번에 묻지 않고
+  /// 사라졌다(안드로이드 점검 153 — 단어 추가 창은 62번부터 묻는다). 저장하면
+  /// Navigator.pop으로 바로 닫혀 묻지 않는다.
+  bool get _changed {
+    final before = widget.word;
+    if (_language != before.language) return true;
+    if (_word.text.trim() != before.word.trim()) return true;
+    if (_meaning.text.trim() != before.meaning.trim()) return true;
+    if (_pronunciation.text.trim() != before.pronunciation.trim()) return true;
+    if (!listEquals(_synonyms, before.synonyms)) return true;
+    if (_exampleTexts.length != before.examples.length) return true;
+    for (final (i, c) in _exampleTexts.indexed) {
+      if (c.text.trim() != before.examples[i].text.trim()) return true;
+    }
+    for (final (i, c) in _exampleMeanings.indexed) {
+      if (c.text.trim() != before.examples[i].translation.trim()) return true;
+    }
+    return false;
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Listenable.merge([
+          _word,
+          _meaning,
+          _pronunciation,
+          ..._exampleTexts,
+          ..._exampleMeanings,
+        ]),
+        builder: (context, child) =>
+            DraftPopScope(hasDraft: _changed, child: child!),
+        child: _sheet(context),
+      );
+
+  Widget _sheet(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     // 막힌 까닭이 있으면 그것부터 적는다. 꺼진 단추 바로 위다(5차 504).
     final blocked = _blocked;

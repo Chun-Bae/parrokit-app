@@ -26,6 +26,10 @@ class UserProvider extends ChangeNotifier {
   StreamSubscription<AppUser?>? _userSubscription;
   String? _watchedUserId;
 
+  /// Firebase 로그인 uid 흐름(없으면 듣지 않음 — 테스트·저장소를 못 연 때).
+  final Stream<String?>? _authUidChanges;
+  StreamSubscription<String?>? _authSubscription;
+
   /// 라우터 새로고침 전용 Notifier (로그인 상태, 온보딩 상태 변경 시에만 호출)
   final ChangeNotifier routerRefreshNotifier = ChangeNotifier();
 
@@ -33,7 +37,8 @@ class UserProvider extends ChangeNotifier {
   bool _lastIsLoggedIn = false;
   bool _lastHasNickname = false;
 
-  UserProvider(this._userRepository);
+  UserProvider(this._userRepository, {Stream<String?>? authUidChanges})
+      : _authUidChanges = authUidChanges;
 
   /// 현재 로그인된 유저(없을 수도 있음)
   AppUser? get currentUser => _currentUser;
@@ -63,6 +68,20 @@ class UserProvider extends ChangeNotifier {
       _startUserSubscription();
       _checkAndNotifyRouter();
     });
+    _authSubscription ??= _authUidChanges?.listen(_handleAuthUid);
+  }
+
+  /// Firebase가 앱 몰래 로그아웃시켰을 때(uid가 null로 바뀜) 로그인 화면으로 보낸다.
+  ///
+  /// 전에는 시작할 때 한 번만 currentUser를 읽어, 실행 중이나 켠 직후에 Firebase가
+  /// "자격 증명이 더 이상 유효하지 않음"으로 로그아웃시켜도(다른 기기에서 탈퇴, 계정
+  /// 막힘) 탭 화면이 그대로 남고 읽기가 모두 PERMISSION_DENIED였다 — 커뮤니티가 비고
+  /// 더보기에 '횟수를 확인하지 못했어요'(안드로이드 점검 0번, 12-20). 앱이 스스로
+  /// 로그아웃·탈퇴하는 중(읽는 중 표시가 켜짐)에는 그쪽이 정리하므로 건드리지 않는다.
+  void _handleAuthUid(String? uid) {
+    if (uid != null || _currentUser == null || _isLoading) return;
+    AppLogger.w('[UserProvider] Firebase가 로그아웃시킴 — 로그인 화면으로 보낸다');
+    unawaited(signOut());
   }
 
   /// 내부적으로 라우팅에 영향을 주는 상태가 바뀌었는지 확인하고 알림
@@ -124,7 +143,21 @@ class UserProvider extends ChangeNotifier {
   void _adoptSignedInUser(AppUser user) {
     _currentUser = user;
     _startUserSubscription();
-    unawaited(Purchases.logIn(user.id));
+    unawaited(_logInPurchases(user.id));
+  }
+
+  /// RevenueCat이 켜져 있을 때만 결제 계정에 로그인한다.
+  ///
+  /// 키가 없어 안 켠 빌드(안드로이드 키 비움)나 켜기 전에 부르면 `no singleton`
+  /// 오류가 아무도 안 받은 채 Crashlytics에 '죽음'으로 올라갔다(안드로이드 점검 185).
+  /// 켜기 전에 들어온 사람은 부트스트랩 RevenueCat 단계가 켠 뒤 로그인시킨다.
+  Future<void> _logInPurchases(String userId) async {
+    try {
+      if (!await Purchases.isConfigured) return;
+      await Purchases.logIn(userId);
+    } catch (e) {
+      AppLogger.w('[UserProvider] Purchases.logIn 실패: $e');
+    }
   }
 
   /// 이메일 + 비밀번호 회원가입 래핑
@@ -460,6 +493,7 @@ class UserProvider extends ChangeNotifier {
   @override
   void dispose() {
     _stopUserSubscription();
+    unawaited(_authSubscription?.cancel());
     // 라우터가 refreshListenable로 붙잡고 있는 Notifier도 같이 닫는다.
     routerRefreshNotifier.dispose();
     super.dispose();

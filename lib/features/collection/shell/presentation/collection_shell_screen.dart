@@ -168,25 +168,34 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
               ...?_headerSlots[_tabController.index]?.tiers(),
             ],
           ],
-          body: TabBarView(
+          body: TabSwitchGuard(
+            // 탭을 누르고 넘어가는 사이 본문을 누르면 탭과 본문이 어긋났다(점검 179).
             controller: _tabController,
-            children: [
-              TabKeepAlive(
-                child: SentenceCollectionPreview(
-                  headerSlot: _headerSlots[CollectionShellScreen.sentenceTab],
+            child: TabBarView(
+              controller: _tabController,
+              children: [
+                TabKeepAlive(
+                  child: SentenceCollectionPreview(
+                    headerSlot: _headerSlots[CollectionShellScreen.sentenceTab],
+                  ),
                 ),
-              ),
-              TabKeepAlive(
-                child: WordCollectionPreview(
-                  headerSlot: _headerSlots[CollectionShellScreen.wordTab],
+                TabKeepAlive(
+                  child: WordCollectionPreview(
+                    headerSlot: _headerSlots[CollectionShellScreen.wordTab],
+                  ),
                 ),
-              ),
-              // 클립 탭은 새 화면(폴더 + 모든 클립)만 쓴다. 더보기의 스위치는
-              // 없앴다(사용자 결정 2026-11-17).
-              // 이 탭만 살려 두지 않아서, 클립으로 옮길 때마다 폴더와 클립을
-              // 다시 읽느라 깜빡였다(5차 466).
-              const TabKeepAlive(child: ClipLibraryHome()),
-            ],
+                // 클립 탭은 새 화면(폴더 + 모든 클립)만 쓴다. 더보기의 스위치는
+                // 없앴다(사용자 결정 2026-11-17).
+                // 이 탭만 살려 두지 않아서, 클립으로 옮길 때마다 폴더와 클립을
+                // 다시 읽느라 깜빡였다(5차 466).
+                TabKeepAlive(
+                  child: ClipLibraryHome(
+                    active:
+                        _tabController.index == CollectionShellScreen.clipTab,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -291,7 +300,12 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
           20,
           0,
           20,
-          MediaQuery.viewInsetsOf(sheetContext).bottom + 24,
+          // 키보드가 없을 때는 아래 시스템 줄(세 단추 48dp·홈 막대 34pt)만큼
+          // 비운다. 전엔 키보드만 쳐서 마지막 결과 줄이 그 밑에 깔렸다
+          // (안드로이드 점검 173). 키보드가 뜨면 padding.bottom은 0이 된다.
+          MediaQuery.viewInsetsOf(sheetContext).bottom +
+              MediaQuery.paddingOf(sheetContext).bottom +
+              24,
         ),
         child: SizedBox(
           height: MediaQuery.sizeOf(sheetContext).height * 0.75,

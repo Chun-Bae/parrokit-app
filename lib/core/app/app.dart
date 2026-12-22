@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:parrokit/core/app/app_locale.dart';
 import 'package:parrokit/core/content/progress_cloud_sync.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -36,13 +37,18 @@ class _AppState extends State<App> {
     });
 
     return MaterialApp.router(
-      title: 'Parrokit',
+      // 안드로이드 최근 앱 목록에 뜨는 이름. 홈 화면 이름(아이폰 '패로킷')과 같게(12-20).
+      title: '패로킷',
       scaffoldMessengerKey: scaffoldMessengerKey,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       themeMode: theme.themeMode,
       routerConfig: widget.router,
       debugShowCheckedModeBanner: false,
+      // 앱 글과 Material 글을 한국어로(안드로이드 점검 26번 — app_locale.dart).
+      locale: appLocale,
+      supportedLocales: appSupportedLocales,
+      localizationsDelegates: appLocalizationsDelegates,
       builder: (context, child) {
         final content = Stack(
           children: [

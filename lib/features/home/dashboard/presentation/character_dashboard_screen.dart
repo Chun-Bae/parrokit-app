@@ -1,3 +1,4 @@
+import 'package:parrokit/core/app/config/app_config.dart';
 import 'package:parrokit/core/app/router/tab_reselect.dart';
 import 'dart:async';
 
@@ -9,6 +10,7 @@ import 'package:parrokit/features/collection/shell/presentation/open_shared_sent
 import 'package:provider/provider.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:flutter/services.dart';
+import 'package:parrokit/core/shared/theme/system_bars_style.dart';
 import 'package:go_router/go_router.dart';
 import 'package:parrokit/core/content/practice_calendar.dart';
 
@@ -54,7 +56,8 @@ class CharacterDashboardScreen extends StatefulWidget {
 
 class _CharacterDashboardScreenState extends State<CharacterDashboardScreen> {
   late final ScrollController scrollController;
-  String language = '영어';
+  // 마지막으로 고른 언어로 연다(탭을 옮겼다 와도 이어진다, 12-20).
+  String language = AppConfig.homeLanguage;
   bool showScrollToTop = false;
   String? loadedAccountId;
   int dailyGoal = 5;
@@ -223,7 +226,12 @@ class _CharacterDashboardScreenState extends State<CharacterDashboardScreen> {
     );
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      // 아래 내비게이션 줄도 바탕에 맞춘다(안드로이드 점검 81번 — 전 상수는
+      // 아래 줄을 검게 정해 세 단추 줄이 밝은 홈 아래에 검게 깔렸다).
+      value: appSystemBarsStyle(
+        isDark ? Brightness.dark : Brightness.light,
+        navigationBarColor: background,
+      ),
       child: Theme(
         data: localTheme,
         child: Scaffold(
@@ -256,7 +264,11 @@ class _CharacterDashboardScreenState extends State<CharacterDashboardScreen> {
                   LearningLanguagePicker(
                     value: language,
                     compact: true,
-                    onChanged: (value) => setState(() => language = value),
+                    onChanged: (value) {
+                      setState(() => language = value);
+                      AppConfig.homeLanguage = value;
+                      unawaited(AppConfig.saveToPrefs());
+                    },
                   ),
                   // 예전엔 오른쪽에 '누적 N문장'이 있었다. 모든 언어 합계인데 언어
                   // 고르기 옆이라 고른 언어의 숫자처럼 보였고, 아래 학습 기록에도

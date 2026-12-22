@@ -26,6 +26,8 @@ void main() {
   late StreamController<dynamic> events;
   late ClipPlaybackHolder holder;
   late BackgroundPlaybackProvider background;
+  double? bodyBottom;
+  double? sheetBottom;
 
   NativeClipPlayerEngine makeEngine() {
     const channel = MethodChannel('test/shell_player');
@@ -69,6 +71,22 @@ void main() {
         routes: [
           GoRoute(path: '/home', builder: (_, __) => const SizedBox()),
           GoRoute(path: '/clips/play', builder: (_, __) => const SizedBox()),
+          GoRoute(
+            path: '/clips/create',
+            builder: (_, __) => Builder(builder: (context) {
+              bodyBottom = MediaQuery.paddingOf(context).bottom;
+              return TextButton(
+                onPressed: () => showAppSheet<void>(
+                  context: context,
+                  builder: (sheet) {
+                    sheetBottom = MediaQuery.paddingOf(sheet).bottom;
+                    return const SizedBox(height: 100);
+                  },
+                ),
+                child: const Text('시트'),
+              );
+            }),
+          ),
         ],
       ),
     ]);
@@ -101,6 +119,26 @@ void main() {
     await tester.runAsync(startListening);
     await showShellAt(tester, '/clips/play?clipId=7');
     expect(find.byType(ListeningBar), findsNothing);
+  });
+
+  // 탭을 숨긴 화면에서는 Scaffold가 본문의 아래 여백을 지우고 아래 막대 높이만
+  // 돌려준다. 듣는 중이 아니면 그 막대가 0이라 본문과 거기서 연 시트의
+  // SafeArea가 아래 시스템 줄을 못 비웠다(안드로이드 점검 174).
+  testWidgets('탭을 숨긴 화면과 거기서 연 시트도 아래 시스템 줄 높이를 안다', (tester) async {
+    // 휴대폰 크기. 넓은 화면은 시트 대신 가운데 창을 띄운다.
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(bottom: 48);
+    tester.view.viewPadding = const FakeViewPadding(bottom: 48);
+    addTearDown(tester.view.reset);
+    bodyBottom = sheetBottom = null;
+    await showShellAt(tester, '/clips/create');
+    expect(bodyBottom, 48);
+
+    await tester.tap(find.text('시트'));
+    await tester.pumpAndSettle();
+    expect(sheetBottom, 48);
+    openAppSheetCount.value = 0;
   });
 
   // 시트가 떠 있는 동안 아래 탭은 자리만 두고 숨긴다(`sheets == 0`일 때만 보임).

@@ -3,6 +3,8 @@
 //   불러오면 저장된 뜻·발음·예문이 칸에 차고, 저장하면 그 단어를 고친다.
 // - 불러오지 않고 저장을 누르면 '정말 새로 저장하겠어요?'를 묻는다.
 //   새로 저장을 고르면 같은 단어가 하나 더 생긴다.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/content/my_word_store.dart';
@@ -155,6 +157,30 @@ void main() {
         reason: '같은 id면 복습 기록이 두 단어에 섞인다');
     expect(words.last.meaning, '뉘앙스');
     expect(find.text('단어를 저장했어요.'), findsOneWidget);
+  });
+
+  // '웹에서 찾기'를 누르면 단어 칸을 떠나며 묻는 일이 돌고, 그 답이 오기 전에
+  // 웹 화면이 올라가 그 위로 창이 떴다(안드로이드 점검 113번, 12-21).
+  testWidgets('다른 화면이 위에 올라간 사이엔 묻지 않고, 돌아와 칸을 떠나면 묻는다', (tester) async {
+    await saved();
+    await _openAddSheet(tester);
+    await tester.tap(find.byKey(const ValueKey('word-input')));
+    await tester.enterText(find.byKey(const ValueKey('word-input')), 'nuance');
+    final ctx = tester.element(find.byKey(const ValueKey('word-input')));
+    unawaited(Navigator.of(ctx, rootNavigator: true).push(
+        MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(body: Text('웹 화면')))));
+    await tester.pumpAndSettle();
+    expect(find.text('웹 화면'), findsOneWidget);
+    expect(find.byKey(const ValueKey('load-existing-word')), findsNothing);
+
+    Navigator.of(tester.element(find.text('웹 화면'))).pop();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('word-input')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('word-meaning')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('load-existing-word')), findsOneWidget);
   });
 
   testWidgets('없는 단어는 묻지 않고 바로 저장한다', (tester) async {

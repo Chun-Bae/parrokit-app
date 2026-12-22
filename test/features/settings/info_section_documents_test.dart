@@ -70,15 +70,13 @@ void main() {
     await open(tester);
     final screen = await tapRow(tester, '개인정보 처리방침');
     expect(screen.title, '개인정보 처리방침');
-    expect(
-        screen.url, 'https://www.notion.so/421b6c6245ad813f8060ce2b10735561');
+    expect(screen.url, 'https://parrokit-support.vercel.app/privacy');
   });
 
   testWidgets('이용 약관 줄은 약관 문서를 연다', (tester) async {
     await open(tester);
     final screen = await tapRow(tester, '이용 약관');
     expect(screen.title, '이용 약관');
-    expect(
-        screen.url, 'https://www.notion.so/421b6c6245ad81c48b1ed73a4c6ed4a7');
+    expect(screen.url, 'https://parrokit-support.vercel.app/terms');
   });
 }

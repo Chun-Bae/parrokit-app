@@ -9,6 +9,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/core/shared/legal_links.dart';
+import 'package:parrokit/features/settings/more/presentation/web_document_screen.dart';
 
 void main() {
   final screen = File(
@@ -54,7 +56,35 @@ void main() {
         reason: '옛 문서를 가리키면 안 된다');
     expect(info, contains('appPrivacyUrl'));
     expect(info, contains('appTermsUrl'));
-    expect(links, contains('421b6c6245ad813f8060ce2b10735561')); // 방침
-    expect(links, contains('421b6c6245ad81c48b1ed73a4c6ed4a7')); // 약관
+    // 2026-12-18부터 Notion 대신 지원 사이트의 현행판을 연다.
+    expect(links, contains('https://parrokit-support.vercel.app/privacy')); // 방침
+    expect(links, contains('https://parrokit-support.vercel.app/terms')); // 약관
+    expect(links.contains('notion.so'), isFalse, reason: '옛 Notion 쪽을 가리키면 안 된다');
+  });
+
+  // 지원 사이트는 ?app=1이면 앱 제목줄과 겹치는 머리글·바닥글·판 목록을 숨긴다.
+  // 안 붙여서 앱 안 약관에 사이트 메뉴와 '← 홈'이 떴다(안드로이드 점검 12-20).
+  test('지원 사이트 문서는 app=1을 붙여 열고, 다른 주소는 그대로 연다', () {
+    expect(webDocumentUri(appTermsUrl).toString(),
+        'https://parrokit-support.vercel.app/terms?app=1');
+    expect(webDocumentUri(appPrivacyUrl).queryParameters['app'], '1');
+    expect(webDocumentUri('https://parrokit-support.vercel.app/terms?v=2')
+        .queryParameters, {'v': '2', 'app': '1'});
+    expect(webDocumentUri('https://example.com/a').toString(),
+        'https://example.com/a');
+  });
+
+  // 방침의 연락 이메일을 누르면 안드로이드 웹뷰가 앱 안에 'ERR_UNKNOWN_URL_SCHEME'
+  // 오류 화면을 띄웠다(12-20). 메일·전화 같은 주소는 앱 밖으로 넘기고, 웹 주소는 단어
+  // 웹 검색처럼 다른 사이트라도 안에서 연다.
+  test('메일·전화·intent 주소만 앱 밖으로 넘긴다', () {
+    bool outside(String url) => webDocumentOpensOutside(Uri.parse(url));
+    expect(outside('mailto:help@example.com?subject=x'), isTrue);
+    expect(outside('tel:118'), isTrue);
+    expect(outside('intent://dict#Intent;scheme=naver;end'), isTrue);
+    expect(outside('https://parrokit-support.vercel.app/privacy?app=1'), isFalse);
+    expect(outside('https://www.kopico.go.kr'), isFalse);
+    expect(outside('about:blank'), isFalse);
   });
 }
+

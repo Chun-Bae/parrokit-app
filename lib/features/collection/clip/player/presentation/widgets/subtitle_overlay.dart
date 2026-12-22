@@ -7,11 +7,16 @@ class SubtitleOverlay extends StatelessWidget {
     required this.ja,
     required this.pron,
     required this.ko,
+    this.bottomInset = 0,
   });
 
   final String ja;
   final String pron;
   final String ko;
+
+  /// 자막 아래에 더 띄울 여백. 전체 화면은 화면 끝까지 그려서, 가로에서
+  /// 마지막 줄이 제스처 막대에 걸렸다(안드로이드 점검 105번, 12-21).
+  final double bottomInset;
 
   @override
   Widget build(BuildContext context) {
@@ -31,7 +36,7 @@ class SubtitleOverlay extends StatelessWidget {
       child: IgnorePointer(
         child: Container(
           alignment: Alignment.bottomCenter,
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
+          padding: EdgeInsets.fromLTRB(12, 12, 12, 18 + bottomInset),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [

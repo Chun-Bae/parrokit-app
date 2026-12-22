@@ -44,6 +44,24 @@ abstract interface class LocalSourceAudioHandler implements AudioHandler {
   Duration get position;
 }
 
+/// 백그라운드 재생 설정. 테스트가 값을 볼 수 있게 밖에 둔다.
+const bgAudioServiceConfig = AudioServiceConfig(
+  androidNotificationChannelId: 'parrokit.audio',
+  // 안드로이드 설정 > 알림에 보이는 이름. 앱 글처럼 한국어로(12-20).
+  androidNotificationChannelName: '재생',
+  // 작은 아이콘은 흰 실루엣이어야 한다. 기본값(런처 아이콘)은 바탕이 꽉 차서
+  // 알림에 파란 동그라미만 보였다(안드로이드 점검 12-20).
+  androidNotificationIcon: 'drawable/ic_stat_parrokit',
+  androidNotificationOngoing: true,
+  androidStopForegroundOnPause: true,
+  // 재생을 끝낸 뒤 이어폰 단추로 '이어 듣기'를 하지 않는다. 켜 두면(기본값) 끝난
+  // 뒤에도 안드로이드가 이어폰 단추를 이 앱으로 보내, 알림 단추 수신기(안드로이드
+  // 점검 165)가 앱을 화면 없이 깨운다. 이 앱은 끝난 클립을 이어 틀 길이 없어
+  // 깨어나도 할 일이 없다. 끄면 멈출 때 재생 알림도 떼어 남기지 않고 지운다.
+  // 재생 중의 알림 단추·이어폰 단추는 그대로 먹는다.
+  androidResumeOnClick: false,
+);
+
 /// 백그라운드 오디오를 위한 싱글톤 래퍼
 class BgAudio {
   BgAudio._();
@@ -68,12 +86,7 @@ class BgAudio {
     try {
       final handler = await AudioService.init(
         builder: () => _BgAudioHandler.instance,
-        config: const AudioServiceConfig(
-          androidNotificationChannelId: 'parrokit.audio',
-          androidNotificationChannelName: 'Parrokit Playback',
-          androidNotificationOngoing: true,
-          androidStopForegroundOnPause: true,
-        ),
+        config: bgAudioServiceConfig,
       );
       _handler = handler;
       return handler;
@@ -233,6 +246,12 @@ class _BgAudioHandler extends BaseAudioHandler
 
   @override
   Future<void> stop() async {
+    // '멈춤'을 먼저 알린다. 재생 중인 채로 끝(idle)을 알리면 audio_service가
+    // 알림을 지우려 할 때 아직 포그라운드 서비스라 안드로이드가 무시하고, 그
+    // 뒤에 서비스만 내려가 밀어도 안 지워지는 재생 알림이 남았다(안드로이드
+    // 점검 44번, 12-21). 멈춤을 먼저 보내면 포그라운드에서 내려온 뒤에 지운다.
+    await _player.pause();
+    playbackState.add(playbackState.value.copyWith(playing: false));
     await _player.stop();
     await super.stop();
   }

@@ -105,27 +105,35 @@ class SegmentCard extends StatelessWidget {
                                 borderRadius:
                                     BorderRadius.circular(AppRadius.sm),
                                 clipBehavior: Clip.antiAlias,
+                                // 이름이 아래 글자에만 있어 화면 읽기가
+                                // 아이콘을 이름 없이 읽었다(안드로이드 점검 67번).
                                 child: InkWell(
                                   onTap: onDelete,
-                                  child: Container(
-                                    width: 32,
-                                    height: 32,
-                                    alignment: Alignment.center,
-                                    child: Icon(
-                                      Icons.delete_outline_rounded,
-                                      color: theme.colorScheme.onSurface
-                                          .withValues(alpha: 0.8),
-                                      size: 16,
+                                  child: Semantics(
+                                    label: '구간 지우기',
+                                    button: true,
+                                    child: Container(
+                                      width: 32,
+                                      height: 32,
+                                      alignment: Alignment.center,
+                                      child: Icon(
+                                        Icons.delete_outline_rounded,
+                                        color: theme.colorScheme.onSurface
+                                            .withValues(alpha: 0.8),
+                                        size: 16,
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
                               const SizedBox(height: 2),
-                              Text(
-                                '지우기',
-                                style: context.texts.labelSmall.copyWith(
-                                    color: theme.colorScheme.onSurface
-                                        .withValues(alpha: 0.5)),
+                              ExcludeSemantics(
+                                child: Text(
+                                  '지우기',
+                                  style: context.texts.labelSmall.copyWith(
+                                      color: theme.colorScheme.onSurface
+                                          .withValues(alpha: 0.5)),
+                                ),
                               ),
                             ],
                           ),

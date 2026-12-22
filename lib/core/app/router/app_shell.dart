@@ -12,6 +12,7 @@
 // ============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:parrokit/features/collection/clip/player/presentation/widgets/listening_bar.dart';
 import 'package:parrokit/core/state/provider/background_playback_provider.dart';
 import 'package:parrokit/core/state/provider/clip_playback_holder.dart';
@@ -19,6 +20,7 @@ import 'package:go_router/go_router.dart';
 import 'package:parrokit/core/app/navigation/app_bottom_navbar.dart';
 import 'package:parrokit/core/app/router/app_routes.dart';
 import 'package:parrokit/core/app/router/tab_reselect.dart';
+import 'package:parrokit/core/shared/theme/system_bars_style.dart';
 import 'package:provider/provider.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
 
@@ -42,39 +44,66 @@ class AppShell extends StatelessWidget {
     // 나가도 살아 있어서, 돌아왔을 때 줄이 겹쳐 보였다(5차 4단계).
     final onPlayer = appShellHidesListeningBar(location);
 
-    return Scaffold(
-      extendBody: true,
-      // 저장위치 이동 중 전체 화면 차단 오버레이는 app.dart에서 전역으로
-      // 그려진다 (바텀 네비게이션 바까지 함께 막기 위해 Scaffold 바깥
-      // 레벨에 위치).
-      body: child,
-      // 모달 시트는 useRootNavigator로 띄워서 이 네비바 위를 덮는다.
-      bottomNavigationBar: hideNav
-          ? _listeningBar(context, onPlayer: onPlayer)
-          // 시트가 떠 있는 동안에는 숨긴다. 네이티브 탭 바가 자기 프레임
-          // 위로 드리우는 그림자가 시트 위에 가로 띠로 비쳤다(5차).
-          // 자리는 그대로 두어(maintainSize) 본문이 움찔거리지 않는다.
-          : Column(mainAxisSize: MainAxisSize.min, children: [
-              // 플레이어를 나와도 듣고 있으면 무엇이 울리는지 알린다(5차).
-              _listeningBar(context, onPlayer: onPlayer),
-              ValueListenableBuilder<int>(
-                valueListenable: openAppSheetCount,
-                builder: (context, sheets, child) => Visibility(
-                  visible: sheets == 0,
-                  maintainState: true,
-                  maintainAnimation: true,
-                  maintainSize: true,
-                  maintainInteractivity: false,
-                  child: child!,
+    // 안드로이드 뒤로: 홈이 아닌 탭의 첫 화면에서 누르면 앱이 바로 꺼졌다(점검 2번,
+    // 12-20) — 홈 탭으로 먼저 돌아가고, 홈에서 누를 때만 끈다. 탭 안에서 연 화면은
+    // 안쪽 내비게이터가 먼저 닫으므로 여기까지 오지 않는다. 아이폰엔 뒤로 단추가 없다.
+    return AppShellBackGuard(
+      backExits: appShellBackExits(location),
+      onBack: () => context.go(AppRoutes.dashboardPath),
+      child: Scaffold(
+        extendBody: true,
+        // 저장위치 이동 중 전체 화면 차단 오버레이는 app.dart에서 전역으로
+        // 그려진다 (바텀 네비게이션 바까지 함께 막기 위해 Scaffold 바깥
+        // 레벨에 위치).
+        // 탭 화면의 기본 상태 줄 색. 앱 바가 없는 탭(보관함 등)은 스스로 정하지
+        // 않아 앞 화면 것이 남았다 — 쇼츠(검은 바탕, 흰 아이콘)에서 넘어오면 흰
+        // 바탕에 흰 아이콘이 됐다(안드로이드 점검 45번, 12-21). 앱 바·쇼츠처럼
+        // 안쪽에서 정한 것이 먼저다. 아래 내비게이션 줄도 테마에 맞춘다 — 비워
+        // 두면 앞 화면 값이 남아 세 단추 줄이 탭마다 희거나 검었다(81번).
+        body: AnnotatedRegion<SystemUiOverlayStyle>(
+          value: appSystemBarsStyle(
+            Theme.of(context).brightness,
+            navigationBarColor: Theme.of(context).scaffoldBackgroundColor,
+          ),
+          child: child,
+        ),
+        // 모달 시트는 useRootNavigator로 띄워서 이 네비바 위를 덮는다.
+        // 탭을 숨긴 화면(클립·제작)에서도 아래 시스템 줄(세 단추 48dp·홈 막대
+        // 34pt) 자리를 남긴다. Scaffold는 bottomNavigationBar가 있으면 본문의
+        // 아래 여백을 지우고 그 높이만 돌려주는데(extendBody), 듣는 중이 아닐 때
+        // 그 높이가 0이라 이 화면들과 여기서 연 시트의 SafeArea가 아래를 못
+        // 비웠다 — 제작 화면 아래 단추·고르기 시트 끝 줄이 시스템 줄 밑에
+        // 깔렸다(안드로이드 점검 174). 탭 바는 스스로 SafeArea를 두른다.
+        bottomNavigationBar: hideNav
+            ? SafeArea(
+                top: false,
+                child: _listeningBar(context, onPlayer: onPlayer),
+              )
+            // 시트가 떠 있는 동안에는 숨긴다. 네이티브 탭 바가 자기 프레임
+            // 위로 드리우는 그림자가 시트 위에 가로 띠로 비쳤다(5차).
+            // 자리는 그대로 두어(maintainSize) 본문이 움찔거리지 않는다.
+            : Column(mainAxisSize: MainAxisSize.min, children: [
+                // 플레이어를 나와도 듣고 있으면 무엇이 울리는지 알린다(5차).
+                _listeningBar(context, onPlayer: onPlayer),
+                ValueListenableBuilder<int>(
+                  valueListenable: openAppSheetCount,
+                  builder: (context, sheets, child) => Visibility(
+                    visible: sheets == 0,
+                    maintainState: true,
+                    maintainAnimation: true,
+                    maintainSize: true,
+                    maintainInteractivity: false,
+                    child: child!,
+                  ),
+                  child: AppBottomNavBar(
+                    currentIndex: currentIndex,
+                    onTap: (i) => _onTabTap(context, i,
+                        currentIndex: currentIndex,
+                        currentPath: GoRouterState.of(context).uri.path),
+                  ),
                 ),
-                child: AppBottomNavBar(
-                  currentIndex: currentIndex,
-                  onTap: (i) => _onTabTap(context, i,
-                      currentIndex: currentIndex,
-                      currentPath: GoRouterState.of(context).uri.path),
-                ),
-              ),
-            ]),
+              ]),
+      ),
     );
   }
 
@@ -192,6 +221,45 @@ int appShellTabIndex(String location) {
   }
   if (location.startsWith(AppRoutes.morePath)) return BottomTab.more;
   return BottomTab.home;
+}
+
+/// 이 경로에서 뒤로를 누르면 앱을 끄는지(홈 탭 첫 화면일 때만). 아니면 홈으로 간다.
+bool appShellBackExits(String location) =>
+    Uri.parse(location).path == AppRoutes.dashboardPath;
+
+/// 셸에서 안드로이드 뒤로를 받는다. [backExits]가 아니면 앱을 끄지 않고 [onBack]을 부른다.
+class AppShellBackGuard extends StatelessWidget {
+  const AppShellBackGuard({
+    super.key,
+    required this.backExits,
+    required this.onBack,
+    required this.child,
+  });
+
+  final bool backExits;
+  final VoidCallback onBack;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: backExits,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) onBack();
+      },
+      // 안드로이드 16은 앱이 '뒤로를 받는다'고 알렸을 때만 뒤로를 넘긴다. 탭 안쪽
+      // 내비게이터가 '못 받는다'고 올리면 바깥 내비게이터는 이 PopScope를 보지 않고
+      // 그대로 올려 보내서 앱이 꺼졌다. 홈이 아니면 '받는다'로 바꿔 올린다.
+      child: NotificationListener<NavigationNotification>(
+        onNotification: (notification) {
+          if (backExits || notification.canHandlePop) return false;
+          const NavigationNotification(canHandlePop: true).dispatch(context);
+          return true;
+        },
+        child: child,
+      ),
+    );
+  }
 }
 
 /// 이 경로에서 '듣는 중' 줄을 숨기는지.

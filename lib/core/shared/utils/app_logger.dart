@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:logger/logger.dart';
@@ -25,12 +28,18 @@ class AppLogger {
 
   static void e(dynamic message, {dynamic error, StackTrace? stackTrace}) {
     _logger.e(message, error: error, stackTrace: stackTrace);
-    if (kReleaseMode) {
-      FirebaseCrashlytics.instance.recordError(
-        error ?? message,
-        stackTrace,
-        reason: error != null ? message?.toString() : null,
-      );
+    // 로그가 던지면 안 된다. Firebase가 아직 없을 때 Crashlytics를 부르면 `[core/no-app]`이
+    // 나서, 부트스트랩의 catch 안에서 다시 던져 앱이 스플래시에 갇혔다(안드로이드 점검 12-20).
+    if (kReleaseMode && Firebase.apps.isNotEmpty) {
+      try {
+        unawaited(FirebaseCrashlytics.instance
+            .recordError(
+              error ?? message,
+              stackTrace,
+              reason: error != null ? message?.toString() : null,
+            )
+            .catchError((Object _) {}));
+      } catch (_) {}
     }
   }
 

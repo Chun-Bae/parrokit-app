@@ -39,6 +39,38 @@ class PracticeAttemptResult {
   final Duration duration;
 }
 
+/// 망이 없어 인식기가 듣지 못했을 때 오는 오류(speech_to_text의 errorMsg).
+///
+/// 안드로이드는 기기 안 인식 모델이 없으면 망이 있어야 듣는다. 전에는 이
+/// 오류도 '다시 한번 말해볼까요?'로 몇 번 혼자 다시 듣고 실패한 시도로
+/// 적었다 - 사용자는 말을 잘못한 줄 알았다(안드로이드 점검 91번, 12-21).
+const speechNetworkErrors = {
+  'error_network',
+  'error_network_timeout',
+  'error_server_disconnected',
+};
+
+/// [speechNetworkErrors]로 끝났을 때 보일 말.
+const speechOfflineMessage = '인터넷이 끊겨 듣지 못했어요. 체크를 누르면 다음 문장으로 넘어가요.';
+
+/// 휴대폰 음성 인식이 이 언어를 못 들을 때 오는 오류. 안드로이드 구글 인식기는
+/// 그 언어 모델이 없으면(내려받지 않았거나 지원 안 함) 이것을 준다. 다시 들어도
+/// 똑같아서 혼자 다시 듣지 않는다(안드로이드 점검 106번, 12-21).
+const speechLanguageErrors = {
+  'error_language_not_supported',
+  'error_language_unavailable',
+};
+
+/// [speechLanguageErrors]로 끝났을 때 보일 말.
+const speechLanguageMessage = '휴대폰 음성 인식이 이 언어를 듣지 못해요. 체크를 누르면 다음 문장으로 넘어가요.';
+
+/// 사용자가 못 말한 게 아니라 휴대폰 사정으로 못 들은 오류면 보일 말. 아니면 null.
+String? speechBlockedMessage(String? error) {
+  if (speechNetworkErrors.contains(error)) return speechOfflineMessage;
+  if (speechLanguageErrors.contains(error)) return speechLanguageMessage;
+  return null;
+}
+
 /// 마이크를 눌러 말하면 인식된 만큼 문장 색이 채워지고, 충분히 비슷하면 완료한다.
 class SpeechPracticeView extends StatefulWidget {
   const SpeechPracticeView(
@@ -297,6 +329,18 @@ class SpeechPracticeViewState extends State<SpeechPracticeView> {
   void handleDone(String? error) {
     if (!mounted || !listening) return;
     passTimer?.cancel();
+    final blocked = speechBlockedMessage(error);
+    if (blocked != null && score < speechPassScore) {
+      // 망·언어 모델 탓이지 못 말한 것이 아니다. 실패로 적지 않고 혼자 다시
+      // 듣지도 않는다(91·106번).
+      attemptStart = null;
+      setState(() {
+        listening = false;
+        level = 0;
+        message = blocked;
+      });
+      return;
+    }
     finishAttempt(success: score >= speechPassScore);
     final passed = score >= speechPassScore;
     // 못 맞춘 채 끝났으면 정해진 횟수까지는 혼자 다시 듣는다.
@@ -450,12 +494,27 @@ class SpeechPracticeViewState extends State<SpeechPracticeView> {
                 style: context.texts.bodyReading.copyWith(color: palette.ink)),
           ]),
         ),
-      if (message != null)
-        Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(message!,
-                textAlign: TextAlign.center,
-                style: context.texts.bodySmall.copyWith(color: idle))),
+      // 안내 글이 생겼다 사라질 때마다(다시 들을 때마다) 아래 카드가 들썩였다
+      // (안드로이드 점검 12-20, 아이폰도 같은 코드). 두 줄 자리를 늘 잡아 둔다 —
+      // 더 긴 글이면 늘어난다.
+      Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Builder(builder: (context) {
+          final style = context.texts.bodySmall.copyWith(color: idle);
+          final line =
+              MediaQuery.textScalerOf(context).scale(style.fontSize ?? 12) *
+                  (style.height ?? 1.3);
+          return ConstrainedBox(
+            constraints: BoxConstraints(minHeight: line * 2),
+            child: message == null
+                ? const SizedBox(width: double.infinity)
+                : Text(message!,
+                    key: const ValueKey('speech-message'),
+                    textAlign: TextAlign.center,
+                    style: style),
+          );
+        }),
+      ),
     ]);
   }
 }

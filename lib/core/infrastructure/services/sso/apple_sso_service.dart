@@ -82,7 +82,9 @@ class AppleSsoService {
         return null;
       }
       AppLogger.e('[SSO][Apple] 로그인 실패', error: e);
-      return null;
+      // 다시 던져 로그인 화면이 '애플 로그인을 마치지 못했어요'를 띄우게 한다. 전엔
+      // null로 삼켜, 안드로이드에서 애플 단추를 누르면 아무 말 없이 끝났다(점검 12-20).
+      rethrow;
     }
   }
 }

@@ -55,7 +55,9 @@ class KakaoSsoService {
         return null;
       }
       AppLogger.e('[SSO][Kakao] 로그인 실패', error: e);
-      return null;
+      // 다시 던져 로그인 화면이 실패를 알리게 한다. 전엔 null로 삼켜 아무 말이
+      // 없었다(애플과 같은 결함, 안드로이드 점검 12-20).
+      rethrow;
     }
   }
 

@@ -50,63 +50,68 @@ class SegmentTimeline extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
       child: Column(
         children: [
-          SizedBox(
-            height: 22,
-            child: LayoutBuilder(
-              builder: (context, c) {
-                return Stack(
-                  children: [
-                    // 전체 회색 트랙
-                    Positioned.fill(
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: track,
-                          borderRadius: BorderRadius.circular(AppRadius.full),
+          // 화면 읽기가 이름 없이 '버튼'으로만 읽었다(안드로이드 점검 67번).
+          Semantics(
+            label: '재생 위치',
+            value: '${_fmt(pos)} / ${_fmt(total)}',
+            child: SizedBox(
+              height: 22,
+              child: LayoutBuilder(
+                builder: (context, c) {
+                  return Stack(
+                    children: [
+                      // 전체 회색 트랙
+                      Positioned.fill(
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: track,
+                            borderRadius: BorderRadius.circular(AppRadius.full),
+                          ),
                         ),
                       ),
-                    ),
-                    // 진행 채움 (왼쪽부터 현재 위치까지)
-                    Positioned.fill(
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: TweenAnimationBuilder<double>(
-                          tween: Tween<double>(end: posFrac),
-                          duration:
-                              const Duration(milliseconds: 100), // 부드러움 정도
-                          builder: (context, animatedFrac, _) {
-                            return FractionallySizedBox(
-                              alignment: Alignment.centerLeft,
-                              widthFactor: animatedFrac.clamp(0.0, 1.0),
-                              child: RepaintBoundary(
-                                // 불필요한 리페인트 줄이기(선택)
-                                child: Container(
-                                  decoration: BoxDecoration(
-                                    color: prog,
-                                    borderRadius:
-                                        BorderRadius.circular(AppRadius.full),
+                      // 진행 채움 (왼쪽부터 현재 위치까지)
+                      Positioned.fill(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: TweenAnimationBuilder<double>(
+                            tween: Tween<double>(end: posFrac),
+                            duration:
+                                const Duration(milliseconds: 100), // 부드러움 정도
+                            builder: (context, animatedFrac, _) {
+                              return FractionallySizedBox(
+                                alignment: Alignment.centerLeft,
+                                widthFactor: animatedFrac.clamp(0.0, 1.0),
+                                child: RepaintBoundary(
+                                  // 불필요한 리페인트 줄이기(선택)
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      color: prog,
+                                      borderRadius:
+                                          BorderRadius.circular(AppRadius.full),
+                                    ),
                                   ),
                                 ),
-                              ),
-                            );
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+
+                      // 제스처(탭/드래그)로 전체 길이 기준 시킹
+                      Positioned.fill(
+                        child: SeekGestureLayer(
+                          onSeek: (dx, width) {
+                            final f = (dx / width).clamp(0.0, 1.0);
+                            onSeek(Duration(
+                              milliseconds: (total.inMilliseconds * f).round(),
+                            ));
                           },
                         ),
                       ),
-                    ),
-
-                    // 제스처(탭/드래그)로 전체 길이 기준 시킹
-                    Positioned.fill(
-                      child: SeekGestureLayer(
-                        onSeek: (dx, width) {
-                          final f = (dx / width).clamp(0.0, 1.0);
-                          onSeek(Duration(
-                            milliseconds: (total.inMilliseconds * f).round(),
-                          ));
-                        },
-                      ),
-                    ),
-                  ],
-                );
-              },
+                    ],
+                  );
+                },
+              ),
             ),
           ),
 

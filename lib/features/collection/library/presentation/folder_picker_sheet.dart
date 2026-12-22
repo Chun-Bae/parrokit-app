@@ -205,7 +205,10 @@ class _NewFolderDialogState extends State<_NewFolderDialog> {
   void _submit() {
     final reason = _blockedReason;
     if (reason != null) {
-      setState(() => _hint = reason);
+      // 칸 아래에 빨간 오류('/')가 이미 떠 있으면 같은 말을 한 줄 더 적지
+      // 않는다. 전에는 "'/'는 쓸 수 없어요" 밑에 "폴더 이름에 '/'는 쓸 수
+      // 없어요."가 또 붙었다(안드로이드 점검 135).
+      if (_error == null) setState(() => _hint = reason);
       return;
     }
     Navigator.pop(context, _controller.text.trim());

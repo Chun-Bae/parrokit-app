@@ -9,8 +9,9 @@
 // - 칸은 고치기나 고르기 중 하나라도 받으면 누를 수 있다(`canInteract`).
 //   뒤집으면 고치기를 안 받는 칸은 눌러도 고름을 알리지 않는다
 //
-// 창은 5분 영상 전체(확대 1), 폭 400이라 1px = 750ms다. 0번 칸은 60~120초,
-// 그래서 x 80~160 자리에 있다.
+// 창은 5분 영상 전체(확대 1), 폭 400이라 1px = 750ms다. 창은 처음부터 영상
+// 자리를 가운데에 두므로(안드로이드 점검 183) 영상 자리를 2분 30초로 두어 창을
+// 0~5분에 맞춘다. 0번 칸은 60~120초, 그래서 x 80~160 자리에 있다.
 //
 // 실행: flutter test test/features/content_studio/waveform_overlay_test.dart
 import 'package:flutter/material.dart';
@@ -23,7 +24,7 @@ class _Player implements VideoPlayerController {
   @override
   VideoPlayerValue value = const VideoPlayerValue(
     duration: Duration(minutes: 5),
-    position: Duration(minutes: 1),
+    position: Duration(seconds: 150),
     isInitialized: true,
   );
 

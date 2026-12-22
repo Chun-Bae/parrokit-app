@@ -75,6 +75,22 @@ String escapeForFilter(String path) => path
 /// 시뮬레이터에는 한글 글꼴이 있어 멀쩡해 보여서 늦게 드러났다.
 const String burnFontFamily = 'IBM Plex Sans KR SemiBold';
 
+/// 안드로이드에서 영상을 다시 담을 인코더.
+///
+/// 정하지 않으면 안드로이드 ffmpeg는 하드웨어 `h264_mediacodec`을 고르는데,
+/// 에뮬레이터에서 영상 프레임을 하나도 못 만들고도 성공으로 끝나 소리만 든
+/// 파일이 나왔다(안드로이드 점검 46번, 12-21: `frame=0`, `video:0kB`). 앱에 든
+/// ffmpeg(full-gpl)에는 libx264가 있어 그것을 쓴다. 아이폰은 지금대로 둔다.
+/// `-pix_fmt yuv420p`는 휴대폰 재생기가 못 여는 4:4:4로 나가지 않게 한다.
+const List<String> androidBurnVideoCodec = [
+  '-c:v',
+  'libx264',
+  '-preset',
+  'veryfast',
+  '-pix_fmt',
+  'yuv420p',
+];
+
 /// 자막을 구울 ffmpeg 인자.
 ///
 /// - 글꼴은 앱이 들고 있는 것을 쓴다. 기기 글꼴을 찾게 두면 한글이 깨진다
@@ -87,6 +103,7 @@ List<String> burnArguments({
   required String outputPath,
   String fontName = burnFontFamily,
   int fontSize = 18,
+  List<String> videoCodec = const [],
 }) {
   final style = 'FontName=$fontName,FontSize=$fontSize,'
       'PrimaryColour=&H00FFFFFF,OutlineColour=&H80000000,'
@@ -100,6 +117,7 @@ List<String> burnArguments({
     inputPath,
     '-vf',
     filter,
+    ...videoCodec,
     '-c:a',
     'copy',
     '-movflags',

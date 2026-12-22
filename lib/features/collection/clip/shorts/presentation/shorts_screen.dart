@@ -16,6 +16,8 @@
 // ============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:parrokit/core/shared/theme/system_bars_style.dart';
 import 'package:parrokit/core/shared/utils/audio_focus.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -36,6 +38,12 @@ import 'widgets/shorts_top_overlay.dart';
 import 'package:parrokit/core/shared/widgets/app_empty_state.dart';
 import 'package:parrokit/features/collection/clip/shorts/presentation/shorts_progress.dart';
 
+/// 쇼츠 상태 줄: 검은 바탕 위 밝은 아이콘(안드로이드 점검 45번, 12-21). 전에는
+/// 앞 화면(밝은 앱 바)의 검은 아이콘이 남아 시계·배터리가 안 보였다. 아래
+/// 내비게이션 줄도 검은 바탕에 맞춘다(81번 — 비워 두면 앞 화면 값이 남았다).
+final SystemUiOverlayStyle shortsStatusBarStyle =
+    appSystemBarsStyle(Brightness.dark, navigationBarColor: Colors.black);
+
 /// [역할]
 /// 쇼츠(Shorts) 기능을 제공하는 메인 화면.
 ///
@@ -44,6 +52,7 @@ import 'package:parrokit/features/collection/clip/shorts/presentation/shorts_pro
 /// - [ShortsProvider]를 통해 데이터 로드 및 상태 관리
 /// - [AdProvider]를 통해 스와이프 횟수에 따른 광고 노출 제어
 /// - [ActionRail], [ProgressBar], [Badge] 등 하위 위젯 배치 및 상호작용
+
 class ShortsScreen extends StatefulWidget {
   const ShortsScreen({super.key});
 
@@ -153,154 +162,163 @@ class _ShortsScreenScreenState extends State<ShortsScreen> {
         // removeItems로 목록이 줄어든 프레임에서 _currentIndex가 범위를
         // 넘을 수 있다. 아래에서 그대로 쓰므로 먼저 맞춘다.
         final current = _currentIndex.clamp(0, shorts.shorts.length - 1);
+        // 클립은 지금 잡아 둔다. 콜백에서 목록을 다시 읽으면 그 사이 목록이
+        // 비었을 때(새로고침·지우기) 빈 목록의 [0]을 읽어 넘어졌다(점검 175).
+        final currentClipId = shorts.shorts[current].clip.id;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
-          _logCurrentClip(shorts.shorts[current].clip.id);
+          _logCurrentClip(currentClipId);
         });
 
-        return Scaffold(
-          backgroundColor: Colors.black,
-          body: Stack(
-            children: [
-              PageView.builder(
-                controller: _pageController,
-                scrollDirection: Axis.vertical,
-                itemCount: shorts.shorts.length,
-                onPageChanged: (i) {
-                  // 초기 호출 한 번은 무시
-                  if (!_initialized) {
-                    _initialized = true;
-                  } else {
-                    _maybeShowAdOnAdvance(context, _currentIndex, i);
-                  }
+        // 바탕이 늘 검다. 상태 줄 아이콘을 밝게 한다. 전에는 앞 화면(밝은 앱
+        // 바)의 검은 아이콘이 그대로 남아 시계·배터리가 안 보였다(안드로이드
+        // 점검 45번, 12-21). 아래 내비게이션 줄은 건드리지 않는다.
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: shortsStatusBarStyle,
+          child: Scaffold(
+            backgroundColor: Colors.black,
+            body: Stack(
+              children: [
+                PageView.builder(
+                  controller: _pageController,
+                  scrollDirection: Axis.vertical,
+                  itemCount: shorts.shorts.length,
+                  onPageChanged: (i) {
+                    // 초기 호출 한 번은 무시
+                    if (!_initialized) {
+                      _initialized = true;
+                    } else {
+                      _maybeShowAdOnAdvance(context, _currentIndex, i);
+                    }
 
-                  unawaited(
-                    context.read<ShortsProvider>().prefetchNextBatch(i),
-                  );
-
-                  // 2. 10번째(인덱스 10) 이상으로 넘어갔을 때 → Cycle Refresh
-                  // 0~9(10개)가 지나고 10(11번째, 다음 배치의 첫 번째)에 도달하면
-                  // 앞의 10개를 지우고 인덱스를 0으로 점프시킴.
-                  const batchSize = ShortsProvider.pageSize;
-                  if (i >= batchSize) {
-                    // (1) 데이터 정리: 앞의 10개 삭제
-                    shorts.removeItems(batchSize);
-
-                    // (2) 화면 점프: 현재 i에서 10을 뺀 위치로 이동 (i=10 -> 0)
-                    // jumpToPage는 즉시 반영되므로 끊김 없이 보임
-                    final newIndex = i - batchSize;
-                    _pageController.jumpToPage(newIndex);
-
-                    // (3) 상태 업데이트
-                    setState(() => _currentIndex = newIndex);
-                  } else {
-                    // 평범한 이동
-                    setState(() => _currentIndex = i);
-                  }
-                },
-                itemBuilder: (context, index) {
-                  final item = shorts.shorts[index];
-                  return ShortsPage(
-                    key: ValueKey(item.clip.id),
-                    isActive: index == current,
-                    clipId: item.clip.id,
-                    filePath: item.clip.filePath,
-                    durationMs: item.clip.durationMs,
-                    autoNextEnabled: shorts.autoNext,
-                    segments: item.segments,
-                    pauseSignal: _pauseSignal,
-                    showSubtilte: _showSubtitle,
-                    onEnded: () {
-                      final sp = context.read<ShortsProvider>();
-
-                      final isLast = index >= shorts.shorts.length - 1;
-                      if (!sp.autoNext || isLast) return;
-                      if (_pageController.hasClients &&
-                          _pageController.page?.round() == index) {
-                        _pageController.nextPage(
-                          duration: const Duration(milliseconds: 700),
-                          curve: Curves.easeOutQuart,
-                        );
-                      }
-                    },
-                  );
-                },
-              ),
-              // 위쪽 겹침 줄: 진행 띠 → 클립 이름 → 태그.
-              Positioned(
-                top: 60,
-                left: 0,
-                right: 0,
-                child: SafeArea(
-                  bottom: false,
-                  child: Builder(builder: (_) {
-                    // 클립이 묶음(10개)보다 적으면 그만큼만 그린다. 전에는
-                    // 늘 10칸이라 두 개뿐이어도 여덟 개가 남은 듯 보였다(5차).
-                    // 피드에 실린 수를 세면 같은 클립을 또 실을 때마다 칸이
-                    // 늘어 같은 결함이 돌아왔다(5차 491). 서로 다른 클립을 센다.
-                    final bar = shortsProgress(
-                      currentIndex: current,
-                      clipIds: [for (final s in shorts.shorts) s.clip.id],
-                      pageSize: ShortsProvider.pageSize,
+                    unawaited(
+                      context.read<ShortsProvider>().prefetchNextBatch(i),
                     );
-                    final item = shorts.shorts[current];
-                    return ShortsTopOverlay(
-                      index: bar.index,
-                      total: bar.total,
-                      title: item.clip.title,
-                      tagNames: [for (final tag in item.tags) tag.name],
-                    );
-                  }),
-                ),
-              ),
-              // Right action rail
-              Positioned(
-                // 자막이 비워 두는 자리와 같은 값을 쓴다(5차 492).
-                right: shortsActionRailRight,
-                // 탐색 줄·자막과 같이 탭 바 위로 올린다.
-                bottom: MediaQuery.paddingOf(context).bottom + 120,
-                child: ActionRail(
-                  autoNextEnabled: shorts.autoNext,
-                  // Provider 상태
-                  onAutoNextChanged: (enabled) {
-                    shorts.setAutoNext(enabled);
-                    AppConfig.autoNext = enabled;
-                    AppConfig.saveToPrefs();
-                  },
-                  onOpenExternalPlayer: () {
-                    final item = shorts.shorts[current];
-                    final clipId = item.clip.id;
 
-                    _pauseSignal.value = true; // 모두 멈춰/해제
+                    // 2. 10번째(인덱스 10) 이상으로 넘어갔을 때 → Cycle Refresh
+                    // 0~9(10개)가 지나고 10(11번째, 다음 배치의 첫 번째)에 도달하면
+                    // 앞의 10개를 지우고 인덱스를 0으로 점프시킴.
+                    const batchSize = ShortsProvider.pageSize;
+                    if (i >= batchSize) {
+                      // (1) 데이터 정리: 앞의 10개 삭제
+                      shorts.removeItems(batchSize);
 
-                    context.pushNamed(
-                      AppRoutes.clipsPlay,
-                      queryParameters: {
-                        AppRoutes.clipIdQuery: clipId.toString()
-                      },
-                    ).then((_) {
-                      // 플레이어를 보는 사이 쇼츠 탭을 떠났으면 해제된
-                      // notifier에 쓰게 된다(5차, 같은 종류 여러 번 고침).
-                      if (!mounted) return;
-                      _pauseSignal.value = false;
-                    });
-                  },
-                  showSubtitle: _showSubtitle,
-                  onSubtitleChanged: (enabled) {
-                    setState(() {
-                      _showSubtitle = enabled;
-                    });
-                    AppConfig.shortsShowSubtitles = enabled;
-                    AppConfig.saveToPrefs();
-                    // 자막이 없는 영상에서 켜면 아무 일도 안 일어나 고장처럼
-                    // 보였다. 왜 안 보이는지 알린다(5차 354).
-                    if (enabled && shorts.shorts[current].segments.isEmpty) {
-                      showToast(shortsNoSubtitleHint);
+                      // (2) 화면 점프: 현재 i에서 10을 뺀 위치로 이동 (i=10 -> 0)
+                      // jumpToPage는 즉시 반영되므로 끊김 없이 보임
+                      final newIndex = i - batchSize;
+                      _pageController.jumpToPage(newIndex);
+
+                      // (3) 상태 업데이트
+                      setState(() => _currentIndex = newIndex);
+                    } else {
+                      // 평범한 이동
+                      setState(() => _currentIndex = i);
                     }
                   },
+                  itemBuilder: (context, index) {
+                    final item = shorts.shorts[index];
+                    return ShortsPage(
+                      key: ValueKey(item.clip.id),
+                      isActive: index == current,
+                      clipId: item.clip.id,
+                      filePath: item.clip.filePath,
+                      durationMs: item.clip.durationMs,
+                      autoNextEnabled: shorts.autoNext,
+                      segments: item.segments,
+                      pauseSignal: _pauseSignal,
+                      showSubtilte: _showSubtitle,
+                      onEnded: () {
+                        final sp = context.read<ShortsProvider>();
+
+                        final isLast = index >= shorts.shorts.length - 1;
+                        if (!sp.autoNext || isLast) return;
+                        if (_pageController.hasClients &&
+                            _pageController.page?.round() == index) {
+                          _pageController.nextPage(
+                            duration: const Duration(milliseconds: 700),
+                            curve: Curves.easeOutQuart,
+                          );
+                        }
+                      },
+                    );
+                  },
                 ),
-              ),
-            ],
+                // 위쪽 겹침 줄: 진행 띠 → 클립 이름 → 태그.
+                Positioned(
+                  top: 60,
+                  left: 0,
+                  right: 0,
+                  child: SafeArea(
+                    bottom: false,
+                    child: Builder(builder: (_) {
+                      // 클립이 묶음(10개)보다 적으면 그만큼만 그린다. 전에는
+                      // 늘 10칸이라 두 개뿐이어도 여덟 개가 남은 듯 보였다(5차).
+                      // 피드에 실린 수를 세면 같은 클립을 또 실을 때마다 칸이
+                      // 늘어 같은 결함이 돌아왔다(5차 491). 서로 다른 클립을 센다.
+                      final bar = shortsProgress(
+                        currentIndex: current,
+                        clipIds: [for (final s in shorts.shorts) s.clip.id],
+                        pageSize: ShortsProvider.pageSize,
+                      );
+                      final item = shorts.shorts[current];
+                      return ShortsTopOverlay(
+                        index: bar.index,
+                        total: bar.total,
+                        title: item.clip.title,
+                        tagNames: [for (final tag in item.tags) tag.name],
+                      );
+                    }),
+                  ),
+                ),
+                // Right action rail
+                Positioned(
+                  // 자막이 비워 두는 자리와 같은 값을 쓴다(5차 492).
+                  right: shortsActionRailRight,
+                  // 탐색 줄·자막과 같이 탭 바 위로 올린다.
+                  bottom: MediaQuery.paddingOf(context).bottom + 120,
+                  child: ActionRail(
+                    autoNextEnabled: shorts.autoNext,
+                    // Provider 상태
+                    onAutoNextChanged: (enabled) {
+                      shorts.setAutoNext(enabled);
+                      AppConfig.autoNext = enabled;
+                      AppConfig.saveToPrefs();
+                    },
+                    onOpenExternalPlayer: () {
+                      final item = shorts.shorts[current];
+                      final clipId = item.clip.id;
+
+                      _pauseSignal.value = true; // 모두 멈춰/해제
+
+                      context.pushNamed(
+                        AppRoutes.clipsPlay,
+                        queryParameters: {
+                          AppRoutes.clipIdQuery: clipId.toString()
+                        },
+                      ).then((_) {
+                        // 플레이어를 보는 사이 쇼츠 탭을 떠났으면 해제된
+                        // notifier에 쓰게 된다(5차, 같은 종류 여러 번 고침).
+                        if (!mounted) return;
+                        _pauseSignal.value = false;
+                      });
+                    },
+                    showSubtitle: _showSubtitle,
+                    onSubtitleChanged: (enabled) {
+                      setState(() {
+                        _showSubtitle = enabled;
+                      });
+                      AppConfig.shortsShowSubtitles = enabled;
+                      AppConfig.saveToPrefs();
+                      // 자막이 없는 영상에서 켜면 아무 일도 안 일어나 고장처럼
+                      // 보였다. 왜 안 보이는지 알린다(5차 354).
+                      if (enabled && shorts.shorts[current].segments.isEmpty) {
+                        showToast(shortsNoSubtitleHint);
+                      }
+                    },
+                  ),
+                ),
+              ],
+            ),
           ),
         );
       },

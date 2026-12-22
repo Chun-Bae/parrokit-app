@@ -16,9 +16,12 @@ import 'package:parrokit/core/shared/utils/app_logger.dart';
 Future<void> initFirebase() async {
   try {
     AppLogger.i('[Bootstrap][Firebase] start');
+    // 시간 제한을 두지 않는다. 전엔 8초에 끊고 넘어갔는데, 바로 뒤 단계(로그인·DB)가
+    // Firebase를 곧장 써서 넘어가 봐야 깨지고, 느린 폰 첫 실행(에뮬레이터 12-20: 메인
+    // 스레드가 바빠 8초를 넘김)에서 앱이 스플래시에 갇혔다.
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
-    ).timeout(const Duration(seconds: 8));
+    );
     await _activateAppCheck();
     // 로그인한 사용자의 내 문장은 Firestore에 보관한다.
     MySentenceStore.cloud = SentenceCloudStore();

@@ -6,6 +6,7 @@ import 'package:parrokit/core/shared/widgets/currency_icon.dart';
 import 'package:parrokit/core/shared/widgets/reward_celebration.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/core/infrastructure/services/ad_service.dart';
+import 'package:parrokit/core/shared/utils/has_internet.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -32,14 +33,32 @@ String adRewardButtonLabel(AdRewardButtonState state,
   };
 }
 
+/// 글을 가운데 가까운 띄어쓰기에서 두 줄로 나눈다('광고 보고\n패롯 +3').
+/// 띄어쓰기가 없으면 그대로 둔다. 한글은 글자마다 줄이 바뀔 수 있어 '패/롯'처럼
+/// 낱말 가운데가 끊기므로, 줄을 바꿀 자리를 직접 정한다.
+String splitLabelInTwo(String label) {
+  var best = -1;
+  for (var i = 0; i < label.length; i++) {
+    if (label[i] != ' ') continue;
+    final gap = ((label.length - 1 - i) - i).abs();
+    if (best < 0 || gap < ((label.length - 1 - best) - best).abs()) best = i;
+  }
+  if (best < 0) return label;
+  return '${label.substring(0, best)}\n${label.substring(best + 1)}';
+}
+
 /// 광고 보고 패롯 받기 버튼. 지갑 카드 안에 들어간다.
 ///
 /// 광고 로드·시청·보상·쿨다운을 스스로 처리한다.
 class AdRewardButton extends StatefulWidget {
-  const AdRewardButton({super.key, required this.style});
+  const AdRewardButton({super.key, required this.style, this.twoLines = false});
 
   /// 지갑 카드의 다른 버튼과 모양을 맞추려고 밖에서 받는다.
   final ButtonStyle style;
+
+  /// 좁은 칸(지갑 카드의 세 단추)에서는 글을 두 줄로 나눈다. 한 줄로 줄이면
+  /// 360dp 폭 안드로이드에서 글자가 4dp쯤까지 작아져 못 읽었다(점검 4번, 12-20).
+  final bool twoLines;
 
   @override
   State<AdRewardButton> createState() => _AdRewardButtonState();
@@ -93,7 +112,19 @@ class _AdRewardButtonState extends State<AdRewardButton> {
     });
   }
 
-  void _onWatchAd() {
+  bool _starting = false;
+
+  Future<void> _onWatchAd() async {
+    // 망을 보는 동안 두 번 눌러 광고가 겹쳐 뜨지 않게 한다.
+    if (_starting) return;
+    _starting = true;
+    try {
+      if (!await canShowRewardedAd()) return;
+    } finally {
+      _starting = false;
+    }
+    if (!mounted) return;
+
     // 광고는 전체 화면으로 30초쯤 돈다. 그 사이에 이 섹션이 사라질 수 있으니
     // Provider는 미리 잡아 둔다.
     final userProvider = context.read<UserProvider>();
@@ -200,6 +231,9 @@ class _AdRewardButtonState extends State<AdRewardButton> {
           ready: ads.isRewardedAdReadyListenable.value,
           failed: ads.isRewardedAdFailedListenable.value,
         );
+        final text = adRewardButtonLabel(state,
+            coins: AdService.rewardCoins,
+            cooldownText: isCooldown ? _formatRemaining(_remaining!) : '');
         return FilledButton.icon(
           style: widget.style,
           onPressed: switch (state) {
@@ -225,17 +259,34 @@ class _AdRewardButtonState extends State<AdRewardButton> {
           label: FittedBox(
             fit: BoxFit.scaleDown,
             child: Text(
-              adRewardButtonLabel(state,
-                  coins: AdService.rewardCoins,
-                  cooldownText:
-                      isCooldown ? _formatRemaining(_remaining!) : ''),
-              maxLines: 1,
+              widget.twoLines ? splitLabelInTwo(text) : text,
+              maxLines: widget.twoLines ? 2 : 1,
+              textAlign: TextAlign.center,
+              style: widget.twoLines ? const TextStyle(height: 1.2) : null,
             ),
           ),
         );
       },
     );
   }
+}
+
+/// 망이 끊겼을 때 광고 단추를 누르면 보일 말.
+const adRewardOfflineText = '인터넷 연결을 확인하고 다시 시도해 주세요.';
+
+/// 보상 광고를 틀어도 되는지. 망이 없으면 [adRewardOfflineText]를 띄우고 거짓.
+///
+/// 미리 받아 둔 광고는 망이 끊겨도 끝까지 돈다. 그런데 광고 SDK가 보상 핑을
+/// 못 보내 서버 확인(AdMob SSV)이 오지 않아, 다 보고도 패롯은 안 들어오고
+/// 3분 대기만 걸렸다(안드로이드 점검 88번, 12-21 — 망을 되살리고 2분을 기다려도
+/// 그대로). 광고를 틀기 전에 망부터 본다.
+Future<bool> canShowRewardedAd({
+  Future<bool> Function() online = hasInternet,
+  void Function(String) toast = showToast,
+}) async {
+  if (await online()) return true;
+  toast(adRewardOfflineText);
+  return false;
 }
 
 /// 서버가 넣어 준 패롯이 잔액에 닿을 때까지 기다린다.

@@ -58,194 +58,192 @@ class _TtsElevenLabsVoiceSelectionSheetState
         borderRadius:
             const BorderRadius.vertical(top: Radius.circular(AppRadius.lg)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SizedBox(height: AppSpacing.sm),
-          Center(
-            child: Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: context.tokens.disabled,
-                borderRadius: BorderRadius.circular(AppRadius.track),
+      // 시트는 화면 아래 끝까지 깔린다. 아래 시스템 줄(안드로이드 세 단추 48dp·
+      // 아이폰 홈 막대 34pt)을 비우지 않으면 목록 끝 줄이 그 밑에 깔린다
+      // (안드로이드 점검 173, 172번 '고르기' 창과 같은 것).
+      child: SafeArea(
+        top: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // 손잡이는 앱 테마(showDragHandle)가 그린다. 직접 하나 더 그려 둘이
+            // 보였다(아이폰 시뮬레이터, 안드로이드 점검 176).
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+              child: Text(
+                'ElevenLabs 목소리 고르기',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-            child: Text(
-              'ElevenLabs 목소리 고르기',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w800,
-              ),
+            const SizedBox(height: AppSpacing.md),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+              child: _AccentNoticeBanner(isDark: isDark),
             ),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-            child: _AccentNoticeBanner(isDark: isDark),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Expanded(
-            child: FutureBuilder<List<TtsElevenLabsVoice>>(
-              future: _voices,
-              builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(child: CircularProgressIndicator());
-                }
+            const SizedBox(height: AppSpacing.md),
+            Expanded(
+              child: FutureBuilder<List<TtsElevenLabsVoice>>(
+                future: _voices,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
 
-                if (snapshot.hasError) {
-                  // 내부 오류 글을 그대로 보여 주지 않는다(5차).
-                  AppLogger.e('[TTS] 보이스 목록 읽기 실패', error: snapshot.error);
-                  // 전에는 '창을 닫고 다시 열어 주세요.'라고만 했다. 구글
-                  // 목소리 시트처럼 그 자리에서 다시 읽게 한다(5차 393).
-                  return Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          voiceListLoadFailedMessage,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: theme.colorScheme.error),
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-                        FilledButton.tonal(
-                          key: const ValueKey('retry-elevenlabs-voices'),
-                          // 화살표로 쓰면 setState가 Future를 돌려받아 디버그에서
-                          // 예외를 내고 다시 그리지 않았다(반복 384에서 찾음).
-                          onPressed: () => setState(() {
-                            _voices = _load();
-                          }),
-                          child: const Text('다시 시도'),
-                        ),
-                      ],
-                    ),
-                  );
-                }
-
-                final voices = snapshot.data ?? [];
-                if (voices.isEmpty) {
-                  return const AppEmptyState(
-                    icon: Icons.record_voice_over_outlined,
-                    title: '쓸 수 있는 목소리가 없어요.',
-                    compact: true,
-                  );
-                }
-
-                final originFlagByLabel = <String, String?>{
-                  for (final v in voices)
-                    if (v.originLabel != null) v.originLabel!: v.originFlag,
-                };
-                final originOptions = originFlagByLabel.keys.toList()..sort();
-
-                final filteredVoices = _selectedAccent == null
-                    ? voices
-                    : voices
-                        .where((v) => v.originLabel == _selectedAccent)
-                        .toList();
-
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Padding(
-                      padding:
-                          const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-                      child: _AccentFilterDropdown(
-                        isDark: isDark,
-                        selectedAccent: _selectedAccent,
-                        options: originOptions,
-                        flagByLabel: originFlagByLabel,
-                        onChanged: (value) =>
-                            setState(() => _selectedAccent = value),
+                  if (snapshot.hasError) {
+                    // 내부 오류 글을 그대로 보여 주지 않는다(5차).
+                    AppLogger.e('[TTS] 보이스 목록 읽기 실패', error: snapshot.error);
+                    // 전에는 '창을 닫고 다시 열어 주세요.'라고만 했다. 구글
+                    // 목소리 시트처럼 그 자리에서 다시 읽게 한다(5차 393).
+                    return Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            voiceListLoadFailedMessage,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: theme.colorScheme.error),
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          FilledButton.tonal(
+                            key: const ValueKey('retry-elevenlabs-voices'),
+                            // 화살표로 쓰면 setState가 Future를 돌려받아 디버그에서
+                            // 예외를 내고 다시 그리지 않았다(반복 384에서 찾음).
+                            onPressed: () => setState(() {
+                              _voices = _load();
+                            }),
+                            child: const Text('다시 시도'),
+                          ),
+                        ],
                       ),
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    Expanded(
-                      child: filteredVoices.isEmpty
-                          ? Center(
-                              child: Text(
-                                '그 억양의 목소리가 없어요.',
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: context.tokens.textSecondary,
-                                ),
-                              ),
-                            )
-                          : ListView.builder(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: AppSpacing.md),
-                              itemCount: filteredVoices.length,
-                              itemBuilder: (context, index) {
-                                final voice = filteredVoices[index];
-                                // 아직 안 골랐으면 전체 목록의 첫 목소리를 고른
-                                // 것으로 본다. 전에는 걸러진 목록의 첫 줄이라
-                                // 억양을 고를 때마다 체크가 옮겨 갔다(반복 384).
-                                final isSelected =
-                                    provider.voiceId == voice.id ||
-                                        (provider.voiceId.isEmpty &&
-                                            voice.id == voices.first.id);
+                    );
+                  }
 
-                                return ListTile(
-                                  title: Text(
-                                    voice.name,
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      fontWeight: isSelected
-                                          ? FontWeight.bold
-                                          : FontWeight.normal,
-                                      color: isSelected
-                                          ? StudioColors.geminiPurple
-                                          : null,
-                                    ),
+                  final voices = snapshot.data ?? [];
+                  if (voices.isEmpty) {
+                    return const AppEmptyState(
+                      icon: Icons.record_voice_over_outlined,
+                      title: '쓸 수 있는 목소리가 없어요.',
+                      compact: true,
+                    );
+                  }
+
+                  final originFlagByLabel = <String, String?>{
+                    for (final v in voices)
+                      if (v.originLabel != null) v.originLabel!: v.originFlag,
+                  };
+                  final originOptions = originFlagByLabel.keys.toList()..sort();
+
+                  final filteredVoices = _selectedAccent == null
+                      ? voices
+                      : voices
+                          .where((v) => v.originLabel == _selectedAccent)
+                          .toList();
+
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.lg),
+                        child: _AccentFilterDropdown(
+                          isDark: isDark,
+                          selectedAccent: _selectedAccent,
+                          options: originOptions,
+                          flagByLabel: originFlagByLabel,
+                          onChanged: (value) =>
+                              setState(() => _selectedAccent = value),
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      Expanded(
+                        child: filteredVoices.isEmpty
+                            ? Center(
+                                child: Text(
+                                  '그 억양의 목소리가 없어요.',
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: context.tokens.textSecondary,
                                   ),
-                                  subtitle: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        voice.friendlyDescription,
-                                        style: theme.textTheme.labelSmall
-                                            ?.copyWith(
-                                          color: context.tokens.textSecondary,
-                                        ),
+                                ),
+                              )
+                            : ListView.builder(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: AppSpacing.md),
+                                itemCount: filteredVoices.length,
+                                itemBuilder: (context, index) {
+                                  final voice = filteredVoices[index];
+                                  // 아직 안 골랐으면 전체 목록의 첫 목소리를 고른
+                                  // 것으로 본다. 전에는 걸러진 목록의 첫 줄이라
+                                  // 억양을 고를 때마다 체크가 옮겨 갔다(반복 384).
+                                  final isSelected =
+                                      provider.voiceId == voice.id ||
+                                          (provider.voiceId.isEmpty &&
+                                              voice.id == voices.first.id);
+
+                                  return ListTile(
+                                    title: Text(
+                                      voice.name,
+                                      style:
+                                          theme.textTheme.bodyMedium?.copyWith(
+                                        fontWeight: isSelected
+                                            ? FontWeight.bold
+                                            : FontWeight.normal,
+                                        color: isSelected
+                                            ? StudioColors.geminiPurple
+                                            : null,
                                       ),
-                                      if (voice.originLabel != null) ...[
-                                        const SizedBox(height: 2),
+                                    ),
+                                    subtitle: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
                                         Text(
-                                          _originTagText(voice.originFlag,
-                                              voice.originLabel!),
+                                          voice.friendlyDescription,
                                           style: theme.textTheme.labelSmall
                                               ?.copyWith(
                                             color: context.tokens.textSecondary,
                                           ),
                                         ),
+                                        if (voice.originLabel != null) ...[
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            _originTagText(voice.originFlag,
+                                                voice.originLabel!),
+                                            style: theme.textTheme.labelSmall
+                                                ?.copyWith(
+                                              color:
+                                                  context.tokens.textSecondary,
+                                            ),
+                                          ),
+                                        ],
                                       ],
-                                    ],
-                                  ),
-                                  trailing: isSelected
-                                      ? const Icon(Icons.check_circle_rounded,
-                                          color: StudioColors.geminiPurple)
-                                      : null,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius:
-                                        BorderRadius.circular(AppRadius.sm),
-                                  ),
-                                  onTap: () {
-                                    provider.updateVoiceId(voice.id);
-                                    Navigator.pop(context);
-                                  },
-                                );
-                              },
-                            ),
-                    ),
-                  ],
-                );
-              },
+                                    ),
+                                    trailing: isSelected
+                                        ? const Icon(Icons.check_circle_rounded,
+                                            color: StudioColors.geminiPurple)
+                                        : null,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius:
+                                          BorderRadius.circular(AppRadius.sm),
+                                    ),
+                                    onTap: () {
+                                      provider.updateVoiceId(voice.id);
+                                      Navigator.pop(context);
+                                    },
+                                  );
+                                },
+                              ),
+                      ),
+                    ],
+                  );
+                },
+              ),
             ),
-          ),
-          const SizedBox(height: AppSpacing.xl),
-        ],
+            const SizedBox(height: AppSpacing.xl),
+          ],
+        ),
       ),
     );
   }

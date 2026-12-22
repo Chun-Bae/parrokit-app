@@ -6,4 +6,13 @@
           android:drawable="@drawable/ic_launcher_foreground"
           android:inset="16%" />
   </foreground>
+  <!-- 안드로이드 13+ '테마 아이콘'용 단색 층(안드로이드 점검 96번). 그림은 전경에서
+       어두운 칸(헤드폰·눈·부리 선)을 뚫은 흰 실루엣 — 알림 아이콘 ic_stat_parrokit과
+       같은 모양이다. 전경과 같은 16% 여백이면 다른 앱 글리프보다 작아 보여서, 글리프가
+       안내 크기(48dp)쯤 되도록 여백을 8%로 둔다. -->
+  <monochrome>
+      <inset
+          android:drawable="@drawable/ic_launcher_monochrome"
+          android:inset="8%" />
+  </monochrome>
 </adaptive-icon>

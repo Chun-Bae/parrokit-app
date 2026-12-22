@@ -133,4 +133,20 @@ void main() {
     await tester.pump();
     expect(activity.logged, [1]);
   });
+
+  // 그린 뒤 다음 프레임 콜백에서 목록을 다시 읽었다. 그 사이 목록이 비면
+  // (새로고침·지우기) 빈 목록의 [0]을 읽어 RangeError로 넘어졌다(아이폰
+  // 시뮬레이터 실행 기록에서 봄, 안드로이드 점검 175). 그릴 때의 클립을 쓴다.
+  testWidgets('그린 뒤 목록이 비어도 지금 클립을 남기다 넘어지지 않는다', (tester) async {
+    await open(tester);
+    expect(activity.logged, [1]);
+
+    // 다음 프레임의 쇼츠 콜백보다 먼저 목록을 비운다.
+    WidgetsBinding.instance.addPostFrameCallback((_) => shorts.shorts.clear());
+    shorts.poke();
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox());
+  });
 }

@@ -33,8 +33,14 @@ class IapProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final info = await Purchases.getCustomerInfo();
-      _applyCustomerInfo(info);
+      // 키가 없어 RevenueCat을 안 켠 빌드(안드로이드 키 비움)에서는 읽지 않는다.
+      // 전에는 켤 때마다 `no singleton` 오류가 Crashlytics에 올라갔다(안드로이드 점검 185).
+      if (await Purchases.isConfigured) {
+        final info = await Purchases.getCustomerInfo();
+        _applyCustomerInfo(info);
+      } else {
+        AppLogger.w('[IAP] RevenueCat이 켜지지 않아 구매 정보를 읽지 않음');
+      }
     } catch (e) {
       AppLogger.e('[IAP] 초기 구매 정보 조회 실패', error: e);
     }

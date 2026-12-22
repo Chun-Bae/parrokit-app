@@ -70,6 +70,12 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('new-folder-name')), '일/본');
     await tester.pump();
     expect(find.text("'/'는 쓸 수 없어요"), findsOneWidget);
+    // 그대로 만들기를 눌러도 같은 말을 한 줄 더 붙이지 않는다(안드로이드 점검 135).
+    await tester.tap(find.byKey(const ValueKey('confirm-new-folder')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('folder-name-hint')), findsNothing);
+    expect(find.textContaining("'/'"), findsOneWidget);
+    expect(picked, isNull);
     await tester.enterText(find.byKey(const ValueKey('new-folder-name')), '일본');
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('confirm-new-folder')));

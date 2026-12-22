@@ -133,6 +133,29 @@ void main() {
       expect(title(tester), studioClipTabName);
     });
 
+    // 넘어가는 사이 본문을 누르면 넘김이 멈춰 옛 페이지로 돌아가는데 제목·
+    // 단추는 새 쪽에 남아 어긋났다(안드로이드 점검 180, 아이폰 시뮬레이터).
+    testWidgets('단추로 넘어가는 동안만 본문 누름을 막는다', (tester) async {
+      await open(tester);
+      bool ignoring() => tester
+          .widget<IgnorePointer>(find
+              .ancestor(
+                  of: find.byType(PageView),
+                  matching: find.byType(IgnorePointer))
+              .first)
+          .ignoring;
+      expect(ignoring(), isFalse);
+
+      await tester.tap(find.text(studioClipTabName).last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(ignoring(), isTrue, reason: '넘어가는 중');
+
+      await frames(tester);
+      expect(ignoring(), isFalse, reason: '다 넘어간 뒤');
+      expect(title(tester), studioClipTabName);
+    });
+
     testWidgets('옆으로 넘겨도 제목이 바뀐다', (tester) async {
       await open(tester);
       await tester.fling(find.byType(PageView), const Offset(400, 0), 1000);

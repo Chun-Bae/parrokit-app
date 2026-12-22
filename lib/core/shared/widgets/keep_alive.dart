@@ -28,3 +28,33 @@ class _KeepAliveState extends State<TabKeepAlive>
     return widget.child;
   }
 }
+
+/// 탭을 눌러 넘어가는 사이(약 0.3초)에는 본문 누름을 받지 않는다.
+///
+/// 위 탭을 누르자마자 본문을 한 번 더 누르면 넘어가던 페이지가 그 자리에서
+/// 멈추고 옛 탭으로 되돌아가는데, 탭 표시는 새 탭에 남아 탭과 본문이
+/// 어긋난 채로 굳었다(보관함 '단어' 표시에 클립 본문, 아이폰 시뮬레이터에서
+/// 봄 — 안드로이드 점검 179). 넘어가는 동안만 막고, 손가락으로 쓸어 넘기는
+/// 것은 그대로 둔다.
+class TabSwitchGuard extends StatelessWidget {
+  const TabSwitchGuard({
+    super.key,
+    required this.controller,
+    required this.child,
+  });
+
+  final TabController controller;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, child) => IgnorePointer(
+        ignoring: controller.indexIsChanging,
+        child: child,
+      ),
+      child: child,
+    );
+  }
+}

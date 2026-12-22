@@ -38,7 +38,10 @@ import 'widgets/clip_list_view.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
 
 class ClipLibraryHome extends StatefulWidget {
-  const ClipLibraryHome({super.key});
+  const ClipLibraryHome({super.key, this.active = true});
+
+  /// 보관함에서 클립 탭이 지금 보이는지. 안 보이는 탭에서 뒤로가 폴더를 닫지 않게 한다.
+  final bool active;
 
   @override
   State<ClipLibraryHome> createState() => _ClipLibraryHomeState();
@@ -485,11 +488,19 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
       ),
     ];
 
-    return RefreshIndicator(
-      onRefresh: _refresh,
-      child: CustomScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        slivers: slivers,
+    // 안드로이드 뒤로: 폴더 안이면 한 단계 위로(폴더 머리의 화살표와 같다). 전엔 폴더 안에서도
+    // 홈 탭으로 가 버렸다(점검 2번, 12-20). 맨 위면 셸이 받아 홈으로 간다.
+    return PopScope(
+      canPop: !widget.active || _openFolder == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _openFolder != null) _enterFolder(_openFolder!.parent);
+      },
+      child: RefreshIndicator(
+        onRefresh: _refresh,
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: slivers,
+        ),
       ),
     );
   }

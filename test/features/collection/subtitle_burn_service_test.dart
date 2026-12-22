@@ -120,6 +120,30 @@ void main() {
     expect(result.path, contains('여행 클립'));
   });
 
+  // 안드로이드 ffmpeg가 스스로 고른 h264_mediacodec은 영상 프레임 0개로 성공해
+  // 소리만 든 파일이 나왔다(안드로이드 점검 46번). 안드로이드에선 libx264를
+  // 정해 주고, 아이폰은 지금대로 둔다.
+  test('안드로이드면 libx264로 굽고, 아니면 인코더를 정하지 않는다', () async {
+    final android = _Runner();
+    await SubtitleBurnService(runner: android, isAndroid: true).burn(
+      videoPath: video.path,
+      segments: [_seg(0, 1000, 'Hi')],
+      clipTitle: 'c',
+      videoLength: const Duration(seconds: 1),
+    );
+    expect(android.arguments, containsAllInOrder(['-c:v', 'libx264']));
+    expect(android.arguments, containsAllInOrder(['-pix_fmt', 'yuv420p']));
+
+    final other = _Runner();
+    await SubtitleBurnService(runner: other, isAndroid: false).burn(
+      videoPath: video.path,
+      segments: [_seg(0, 1000, 'Hi')],
+      clipTitle: 'c',
+      videoLength: const Duration(seconds: 1),
+    );
+    expect(other.arguments, isNot(contains('-c:v')));
+  });
+
   test('성공이면 결과 경로와 진행 1', () async {
     final progress = <double>[];
     final result = await burn(onProgress: progress.add);

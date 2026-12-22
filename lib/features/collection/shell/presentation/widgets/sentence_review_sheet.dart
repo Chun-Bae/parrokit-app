@@ -9,7 +9,7 @@ import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
 import 'package:parrokit/core/shared/widgets/speak_controls.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/notice_state.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/word_collection_preview.dart'
-    show ReviewSheetNotice, wordReviewProgress;
+    show ReviewButtonLabel, ReviewSheetNotice, wordReviewProgress;
 
 /// 문장 복습 창을 연다(사용자 요청 2026-12-02: "문장도 단어처럼 복습").
 ///
@@ -248,13 +248,13 @@ class _SentenceReviewSheetState extends State<SentenceReviewSheet>
                                 onPressed: () => answer(rating),
                                 style: FilledButton.styleFrom(
                                     minimumSize: const Size.fromHeight(48)),
-                                child: Text(label))
+                                child: ReviewButtonLabel(label))
                             : OutlinedButton(
                                 key: ValueKey(key),
                                 onPressed: () => answer(rating),
                                 style: OutlinedButton.styleFrom(
                                     minimumSize: const Size.fromHeight(48)),
-                                child: Text(label)),
+                                child: ReviewButtonLabel(label)),
                         const SizedBox(height: 4),
                         Text(nextLabelFor(rating),
                             key: ValueKey('sentence-review-next-$label'),

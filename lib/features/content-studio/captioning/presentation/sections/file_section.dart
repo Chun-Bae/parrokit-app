@@ -67,6 +67,9 @@ class _FileSectionState extends State<FileSection> {
   void _onVmChanged() {
     final path = widget.vm.picked?.path;
     if (path == null) {
+      // 준비 중이던 것이 끝나도 쓰지 않게 한다. 전에는 준비 중에 파일을 지우면
+      // 지운 파일의 플레이어와 길이가 되살아났다(안드로이드 점검 검토).
+      _initGeneration++;
       if (_lastInitializedPath != null) {
         _vp?.dispose();
         _vp = null;
@@ -82,12 +85,31 @@ class _FileSectionState extends State<FileSection> {
     }
   }
 
+  /// 몇 번째 준비인지. 준비를 기다리는 사이 새 파일을 고르면 늘어난다.
+  int _initGeneration = 0;
+
   Future<void> _initPlayer(String path) async {
+    final generation = ++_initGeneration;
+    // 이전 것은 화면에서 먼저 떼고 해제한다. 해제한 컨트롤러를 그대로 들고
+    // 있으면 그사이 다시 그릴 때 해제된 것을 썼다(안드로이드 점검, adb 끊긴 동안).
+    final old = _vp;
+    if (old != null) {
+      _vp = null;
+      _vpReady = false;
+      if (mounted) setState(() {});
+      await old.dispose();
+    }
+    final c = VideoPlayerController.file(File(path));
     try {
-      await _vp?.dispose();
-      final c = VideoPlayerController.file(File(path));
       await c.initialize();
       await c.seekTo(Duration.zero);
+      // 기다리는 사이 화면을 떠났거나 다른 파일을 골랐으면 이건 쓰지 않고
+      // 해제한다. 전에는 넣지도 해제하지도 않아 디코더를 붙잡은 채 남았다.
+      // 이 아래로는 기다리는 곳이 없어 그대로 넣는다.
+      if (!mounted || generation != _initGeneration) {
+        await c.dispose();
+        return;
+      }
       widget.vm.durationCtl.text = c.value.duration.inMilliseconds.toString();
 
       c.addListener(() {
@@ -98,14 +120,15 @@ class _FileSectionState extends State<FileSection> {
         if (done) setState(() {});
       });
 
-      if (mounted) {
-        setState(() {
-          _vp = c;
-          _vpReady = false;
-        });
-      }
+      setState(() {
+        _vp = c;
+        _vpReady = false;
+      });
     } catch (e) {
       AppLogger.e('[Captioning][Player] 백그라운드 재생 초기화 실패', error: e);
+      try {
+        await c.dispose();
+      } catch (_) {}
     }
   }
 
@@ -174,9 +197,11 @@ class _FileSectionState extends State<FileSection> {
     // 이어 듣던 소리를 먼저 멈춘다. 이 미리보기만 빠져 있어서, 백그라운드
     // 재생 위에 영상 소리가 겹쳐 울렸다(5차).
     await AudioFocus.instance.claim();
-    if (!mounted) return;
+    // 기다리는 사이 파일을 지우거나 바꾸면 `_vp`가 비거나 바뀐다.
+    final vp = _vp;
+    if (!mounted || vp == null) return;
     setState(() => _vpReady = true);
-    await _vp!.play();
+    await vp.play();
   }
 
   void _toggleInline() {

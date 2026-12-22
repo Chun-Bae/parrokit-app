@@ -28,6 +28,7 @@ import '../widgets/backup_parts_sheet.dart';
 import '../widgets/backup_progress_dialog.dart';
 import '../widgets/nav_tile.dart';
 import 'remote_storage_section.dart';
+import 'study_file_save.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
 
 /// 임시 파일을 다 지웠을 때.
@@ -85,7 +86,8 @@ class _DataSectionState extends State<DataSection> {
     final parts = await showBackupPartsSheet(context, restoring: restoring);
     if (parts == null || !mounted) return;
 
-    final accountId = context.read<UserProvider?>()?.currentUser?.id ?? guestAccountId;
+    final accountId =
+        context.read<UserProvider?>()?.currentUser?.id ?? guestAccountId;
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -145,6 +147,14 @@ class _DataSectionState extends State<DataSection> {
               title: const Text('파일로 내보내기'),
               onTap: () => Navigator.pop(sheetContext, 'export'),
             ),
+            // 안드로이드 공유 창엔 기기에 파일로 남기는 칸이 없다(점검 111번).
+            if (Platform.isAndroid)
+              ListTile(
+                key: const ValueKey('study-save'),
+                leading: const Icon(Icons.save_alt_rounded),
+                title: const Text('기기에 저장'),
+                onTap: () => Navigator.pop(sheetContext, 'save'),
+              ),
             ListTile(
               key: const ValueKey('study-import'),
               leading: const Icon(Icons.file_open_outlined),
@@ -160,6 +170,8 @@ class _DataSectionState extends State<DataSection> {
     if (choice == null || !mounted) return;
     if (choice == 'export') {
       await _exportStudyFile();
+    } else if (choice == 'save') {
+      await _saveStudyFile();
     } else {
       await _importStudyFile();
     }
@@ -180,6 +192,16 @@ class _DataSectionState extends State<DataSection> {
       ));
     } catch (_) {
       if (mounted) showToast('문장·단어를 내보내지 못했어요. 다시 시도해 주세요.');
+    }
+  }
+
+  Future<void> _saveStudyFile() async {
+    try {
+      final json = await exportStudyData(_accountId);
+      final saved = await saveStudyFileToDevice(json);
+      if (saved && mounted) showToast(studyFileSavedText);
+    } catch (_) {
+      if (mounted) showToast('문장·단어를 저장하지 못했어요. 다시 시도해 주세요.');
     }
   }
 
@@ -255,7 +277,10 @@ class _DataSectionState extends State<DataSection> {
         maxChildSize: 0.9,
         builder: (context, controller) => ListView(
           controller: controller,
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+          // 아래 시스템 줄(세 단추 48dp·홈 막대 34pt) 밑으로 마지막 카드의
+          // 단추가 깔리지 않게 그만큼 더 비운다(안드로이드 점검 173).
+          padding: EdgeInsets.fromLTRB(
+              16, 0, 16, 32 + MediaQuery.paddingOf(context).bottom),
           children: [
             Text('저장 용량', style: context.texts.titleLarge),
             const SizedBox(height: 12),

@@ -47,15 +47,16 @@ class ShortsTopOverlay extends StatelessWidget {
             if (tagNames.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
-                child: Row(
+                // 한 줄 Row로 늘어놓으면 태그가 많거나 길 때 좁은 화면에서
+                // 오른쪽이 넘쳐 잘렸다(안드로이드 점검 182). 넘치면 다음 줄로.
+                child: Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: 6,
                   children: [
                     for (final name in tagNames)
-                      Padding(
-                        padding: const EdgeInsets.only(right: AppSpacing.sm),
-                        child: ShortsBadge(
-                          label: name,
-                          icon: Icons.star_border_rounded,
-                        ),
+                      ShortsBadge(
+                        label: name,
+                        icon: Icons.star_border_rounded,
                       ),
                   ],
                 ),

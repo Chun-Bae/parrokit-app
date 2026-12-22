@@ -194,6 +194,10 @@ class CaptioningProvider extends ChangeNotifier
 
   void _init() {
     staging = FileStagingService();
+    // 앱이 편집 중에 죽으면(설치·메모리 부족) 닫을 때 지우는 길을 못 타서
+    // 스테이징 영상이 남는다. 48시간 지난 것은 편집기를 열 때 치운다 - 전에는
+    // sweepOld를 부르는 곳이 없었다(안드로이드 점검 102번, 12-21).
+    unawaited(staging.sweepOld());
     audioToVideo = FfmpegAudioToVideoService();
     extractThumb = ExtractThumbnailUseCase(VideoMetaServiceImpl());
     extractDuration = ExtractDurationUseCase(VideoMetaServiceImpl());
@@ -564,6 +568,8 @@ class CaptioningProvider extends ChangeNotifier
   @override
   void dispose() {
     _disposed = true;
+    // 저장 중이면 finalize가 아직 스테이징 영상을 읽고 있다. 지우지 않는다.
+    if (!isSaving) discardStagedOnClose();
     titleCtl.dispose();
     collectionNameCtl.dispose();
     durationCtl.dispose();

@@ -39,16 +39,22 @@ class ShortsBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadius.xl),
         border: Border.all(color: fixedColor.withValues(alpha: 0.2)),
       ),
+      // 제 글자만큼만 차지하고, 한 줄보다 길면 말줄임(안드로이드 점검 182).
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
           Icon(icon, size: 16, color: fixedColor),
           const SizedBox(width: 6),
-          Text(
-            label,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: fixedColor,
-                  fontWeight: FontWeight.w600,
-                ),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: fixedColor,
+                    fontWeight: FontWeight.w600,
+                  ),
+            ),
           ),
         ],
       ),

@@ -87,6 +87,10 @@ class _AudioWaveformBarState extends State<AudioWaveformBar> {
   @override
   void initState() {
     super.initState();
+    // 창을 처음부터 재생 위치에 맞춘다. 준비가 끝난 컨트롤러를 받으면 다음
+    // 소식이 올 때까지 창이 0부터라, 0초인데 왼쪽 절반이 들은 곳처럼 칠해지고
+    // 끝 시각이 영상 끝으로 보였다가 재생을 누르면 반 창만큼 튀었다(안드로이드 점검 183).
+    _updateWindowForZoom();
     _bars = _computeBars();
     _selectedOverlaySegmentIndex = widget.initialSelectedOverlaySegmentIndex;
     widget.videoController?.addListener(_onVideoUpdate);
@@ -103,6 +107,8 @@ class _AudioWaveformBarState extends State<AudioWaveformBar> {
     if (oldWidget.videoController != widget.videoController) {
       oldWidget.videoController?.removeListener(_onVideoUpdate);
       widget.videoController?.addListener(_onVideoUpdate);
+      _updateWindowForZoom();
+      _bars = _computeBars();
     }
 
     if (oldWidget.initialSelectedOverlaySegmentIndex !=
@@ -629,22 +635,28 @@ class _OverlayRangeTile extends StatelessWidget {
         clipBehavior: Clip.none,
         children: [
           Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onSelected,
-              onTapDown: (_) => onSelected?.call(),
-              onPanStart: (_) => onSelected?.call(),
-              onPanUpdate: canInteract && !isSelected
-                  ? (details) => _moveRange(details.delta.dx)
-                  : null,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: bodyColor,
-                  border: Border.all(
-                    color: borderColor,
-                    width: isSelected ? 2 : 1,
+            // 화면 읽기가 이름 없이 '버튼'으로만 읽었다(안드로이드 점검 67번).
+            // 구간 탭의 '구간 #1'과 같은 이름을 쓴다.
+            child: Semantics(
+              label: '구간 #${range.segmentIndex + 1}',
+              selected: isSelected,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onSelected,
+                onTapDown: (_) => onSelected?.call(),
+                onPanStart: (_) => onSelected?.call(),
+                onPanUpdate: canInteract && !isSelected
+                    ? (details) => _moveRange(details.delta.dx)
+                    : null,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: bodyColor,
+                    border: Border.all(
+                      color: borderColor,
+                      width: isSelected ? 2 : 1,
+                    ),
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
                   ),
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
                 ),
               ),
             ),

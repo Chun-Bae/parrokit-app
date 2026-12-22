@@ -21,12 +21,14 @@ Future<ThemeProvider> createThemeProvider() async {
 Future<UserProvider> createUserProvider() async {
   try {
     final prefs = await SharedPreferences.getInstance();
+    final authService = FirebaseAuthService();
     final userProvider = UserProvider(
       UserRepository(
         UserPrefs(prefs),
-        FirebaseAuthService(),
+        authService,
         FirebaseUserService(),
       ),
+      authUidChanges: authService.uidChanges(),
     );
     await userProvider.init();
     return userProvider;

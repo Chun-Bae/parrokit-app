@@ -48,7 +48,10 @@ Future<void> bootstrap() async {
   // 알림이 꺼져 있으면 아무것도 하지 않는다. 화면을 막지 않게 기다리지 않는다.
   unawaited(refreshPracticeReminder(userProvider.currentUser?.id ?? guestAccountId));
 
-  await initAds();
+  // 광고 SDK 초기화는 기다리지 않는다. 첫 화면 앞에서 1.7~4.5초를 잡아먹었다(안드로이드
+  // 에뮬레이터 계측 12-20). 중개(mediation)가 없어 첫 광고 요청 때 SDK가 알아서 마저
+  // 초기화하고, 광고는 화면이 뜬 뒤에야 쓴다.
+  unawaited(initAds());
   await initRevenueCat(userProvider);
 
   final iapProvider = await createIapProvider();

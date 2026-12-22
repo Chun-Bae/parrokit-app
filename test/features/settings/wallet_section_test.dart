@@ -13,6 +13,7 @@ import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/data/models/user.dart';
 import 'package:parrokit/features/settings/more/presentation/exchange_screen.dart';
+import 'package:parrokit/features/settings/more/presentation/sections/ad_reward_button.dart';
 import 'package:parrokit/features/settings/more/presentation/sections/wallet_section.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -91,5 +92,70 @@ void main() {
     await tester.tap(find.text('환전'));
     await tester.pumpAndSettle();
     expect(find.byType(ExchangeScreen), findsOneWidget);
+  });
+  // 360dp 폭(삼성 기본)·글꼴 1.3배에서 '광고 보고 패롯 +3'이 한 줄로 줄여져 4dp쯤까지
+  // 작아졌다(안드로이드 점검 12-20). 지갑 칸에선 두 줄로 나누고 세 단추 높이를 맞춘다.
+  testWidgets('좁은 화면·큰 글꼴에서 광고 단추 글은 두 줄이고 세 단추 높이가 같다', (tester) async {
+    tester.view.physicalSize = const Size(360, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(ChangeNotifierProvider<UserProvider>.value(
+      value: _User(const AppUser(id: 'u1')),
+      child: MaterialApp(
+        theme: AppTheme.light,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(1.3)),
+          child: child!,
+        ),
+        home: const Scaffold(body: Center(child: WalletSection())),
+      ),
+    ));
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    final twoLine = find.descendant(
+      of: find.byType(AdRewardButton),
+      matching: find.byWidgetPredicate(
+          (w) => w is Text && (w.data ?? '').contains('\n') && w.maxLines == 2),
+    );
+    expect(twoLine, findsOneWidget);
+
+    final buttons = find.byWidgetPredicate((w) => w is FilledButton);
+    expect(buttons, findsNWidgets(3));
+    final heights = {
+      for (final e in buttons.evaluate()) e.size!.height,
+    };
+    expect(heights, hasLength(1), reason: '세 단추 높이: $heights');
+  });
+
+  // 글꼴 1.3 + 디스플레이 크기 가장 크게(약 316dp)에서 '충/전', '환/전'으로 한
+  // 글자씩 줄이 갈렸다(안드로이드 점검 69번). 한 줄로 두고 줄인다.
+  testWidgets('아주 좁은 화면·큰 글꼴에서도 충전·환전은 한 줄이다', (tester) async {
+    tester.view.physicalSize = const Size(316, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(ChangeNotifierProvider<UserProvider>.value(
+      value: _User(const AppUser(id: 'u1')),
+      child: MaterialApp(
+        theme: AppTheme.light,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(1.3)),
+          child: child!,
+        ),
+        home: const Scaffold(body: Center(child: WalletSection())),
+      ),
+    ));
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    for (final label in ['충전', '환전']) {
+      final text = tester.widget<Text>(find.text(label));
+      expect(text.maxLines, 1, reason: label);
+      final box = tester.getSize(find.text(label));
+      // 한 줄이면 높이가 글자 두 줄만큼 되지 않는다.
+      expect(box.height, lessThan(box.width), reason: '$label: $box');
+    }
   });
 }

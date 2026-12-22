@@ -32,6 +32,13 @@ void main() {
       isTrue,
       reason: '문장 추가',
     );
+    // 말풍선을 눌러 여는 문장 상세도(안드로이드 점검 검토). 전에는 상세 아래에서
+    // 앵무새가 계속 말했고 무대 읽기 시계가 상세의 소리까지 끊었다.
+    expect(
+      code.contains('await whilePaused(() => showSentenceDetails('),
+      isTrue,
+      reason: '문장 상세',
+    );
     // 멈춤 조건에 창 상태가 들어 있다.
     expect(code, contains('|| paused || sheetOpen'));
   });

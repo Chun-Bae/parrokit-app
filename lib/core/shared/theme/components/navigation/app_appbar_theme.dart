@@ -1,13 +1,16 @@
 // lib/theme/components/app_appbar_theme.dart
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import '../../system_bars_style.dart';
 import '../typography/app_texts_theme.dart';
 
 AppBarTheme appAppBarTheme(ColorScheme cs, {required bool isDark}) {
-  // 상태바(상단 시스템 영역) 아이콘 대비 설정
-  final overlay = isDark
-      ? SystemUiOverlayStyle.light // 어두운 배경 → 밝은 아이콘
-      : SystemUiOverlayStyle.dark; // 밝은 배경 → 어두운 아이콘
+  // 상태바(상단 시스템 영역) 아이콘 대비 설정. 어두운 배경이면 밝은 아이콘.
+  // 아래 내비게이션 줄도 같이 맞춘다 — `SystemUiOverlayStyle.dark` 상수는 아래
+  // 줄을 검게 정해 밝은 화면 아래에 검은 띠가 깔렸다(안드로이드 점검 81번).
+  final overlay = appSystemBarsStyle(
+    isDark ? Brightness.dark : Brightness.light,
+    navigationBarColor: cs.surface,
+  );
 
   return AppBarTheme(
     backgroundColor: cs.surface,
@@ -24,8 +27,6 @@ AppBarTheme appAppBarTheme(ColorScheme cs, {required bool isDark}) {
     iconTheme: IconThemeData(color: cs.onSurface),
     actionsIconTheme: IconThemeData(color: cs.onSurface),
 
-    systemOverlayStyle: overlay.copyWith(
-      statusBarColor: Colors.transparent,
-    ),
+    systemOverlayStyle: overlay,
   );
 }

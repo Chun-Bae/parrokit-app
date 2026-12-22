@@ -50,3 +50,27 @@ class DraftPopScope extends StatelessWidget {
     );
   }
 }
+
+/// 댓글·답변 칸처럼 입력 칸 하나만 있는 화면을 감싼다. 칸에 적힌 글이 있으면
+/// 뒤로·밀어서 닫기 때 [DraftPopScope]처럼 묻는다.
+///
+/// 글 상세(게시판·질문·투표)에서 댓글을 적다 뒤로를 누르면 묻지 않고 나가
+/// 적은 글이 사라졌다(안드로이드 점검 139 — 글쓰기 화면은 63번부터 묻는다).
+/// 칸의 글이 바뀔 때마다 다시 따지므로 화면이 setState를 하지 않아도 된다.
+class DraftFieldPopScope extends StatelessWidget {
+  const DraftFieldPopScope(
+      {super.key, required this.controller, required this.child});
+
+  final TextEditingController controller;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: controller,
+      builder: (context, value, page) =>
+          DraftPopScope(hasDraft: value.text.trim().isNotEmpty, child: page!),
+      child: child,
+    );
+  }
+}

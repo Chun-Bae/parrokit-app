@@ -1,11 +1,14 @@
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:parrokit/core/app/router/app_router.dart';
 import 'package:parrokit/core/app/router/app_shell.dart';
+import 'package:parrokit/core/shared/theme/components/navigation/app_appbar_theme.dart';
+import 'package:parrokit/core/shared/theme/system_bars_style.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 
 class _User extends Fake implements UserProvider {
@@ -174,6 +177,111 @@ void _listeningBarRules() {
       expect(appShellHidesListeningBar('/clips'), isFalse);
       expect(appShellHidesListeningBar('/community'), isFalse);
       expect(appShellHidesListeningBar('/more'), isFalse);
+    });
+  });
+
+  // 안드로이드 뒤로(점검 2번, 12-20): 홈이 아닌 탭 첫 화면에서 누르면 앱이 바로 꺼졌다.
+  group('뒤로를 누르면', () {
+    test('홈 첫 화면에서만 앱을 끈다', () {
+      expect(appShellBackExits(AppRoutes.dashboardPath), isTrue);
+      expect(appShellBackExits('${AppRoutes.dashboardPath}?tab=1'), isTrue);
+    });
+    test('다른 탭 첫 화면·홈 아래 화면에선 끄지 않고 홈으로 간다', () {
+      for (final path in [
+        AppRoutes.explorePath,
+        AppRoutes.communityPath,
+        AppRoutes.collectionPath,
+        AppRoutes.morePath,
+        AppRoutes.learningHubPath,
+      ]) {
+        expect(appShellBackExits(path), isFalse, reason: path);
+      }
+    });
+
+    // 안드로이드 16(targetSdk 36)은 뒤로를 시스템이 먼저 받고, 앱이 '내가 받는다'고
+    // 알렸을 때만 넘긴다. 탭 안쪽 내비게이터가 '못 받는다'고 올리면 바깥 내비게이터는
+    // PopScope를 보지 않고 그대로 올려서, 홈 아닌 탭에서 뒤로가 앱을 껐다(12-20 에뮬레이터).
+    testWidgets('홈 아닌 탭에선 안드로이드에 뒤로를 받는다고 알리고, 누르면 홈으로 간다', (tester) async {
+      final handlesBack = <bool>[];
+      tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'SystemNavigator.setFrameworkHandlesBack') {
+          handlesBack.add(call.arguments as bool);
+        }
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+
+      final router = GoRouter(initialLocation: '/home', routes: [
+        ShellRoute(
+          builder: (context, state, child) => AppShellBackGuard(
+            backExits: state.uri.path == '/home',
+            onBack: () => context.go('/home'),
+            child: child,
+          ),
+          routes: [
+            GoRoute(path: '/home', builder: (_, __) => const Text('홈')),
+            GoRoute(path: '/library', builder: (_, __) => const Text('보관함')),
+          ],
+        ),
+      ]);
+      addTearDown(router.dispose);
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpAndSettle();
+      expect(handlesBack.last, isFalse, reason: '홈에선 시스템이 앱을 끈다');
+
+      router.go('/library');
+      await tester.pumpAndSettle();
+      expect(handlesBack.last, isTrue, reason: '보관함에선 앱이 뒤로를 받아야 한다');
+
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'flutter/navigation',
+        const JSONMethodCodec().encodeMethodCall(const MethodCall('popRoute')),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('홈'), findsOneWidget);
+      expect(handlesBack.last, isFalse);
+    });
+  });
+
+  // 쇼츠에서 흰 아이콘으로 바꾼 상태 줄이 보관함(앱 바 없음)에 그대로 남아 흰
+  // 바탕에 흰 아이콘이 됐다(안드로이드 점검 45번). 셸이 테마에 맞는 기본값을 깐다.
+  // 아래 내비게이션 줄도 정한다 — 비우면 앞 화면 값이 남아 세 단추 줄이 탭마다
+  // 희거나 검었다(81번).
+  group('셸 상태 줄 기본값', () {
+    test('밝은 테마면 어두운 아이콘', () {
+      final style = appSystemBarsStyle(Brightness.light);
+      expect(style.statusBarIconBrightness, Brightness.dark);
+      expect(style.statusBarBrightness, Brightness.light);
+      expect(style.systemNavigationBarIconBrightness, Brightness.dark);
+    });
+
+    test('어두운 테마면 밝은 아이콘', () {
+      final style = appSystemBarsStyle(Brightness.dark);
+      expect(style.statusBarIconBrightness, Brightness.light);
+      expect(style.statusBarBrightness, Brightness.dark);
+      expect(style.systemNavigationBarIconBrightness, Brightness.light);
+    });
+
+    test('셸이 아래 내비게이션 줄을 비워 두지 않는다', () {
+      final src = File('lib/core/app/router/app_shell.dart').readAsStringSync();
+      expect(src, contains('value: appSystemBarsStyle('));
+    });
+
+    // 앱 바 테마가 `SystemUiOverlayStyle.dark` 상수를 쓰면 밝은 화면에서도 아래
+    // 줄이 '검은 바탕·흰 단추'가 됐다.
+    test('밝은 앱 바 테마는 아래 줄 단추도 어둡다', () {
+      final light = appAppBarTheme(const ColorScheme.light(), isDark: false)
+          .systemOverlayStyle!;
+      expect(light.systemNavigationBarIconBrightness, Brightness.dark);
+      expect(light.statusBarIconBrightness, Brightness.dark);
+      expect(light.statusBarColor, Colors.transparent);
+      final dark = appAppBarTheme(const ColorScheme.dark(), isDark: true)
+          .systemOverlayStyle!;
+      expect(dark.systemNavigationBarIconBrightness, Brightness.light);
     });
   });
 }

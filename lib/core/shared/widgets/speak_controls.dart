@@ -5,8 +5,11 @@
 // 한 곳만 고쳐지므로 여기 하나로 둔다.
 
 import 'dart:async';
+import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_tts/flutter_tts.dart';
 
 import 'package:parrokit/core/shared/utils/audio_focus.dart';
@@ -27,6 +30,89 @@ const String ttsNoVoiceHint = '이 언어의 음성이 기기에 없어요.';
 
 /// 한 번 읽고 다시 읽기까지 쉬는 시간.
 const Duration speakRepeatGap = Duration(milliseconds: 700);
+
+/// 읽기 직전에 읽기 신호(시작·진행·끝·오류)를 [tts]로 돌린다.
+///
+/// flutter_tts는 채널 하나('flutter_tts')를 쓰고, `FlutterTts()`를 만들 때마다
+/// 그 채널의 신호를 새 것이 가져간다. 홈 무대는 앱이 켜질 때 만들어지고
+/// 문장·단어 상세의 듣기 단추는 열 때마다 새로 만들어져서, 상세를 한 번 열고
+/// 나면 홈 무대는 '다 읽었다'·'어디까지 읽었다'를 못 받았다 - 듣기 모드에서
+/// 말풍선이 빈 채 다음 문장으로 넘어가지 않았고, 닫힌 상세 쪽이 그 신호를
+/// 받아 엉뚱한 문장의 '듣기' 횟수를 올렸다(안드로이드 점검 126, 양쪽 같음).
+/// 한 번에 하나만 읽으니, 읽는 쪽이 읽기 직전에 신호를 가져오면 된다.
+void ttsTakeCallbacks(FlutterTts tts) => const MethodChannel('flutter_tts')
+    .setMethodCallHandler(tts.platformCallHandler);
+
+/// 그 언어 음성이 기기에 있는지 [ask]로 묻는다.
+///
+/// 안드로이드는 읽어 주는 엔진(구글 TTS 등)이 따로 도는 앱이라, 엔진이
+/// 죽어 있으면(업데이트·메모리 부족·충돌) 첫 물음은 다시 붙이면서 '없음'을
+/// 돌려준다. 그대로 믿으면 영어 음성이 있는데도 [ttsNoVoiceHint]를 띄우고,
+/// 홈 무대는 그 답을 기억해 그 언어로 다시 읽지 않았다(안드로이드 점검 125).
+/// 안드로이드에서는 잠깐 쉬고 [retries]번 더 묻는다. 아이폰은 앱 안에서
+/// 읽어서 첫 답이 맞다.
+///
+/// 연결이 아예 끊긴 채로 정리됐으면 기다려도 다시 붙지 않는다(점검 131).
+/// 그래서 다시 묻기 전에 [rebind]로 엔진에 새로 붙인다.
+Future<bool> ttsVoiceAvailable(
+  Future<dynamic> Function() ask, {
+  bool? android,
+  Future<void> Function()? rebind,
+  Duration retryGap = const Duration(milliseconds: 600),
+  int retries = 2,
+}) async {
+  if (await ask() == true) return true;
+  if (!(android ?? (!kIsWeb && Platform.isAndroid))) return false;
+  if (rebind != null) await rebind();
+  for (var i = 0; i < retries; i++) {
+    await Future<void>.delayed(retryGap);
+    if (await ask() == true) return true;
+  }
+  return false;
+}
+
+/// 마지막으로 엔진에 새로 붙은 때. [ttsRebindEngine]이 잦게 붙지 않게 한다.
+DateTime? _lastTtsRebind;
+
+/// 엔진에 새로 붙은 뒤 다시 붙지 않는 동안.
+const Duration ttsRebindCooldown = Duration(seconds: 30);
+
+/// 테스트에서 [ttsRebindEngine]의 마지막 시각을 지운다.
+@visibleForTesting
+void resetTtsRebindForTest() => _lastTtsRebind = null;
+
+/// 안드로이드 TTS 엔진에 새로 붙는다(안드로이드 점검 131).
+///
+/// 엔진(구글 TTS)이 죽은 뒤 안드로이드가 연결을 '없음'으로 정리하면
+/// flutter_tts는 그걸 알아채지 못한다. 연결을 리플렉션으로 보는데 안드로이드
+/// 9부터 막혀 늘 '살아 있음'으로 읽기 때문이다. 그러면 앱을 다시 켤 때까지
+/// 읽기·음성 확인이 모두 'not bound to TTS engine'으로 실패했고, 읽기는 줄만
+/// 서서 끝나지 않았다(앱을 내린 사이 엔진이 업데이트·메모리 부족으로 죽으면
+/// 그렇게 된다). 기본 엔진을 다시 골라 새로 붙이면, 줄 서 있던 읽기도 붙은
+/// 뒤에 돈다. 새 엔진은 빠르기를 모르니 [speechRate]를 다시 넣는다.
+Future<void> ttsRebindEngine(
+  FlutterTts tts, {
+  required double speechRate,
+  bool? android,
+  DateTime Function() now = DateTime.now,
+}) async {
+  if (!(android ?? (!kIsWeb && Platform.isAndroid))) return;
+  // 플러그인 `setEngine`은 옛 TextToSpeech를 닫지 않고 새로 만든다. 음성이
+  // 정말 없는 언어에서 누를 때마다·무대 시계가 찰 때마다 붙으면 연결이 쌓인다.
+  // 한 번 붙인 뒤 잠깐은 다시 붙이지 않는다(안드로이드 점검 검토).
+  final at = now();
+  final last = _lastTtsRebind;
+  if (last != null && at.difference(last) < ttsRebindCooldown) return;
+  _lastTtsRebind = at;
+  try {
+    final engine = await tts.getDefaultEngine;
+    if (engine is! String || engine.isEmpty) return;
+    await tts.setEngine(engine).timeout(const Duration(seconds: 4));
+    await tts.setSpeechRate(speechRate);
+  } catch (_) {
+    // 붙지 못하면 다음 읽기에서 또 해 본다.
+  }
+}
 
 class SpeakControls extends StatefulWidget {
   const SpeakControls({
@@ -85,6 +171,9 @@ class _SpeakControlsState extends State<SpeakControls> {
   bool _stoppedByUs = false;
   Timer? _repeatTimer;
 
+  /// 읽기 시작 뒤 끝 신호가 끝내 오지 않을 때 '읽는 중'을 푸는 시계.
+  Timer? _speakingWatchdog;
+
   @override
   void initState() {
     super.initState();
@@ -99,7 +188,26 @@ class _SpeakControlsState extends State<SpeakControls> {
     _repeatTimer = null;
     if (mounted && _repeating) setState(() => _repeating = false);
     _stoppedByUs = true;
+    // 멈춤 신호를 기다리지 않고 바로 내린다. 안드로이드 TTS 엔진이 죽어
+    // 있으면 멈춤 신호가 오지 않아, '읽는 중'이 남은 단추는 누를 때마다
+    // 멈추기만 하고 다시는 읽지 않았다(안드로이드 점검 130).
+    _speakingWatchdog?.cancel();
+    _setSpeaking(false);
     await _tts.stop();
+  }
+
+  /// 읽기 시작 뒤 엔진이 죽으면 끝·멈춤·오류 어느 신호도 오지 않아 '읽는
+  /// 중'(파형 아이콘)이 남고 반복도 멈춘다(안드로이드 점검 130). 글 길이에
+  /// 넉넉히 맞춘 시간(보통 읽는 시간의 두세 배)이 지나면 푼다. 끝까지 들은
+  /// 것이 아니니 세지 않는다.
+  void _watchSpeaking() {
+    _speakingWatchdog?.cancel();
+    final length = widget.text.trim().length;
+    _speakingWatchdog = Timer(Duration(milliseconds: 4000 + length * 250), () {
+      if (!mounted || !_speaking) return;
+      _setSpeaking(false);
+      _scheduleRepeat();
+    });
   }
 
   Future<void> _setup() async {
@@ -107,16 +215,24 @@ class _SpeakControlsState extends State<SpeakControls> {
       _tts.setStartHandler(() {
         _stoppedByUs = false;
         _setSpeaking(true);
+        _watchSpeaking();
       });
       _tts.setCompletionHandler(() {
+        _speakingWatchdog?.cancel();
         _setSpeaking(false);
         // 끝까지 들은 것만 센다. 우리가 멈춘 것이면 세지 않는다.
         if (!_stoppedByUs) widget.onListened?.call();
         _stoppedByUs = false;
         _scheduleRepeat();
       });
-      _tts.setCancelHandler(() => _setSpeaking(false));
-      _tts.setErrorHandler((_) => _setSpeaking(false));
+      _tts.setCancelHandler(() {
+        _speakingWatchdog?.cancel();
+        _setSpeaking(false);
+      });
+      _tts.setErrorHandler((_) {
+        _speakingWatchdog?.cancel();
+        _setSpeaking(false);
+      });
       await _tts.setSpeechRate(widget.speechRate);
       _ready = true;
       if (widget.autoPlay && mounted) unawaited(_speakOnce());
@@ -181,7 +297,8 @@ class _SpeakControlsState extends State<SpeakControls> {
     if (text.isEmpty) return;
     try {
       final locale = ttsLocales[widget.language.trim()] ?? 'en-US';
-      if (await _tts.isLanguageAvailable(locale) != true) {
+      if (!await ttsVoiceAvailable(() => _tts.isLanguageAvailable(locale),
+          rebind: () => ttsRebindEngine(_tts, speechRate: widget.speechRate))) {
         if (mounted) _notify(ttsNoVoiceHint);
         await _stopRepeat();
         return;
@@ -191,6 +308,7 @@ class _SpeakControlsState extends State<SpeakControls> {
       if (claimFocus) {
         await AudioFocus.instance.claim(except: _stopSpeaking);
       }
+      ttsTakeCallbacks(_tts);
       await _tts.speak(text);
     } catch (_) {
       _setSpeaking(false);
@@ -200,6 +318,10 @@ class _SpeakControlsState extends State<SpeakControls> {
   @override
   void dispose() {
     _repeatTimer?.cancel();
+    _speakingWatchdog?.cancel();
+    // 우리가 멈추는 것이다. iOS는 stop() 뒤에도 '다 읽었다'를 보내 와서, 시트를
+    // 닫으면 끝까지 듣지 않은 문장의 듣기 횟수가 올랐다(안드로이드 점검 검토).
+    _stoppedByUs = true;
     AudioFocus.instance.unregisterBackground(_stopSpeaking);
     unawaited(_tts.stop());
     super.dispose();

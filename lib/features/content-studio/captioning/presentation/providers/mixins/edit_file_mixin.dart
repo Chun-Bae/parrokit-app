@@ -9,6 +9,7 @@
 // Presentation Layer > Provider > Mixin
 // ============================================================================
 
+import 'dart:async';
 import 'package:parrokit/core/shared/utils/user_error_message.dart';
 import 'dart:io';
 
@@ -85,8 +86,7 @@ mixin EditFileMixin on ChangeNotifier {
     final picked = await pickVideo(PickSource.files);
     if (picked == null) return;
     final (rawPath, pf) = picked;
-    final stagedPath =
-        await staging.stageFromPath(rawPath, suggestedName: pf.name);
+    final stagedPath = await _stage(rawPath, pf.name);
     await _afterPick(path: stagedPath, name: pf.name, size: pf.size);
   }
 
@@ -95,9 +95,32 @@ mixin EditFileMixin on ChangeNotifier {
     final picked = await pickVideo(PickSource.gallery);
     if (picked == null) return;
     final (rawPath, pf) = picked;
-    final stagedPath =
-        await staging.stageFromPath(rawPath, suggestedName: pf.name);
+    final stagedPath = await _stage(rawPath, pf.name);
     await _afterPick(path: stagedPath, name: pf.name, size: pf.size);
+  }
+
+  /// 고른 파일을 스테이징으로 옮기고, 고르기 플러그인이 임시 폴더에 둔 사본은
+  /// 지운다(안드로이드 점검 100번 — 고를 때마다 영상 크기 두 배가 쌓였다).
+  Future<String> _stage(String rawPath, String name) async {
+    final stagedPath =
+        await staging.stageFromPath(rawPath, suggestedName: name);
+    await staging.discardPickerCopy(rawPath);
+    return stagedPath;
+  }
+
+  /// 편집 화면을 닫을 때 부른다. 저장하지 않은 스테이징 영상을 지운다.
+  ///
+  /// 저장하면 `finalize`가 옮기며 지우지만, 저장 없이 '나가기'로 닫으면 지울
+  /// 곳이 없어 남았다(`sweepOld`는 부르는 곳이 없다). 초안은 앱이 다시 열 수
+  /// 없으니(점검 52번) 남겨도 쓸 데가 없다(안드로이드 점검 100번, 12-21).
+  void discardStagedOnClose() {
+    _waveformRequestId++;
+    _cleanupTempPcm();
+    for (final path in {_picked?.path, _originalStagedPath}) {
+      if (path != null && staging.isInStaging(path)) {
+        unawaited(staging.discard(path));
+      }
+    }
   }
 
   Future<void> _afterPick({

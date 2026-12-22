@@ -296,6 +296,27 @@ void main() {
       expect(find.text('댓글 2'), findsOneWidget);
     });
 
+    // 안드로이드 점검 139: 댓글을 적다 뒤로를 누르면 묻지 않고 나가 적은 글이
+    // 사라졌다. 글쓰기 화면처럼 묻는다. 보내서 칸이 비면 묻지 않는다.
+    testWidgets('댓글을 적은 채 뒤로를 누르면 버릴지 묻고, 보낸 뒤에는 묻지 않는다', (tester) async {
+      await open(tester);
+      await tester.enterText(find.byType(TextField), '적다 마는 댓글');
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(find.text('쓰던 내용을 버릴까요?'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('draft-keep')));
+      await settle(tester);
+      expect(inputText(tester), '적다 마는 댓글');
+
+      await tester.tap(find.byKey(const ValueKey('comment-send')));
+      await settle(tester);
+      expect(inputText(tester), isEmpty);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(find.text('쓰던 내용을 버릴까요?'), findsNothing);
+    });
+
     testWidgets('이름이 없는 사람은 알 수 없음으로 올라간다', (tester) async {
       user.user = const AppUser(id: 'me');
       await open(tester);

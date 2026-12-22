@@ -11,6 +11,7 @@
 // Presentation Layer > Screens
 import 'package:parrokit/features/community/shared/presentation/comment_list_scroll.dart';
 import 'package:parrokit/features/community/shared/presentation/comment_submit.dart';
+import 'package:parrokit/core/shared/widgets/draft_pop_scope.dart';
 import 'package:parrokit/features/community/shared/presentation/comment_threads.dart';
 import 'package:parrokit/features/community/vote/presentation/vote_confirm_text.dart';
 import 'package:flutter/material.dart';
@@ -132,7 +133,8 @@ class _VoteViewScreenState extends State<VoteViewScreen>
       return const MissingPostView(boardType: votePostType, appBarTitle: '투표');
     }
 
-    return Scaffold(
+    // 댓글을 적다 뒤로를 누르면 버릴지 묻는다(안드로이드 점검 139).
+    final page = Scaffold(
       backgroundColor: colorScheme.surface,
       appBar: AppBar(
         backgroundColor: colorScheme.surface,
@@ -236,6 +238,7 @@ class _VoteViewScreenState extends State<VoteViewScreen>
         ],
       ),
     );
+    return DraftFieldPopScope(controller: _commentController, child: page);
   }
 
   List<Widget> _buildStructuredComments(

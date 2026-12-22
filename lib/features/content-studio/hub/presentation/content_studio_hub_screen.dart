@@ -76,6 +76,12 @@ class _ContentStudioHubScreenState extends State<ContentStudioHubScreen> {
   bool _isChatBotVisible = true;
   bool _isSwipeEnabled = true;
 
+  /// 아래 바꾸기 줄로 페이지를 넘기는 중인지. 넘어가는 사이 본문을 누르면
+  /// 넘김이 멈춰 옛 페이지로 돌아가는데, 제목·바꾸기 줄은 새 쪽에 남아
+  /// '새 클립' 아래 음성 만들기 화면이 굳었다(아이폰 시뮬레이터, 안드로이드
+  /// 점검 180 — 보관함 탭 179와 같은 것). 넘어가는 동안만 본문 누름을 막는다.
+  bool _pageSwitching = false;
+
   @override
   void initState() {
     super.initState();
@@ -108,12 +114,19 @@ class _ContentStudioHubScreenState extends State<ContentStudioHubScreen> {
   void _setPage(int index) {
     index = index.clamp(0, _lastIndex);
     if (_selectedIndex == index) return;
-    setState(() => _selectedIndex = index);
-    _pageController.animateToPage(
+    setState(() {
+      _selectedIndex = index;
+      _pageSwitching = true;
+    });
+    _pageController
+        .animateToPage(
       index,
       duration: const Duration(milliseconds: 280),
       curve: Curves.easeOutCubic,
-    );
+    )
+        .whenComplete(() {
+      if (mounted) setState(() => _pageSwitching = false);
+    });
   }
 
   Future<void> _handleBack(StudioHubProvider hub) async {
@@ -211,26 +224,30 @@ class _ContentStudioHubScreenState extends State<ContentStudioHubScreen> {
                 top: false,
                 child: Stack(
                   children: [
-                    PageView(
-                      controller: _pageController,
-                      physics: _isSwipeEnabled
-                          ? const BouncingScrollPhysics()
-                          : const NeverScrollableScrollPhysics(),
-                      onPageChanged: (index) {
-                        if (_selectedIndex == index) return;
-                        setState(() => _selectedIndex = index);
-                      },
-                      children: [
-                        _StudioPageSlot(
-                          child: CaptioningScreen(
-                            showAppBar: false,
-                            onClose: (_) async => _leave(GoRouter.of(context)),
+                    IgnorePointer(
+                      ignoring: _pageSwitching,
+                      child: PageView(
+                        controller: _pageController,
+                        physics: _isSwipeEnabled
+                            ? const BouncingScrollPhysics()
+                            : const NeverScrollableScrollPhysics(),
+                        onPageChanged: (index) {
+                          if (_selectedIndex == index) return;
+                          setState(() => _selectedIndex = index);
+                        },
+                        children: [
+                          _StudioPageSlot(
+                            child: CaptioningScreen(
+                              showAppBar: false,
+                              onClose: (_) async =>
+                                  _leave(GoRouter.of(context)),
+                            ),
                           ),
-                        ),
-                        _StudioPageSlot(child: TtsScreen()),
-                        if (kVideoStudioEnabled)
-                          _StudioPageSlot(child: VideoScreen()),
-                      ],
+                          _StudioPageSlot(child: TtsScreen()),
+                          if (kVideoStudioEnabled)
+                            _StudioPageSlot(child: VideoScreen()),
+                        ],
+                      ),
                     ),
                     Positioned(
                       left: 0,

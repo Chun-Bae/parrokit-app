@@ -42,4 +42,23 @@ void main() {
       );
     }
   });
+  // 글 스타일의 어두운 색이 단추의 흰 글자색을 덮어 파란 바탕에 검은 글이었다(12-20).
+  testWidgets("'로그인' 단추 글은 흰색이다", (tester) async {
+    await tester.pumpWidget(_app());
+    await tester.pump();
+    final label = find.descendant(
+        of: find.byType(ElevatedButton), matching: find.text('로그인'));
+    expect(tester.widget<Text>(label).style?.color, Colors.white);
+  });
+
+  // TalkBack이 꾸밈 구분선 '|'를 따로 읽었다(안드로이드 점검 12-20).
+  testWidgets("비밀번호 찾기와 회원가입 사이 '|'는 화면 읽기에서 빠진다", (tester) async {
+    await tester.pumpWidget(_app());
+    await tester.pump();
+    expect(
+      find.ancestor(
+          of: find.text('|'), matching: find.byType(ExcludeSemantics)),
+      findsWidgets,
+    );
+  });
 }

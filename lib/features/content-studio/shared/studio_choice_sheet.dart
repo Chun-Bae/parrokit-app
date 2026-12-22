@@ -89,35 +89,32 @@ class StudioChoiceSheet<T> extends StatelessWidget {
         borderRadius:
             const BorderRadius.vertical(top: Radius.circular(AppRadius.lg)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: fitContent ? MainAxisSize.min : MainAxisSize.max,
-        children: [
-          const SizedBox(height: AppSpacing.sm),
-          Center(
-            child: Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: context.tokens.disabled,
-                borderRadius: BorderRadius.circular(AppRadius.track),
+      // 시트는 화면 아래 끝까지 깔린다. 아래 시스템 줄(안드로이드 세 단추 48dp·
+      // 아이폰 홈 막대 34pt)만큼 비우지 않으면, 목록 끝까지 내렸을 때 마지막
+      // 줄이 그 밑에 깔려 가리고 눌리지 않았다(안드로이드 점검). 다른 시트처럼
+      // 판은 끝까지 두고 내용만 띄운다.
+      child: SafeArea(
+        top: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: fitContent ? MainAxisSize.min : MainAxisSize.max,
+          children: [
+            // 손잡이는 앱 테마(showDragHandle)가 그린다. 직접 하나 더 그려 둘이
+            // 보였다(아이폰 시뮬레이터, 안드로이드 점검 176).
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+              child: Text(
+                title,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-            child: Text(
-              title,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          if (fitContent) list else Expanded(child: list),
-          const SizedBox(height: AppSpacing.xl),
-        ],
+            const SizedBox(height: AppSpacing.md),
+            if (fitContent) list else Expanded(child: list),
+            const SizedBox(height: AppSpacing.xl),
+          ],
+        ),
       ),
     );
   }

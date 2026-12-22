@@ -67,6 +67,7 @@ import 'package:parrokit/features/community/shared/presentation/widgets/communit
 import 'share_my_sentence_sheet.dart';
 import 'package:parrokit/core/content/sentence_topic_label.dart';
 import 'package:parrokit/core/shared/widgets/author_avatar.dart';
+import 'package:parrokit/core/shared/widgets/draft_pop_scope.dart';
 import 'package:parrokit/core/shared/utils/sentence_age_label.dart';
 import 'package:parrokit/core/shared/widgets/tiered_header.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/sentence_filter_row.dart';
@@ -1685,6 +1686,15 @@ class _SentenceEditDialogState extends State<SentenceEditDialog> {
   late String _language = widget.sentence.language;
   String? _hint;
 
+  /// 처음과 달라진 칸이 있는지. 있으면 뒤로·바깥 누르기에 버릴지 묻는다.
+  /// 전에는 고친 것이 묻지 않고 사라졌다(안드로이드 점검 137 — 문장 추가
+  /// 시트·단어 추가 창은 묻는다).
+  bool get _changed =>
+      _text.text.trim() != widget.sentence.text.trim() ||
+      _pron.text.trim() != widget.sentence.pronunciation.trim() ||
+      _meaning.text.trim() != widget.sentence.translation.trim() ||
+      _language != widget.sentence.language;
+
   /// 한도 조회는 앱에 하나 있는 것을 받아 쓴다(5차 564).
   late final SentenceAssist _assist = widget.assist ??
       context.read<CloudSentenceAssist?>() ??
@@ -1804,7 +1814,10 @@ class _SentenceEditDialogState extends State<SentenceEditDialog> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      DraftPopScope(hasDraft: _changed, child: _dialog(context));
+
+  Widget _dialog(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return AlertDialog(
       // 단어 시트와 같은 꼴로 둔다(5차 565, 사용자 요청). 테두리를 없애고
@@ -2672,11 +2685,12 @@ class _SentenceDetailSheetState extends State<_SentenceDetailSheet>
       ShareParams(
         title: 'Parrokit 문장',
         subject: widget.sentence.text,
-        text: '${widget.sentence.text}\n'
-            '${widget.sentence.translation}\n'
-            '${widget.sentence.pronunciation}\n'
-            '${widget.sentence.author.isEmpty ? '' : 'by ${widget.sentence.author}\n'}'
-            '\nParrokit에서 함께 연습해요.',
+        text: sentenceShareText(
+          text: widget.sentence.text,
+          translation: widget.sentence.translation,
+          pronunciation: widget.sentence.pronunciation,
+          author: widget.sentence.author,
+        ),
         sharePositionOrigin: renderBox == null
             ? null
             : renderBox.localToGlobal(Offset.zero) & renderBox.size,
@@ -3273,4 +3287,23 @@ class _WordPickRow extends StatelessWidget {
       ],
     );
   }
+}
+
+/// 문장을 공유할 때 보낼 글. 빈 칸(발음·작성자 없음)은 빼고 잇는다.
+///
+/// 전에는 빈 발음도 줄을 차지해 뜻 다음에 빈 줄이 하나 더 들어갔다(안드로이드
+/// 공유 창 미리 보기에서 봄, 점검 110번, 12-21 — 아이폰도 같은 글).
+String sentenceShareText({
+  required String text,
+  required String translation,
+  required String pronunciation,
+  required String author,
+}) {
+  final lines = [
+    text,
+    translation,
+    pronunciation,
+    if (author.trim().isNotEmpty) 'by $author',
+  ].where((line) => line.trim().isNotEmpty);
+  return '${lines.join('\n')}\n\nParrokit에서 함께 연습해요.';
 }

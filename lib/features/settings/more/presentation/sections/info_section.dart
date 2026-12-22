@@ -45,13 +45,34 @@ class _InfoSectionState extends State<InfoSection> {
           NavTile(
             icon: Icons.info_outline,
             title: '앱 정보',
-            // 버전을 보여주는 줄이고 갈 곳이 없다. onTap을 빼면 눌리는
-            // 느낌이 사라진다.
-            trailing: Text(
-              _versionLabel,
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
+            // 버전을 보여 주고, 누르면 오픈소스 라이선스를 연다. 앱 어디에도
+            // 라이선스를 보는 곳이 없었다(Flutter·패키지·ffmpeg 고지, 안드로이드
+            // 점검 140 — 결정 거리에서 권한 '앱 정보 줄을 누르면 열기'로 넣음).
+            onTap: () => pushAppScreen(
+              context,
+              LicensePage(
+                applicationName: '패로킷',
+                applicationVersion: _versionLabel,
+              ),
+            ),
+            // 눌리는 줄은 '저장 용량'처럼 글자 옆에 화살표를 둔다.
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  _versionLabel,
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                ),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  color: Theme.of(context)
+                      .colorScheme
+                      .onSurface
+                      .withValues(alpha: 0.35),
+                ),
+              ],
             ),
           ),
           NavTile(

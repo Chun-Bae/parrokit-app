@@ -101,6 +101,15 @@ class BackupService {
 
   static final BackupService instance = BackupService._internal();
 
+  /// 테스트가 휴대폰 길(시스템 저장 창)을 돌리게 한다. null이면 실제 플랫폼
+  /// (안드로이드 점검 76번). 저장 창은 [debugSaveDialog]로 바꿔 끼운다.
+  @visibleForTesting
+  static bool? debugMobile;
+
+  /// 휴대폰 저장 창 대신 부를 것. 저장한 곳을 돌려주고, 그냥 닫으면 null.
+  @visibleForTesting
+  static Future<String?> Function(SaveFileDialogParams params)? debugSaveDialog;
+
   // ───────────────────────────────────────────────────────────────────────────
   // Constants
   // ───────────────────────────────────────────────────────────────────────────
@@ -430,12 +439,15 @@ class BackupService {
   /// 플랫폼별 파일 저장 다이얼로그 호출.
   Future<BackupSaveResult> _save(File backupZip, String suggestedName) async {
     try {
-      if (Platform.isAndroid || Platform.isIOS) {
+      if (debugMobile ?? (Platform.isAndroid || Platform.isIOS)) {
         final params = SaveFileDialogParams(
           sourceFilePath: backupZip.path,
           fileName: suggestedName,
         );
-        final savedPath = await FlutterFileDialog.saveFile(params: params);
+        final dialog = debugSaveDialog ??
+            (SaveFileDialogParams params) =>
+                FlutterFileDialog.saveFile(params: params);
+        final savedPath = await dialog(params);
         // 저장 창을 그냥 닫으면 null이 온다. 실패와 가려 쓴다(5차 362).
         return savedPath == null
             ? BackupSaveResult.cancelled

@@ -84,13 +84,13 @@ void main() {
     expect(player.seeks.single, closeTo(60000, 750));
   });
 
-  // 창의 왼쪽 끝 시각 글로 본다. 처음에는 영상 소식이 오기 전이라 0이다.
-  // 10배 확대면 창은 30초, 가운데가 1분이라 맞춘 뒤 왼쪽 끝은 45초다.
+  // 창의 왼쪽 끝 시각 글로 본다. 10배 확대면 창은 30초, 가운데가 1분이라
+  // 왼쪽 끝은 45초다. 창은 처음부터 영상 자리에 맞춰 둔다(안드로이드 점검 183).
   // 누르기는 끌기 인식을 '취소'로 끝내 같은 되돌리기를 한 번 더 부르므로,
   // 놓기만 따로 보려면 누르지 않고 본다.
   testWidgets('끄는 동안 창이 따라 움직이고, 놓으면 영상 자리로 돌아온다', (tester) async {
     await pump(tester, zoom: 10);
-    expect(find.text('00:00.0'), findsOneWidget);
+    expect(find.text('00:45.0'), findsOneWidget);
 
     final gesture = await tester
         .startGesture(tester.getCenter(find.byType(AudioWaveformBar)));
@@ -98,12 +98,21 @@ void main() {
       await gesture.moveBy(const Offset(-20, 0));
       await tester.pump();
     }
-    expect(find.text('00:00.0'), findsNothing, reason: '끄는 동안 창이 따라 움직인다');
-    expect(find.text('00:45.0'), findsNothing, reason: '끄는 동안은 끄는 자리를 보인다');
+    expect(find.text('00:45.0'), findsNothing, reason: '끄는 동안 창이 따라 움직인다');
 
     await gesture.up();
     await tester.pump();
     expect(find.text('00:45.0'), findsOneWidget);
+  });
+
+  // 준비가 끝난 컨트롤러를 받고 아직 소식이 없어도 창은 영상 자리에 맞는다.
+  // 전에는 창이 0부터라 끝 시각이 영상 끝(05:00.0)으로 보였다(안드로이드 점검 183).
+  testWidgets('처음 그릴 때부터 창이 영상 자리에 맞는다', (tester) async {
+    await pump(tester);
+    expect(find.text('02:30.0'), findsNothing);
+    expect(find.text('05:00.0'), findsNothing);
+    // 확대 없이 창은 5분, 가운데가 1분이라 오른쪽 끝은 3분 30초다.
+    expect(find.text('03:30.0'), findsOneWidget);
   });
 
   testWidgets('다시 끌면 영상의 지금 자리에서 새로 센다', (tester) async {

@@ -1,6 +1,11 @@
 import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart'
-    show kReleaseMode, ValueNotifier, ValueListenable, VoidCallback;
+    show
+        kReleaseMode,
+        ValueNotifier,
+        ValueListenable,
+        VoidCallback,
+        visibleForTesting;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
@@ -12,32 +17,43 @@ import 'package:parrokit/core/shared/utils/app_logger.dart';
 /// .env에 키가 없으면 빈 문자열이 되고, load()가 조용히 돌아간다. 그러면
 /// 광고가 아예 안 나오는데 오류도 안 뜬다. 배포 빌드에서 키 하나가 빠지면
 /// 광고 수익이 0인 채로 아무도 모른다. 그래서 비면 기록을 남긴다.
-String _resolveAdUnitId({
+///
+/// [release]·[android]·[ios]·[env]는 테스트가 갈림을 다 보게 받는다(안드로이드
+/// 점검 76번). 출시판 안드로이드가 테스트 광고 ID를 쓰면 수익이 0이다.
+@visibleForTesting
+String resolveAdUnitId({
   required String androidProd,
   required String iosProd,
   required String androidTest,
   required String iosTest,
+  bool? release,
+  bool? android,
+  bool? ios,
+  Map<String, String>? env,
 }) {
+  final isRelease = release ?? kReleaseMode;
+  final isAndroid = android ?? Platform.isAndroid;
+  final isIos = ios ?? Platform.isIOS;
   final String key;
-  if (kReleaseMode) {
-    if (Platform.isAndroid) {
+  if (isRelease) {
+    if (isAndroid) {
       key = androidProd;
-    } else if (Platform.isIOS) {
+    } else if (isIos) {
       key = iosProd;
     } else {
       return '';
     }
   } else {
-    if (Platform.isAndroid) {
+    if (isAndroid) {
       key = androidTest;
-    } else if (Platform.isIOS) {
+    } else if (isIos) {
       key = iosTest;
     } else {
       return '';
     }
   }
 
-  final id = dotenv.env[key] ?? '';
+  final id = (env ?? dotenv.env)[key] ?? '';
   if (id.isEmpty) {
     AppLogger.e('[Ads] 광고 ID가 비어 있다. .env에 $key 가 없다.');
   }
@@ -152,7 +168,7 @@ class _InterstitialAdController {
   InterstitialAd? _ad;
   bool _isLoading = false;
 
-  String get _adUnitId => _resolveAdUnitId(
+  String get _adUnitId => resolveAdUnitId(
         androidProd: 'ADMOB_INTERSTITIAL_ANDROID_PROD',
         iosProd: 'ADMOB_INTERSTITIAL_IOS_PROD',
         androidTest: 'ADMOB_INTERSTITIAL_ANDROID_TEST',
@@ -242,7 +258,7 @@ class _RewardedAdController {
 
   bool _isLoading = false;
 
-  String get _adUnitId => _resolveAdUnitId(
+  String get _adUnitId => resolveAdUnitId(
         androidProd: 'ADMOB_REWARDED_ANDROID_PROD',
         iosProd: 'ADMOB_REWARDED_IOS_PROD',
         androidTest: 'ADMOB_REWARDED_ANDROID_TEST',

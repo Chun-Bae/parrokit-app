@@ -56,14 +56,17 @@ class EmailVerificationSection extends StatelessWidget {
         Text('이메일 인증', style: theme.textTheme.titleMedium),
         const SizedBox(height: 8),
 
-        // 버튼 row (50:50 비율)
+        // 버튼 row (50:50 비율). 좁은 화면·큰 글자에선 '재전 / 송'처럼 낱말 가운데가
+        // 끊겨 두 줄이 됐다(안드로이드 점검 12-20) — 칸에 맞게 줄인다.
         Row(
           children: [
             // 인증 여부 확인 버튼
             Expanded(
               child: OutlinedButton(
                 onPressed: isLoading ? null : onCheckVerification,
-                child: const Text('인증 여부 확인'),
+                child: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('인증 여부 확인', maxLines: 1)),
               ),
             ),
             const SizedBox(width: 8),
@@ -72,7 +75,9 @@ class EmailVerificationSection extends StatelessWidget {
             Expanded(
               child: OutlinedButton(
                 onPressed: isLoading ? null : onResendEmail,
-                child: const Text('인증 메일 재전송'),
+                child: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('인증 메일 재전송', maxLines: 1)),
               ),
             ),
           ],

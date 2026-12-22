@@ -88,4 +88,17 @@ void main() {
     expect(AppConfig.loopSegment, isTrue);
     expect(AppConfig.autoNext, isFalse);
   });
+  // 홈 학습 언어는 화면 상태라 탭을 옮겼다 오면 늘 '영어'였다(안드로이드 점검 12-20).
+  test('홈 학습 언어는 저장한 것을 다시 읽고, 없으면 영어다', () async {
+    SharedPreferences.setMockInitialValues({});
+    await AppConfig.loadFromPrefs();
+    expect(AppConfig.homeLanguage, '영어');
+
+    AppConfig.homeLanguage = '일본어';
+    await AppConfig.saveToPrefs();
+    AppConfig.homeLanguage = '영어';
+    await AppConfig.loadFromPrefs();
+    expect(AppConfig.homeLanguage, '일본어');
+  });
 }
+

@@ -1,5 +1,6 @@
 import 'package:parrokit/features/community/shared/presentation/comment_list_scroll.dart';
 import 'package:parrokit/features/community/shared/presentation/comment_submit.dart';
+import 'package:parrokit/core/shared/widgets/draft_pop_scope.dart';
 import 'package:flutter/material.dart';
 import 'package:parrokit/features/community/shell/presentation/utils/community_post_ui_utils.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
@@ -155,7 +156,8 @@ class _BoardViewScreenState extends State<BoardViewScreen>
     final isMe = currentUser != null && post.authorId == currentUser.id;
     final cachedAuthor = provider.getCachedUser(post.authorId);
 
-    return Scaffold(
+    // 댓글을 적다 뒤로를 누르면 버릴지 묻는다(안드로이드 점검 139).
+    final page = Scaffold(
       backgroundColor: backgroundColor,
       resizeToAvoidBottomInset: true,
       body: SafeArea(
@@ -269,6 +271,7 @@ class _BoardViewScreenState extends State<BoardViewScreen>
         ),
       ),
     );
+    return DraftFieldPopScope(controller: _commentController, child: page);
   }
 }
 

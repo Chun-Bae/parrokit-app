@@ -21,7 +21,11 @@ class SegmentList extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
 
     return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+      // 세로 플레이어에선 이 목록이 화면 아래 끝까지 찬다. 아래 시스템 줄
+      // (세 단추 48dp·홈 막대 34pt)만큼 더 비워야 마지막 구간을 그 위로 올려
+      // 누를 수 있다(안드로이드 점검 174 — 셸이 이제 그 높이를 넘겨준다).
+      padding: EdgeInsets.fromLTRB(
+          12, 0, 12, 12 + MediaQuery.paddingOf(context).bottom),
       itemCount: segments.length,
       separatorBuilder: (_, __) =>
           Divider(height: 1, color: cs.outlineVariant.withValues(alpha: 0.6)),

@@ -89,6 +89,15 @@ const _testSentences = [
 
 String sentenceId(String text) => MySentenceStore.idFor('영어', text);
 
+/// 저장소를 다시 비운 테스트는 내 문장도 다시 넣는다. 문장이 없으면 무대가
+/// 안내 글만 띄우고 연습 칸을 열지 않는다(안드로이드 점검 162).
+Future<void> addTestSentences() async {
+  for (final (text, translation) in _testSentences) {
+    await MySentenceStore.add('guest',
+        language: '영어', text: text, translation: translation);
+  }
+}
+
 void main() {
   setUp(() async {
     // 자동으로 듣기는 아래 '자동으로 듣기' 묶음에서 따로 본다. 나머지 테스트는
@@ -96,10 +105,7 @@ void main() {
     SharedPreferences.setMockInitialValues(
         {'parrokit.speaking.auto_listen.v1.guest': false});
     MySentenceStore.cloud = null;
-    for (final (text, translation) in _testSentences) {
-      await MySentenceStore.add('guest',
-          language: '영어', text: text, translation: translation);
-    }
+    await addTestSentences();
   });
   // 소리 단추는 누를 때마다 끄고 켠다(정리 잡 반복 783, 부정 빼기). 토글이
   // 뒤집히면 눌러도 그대로라 소리를 끌 수 없다. 누르는 테스트가 없었다.
@@ -122,6 +128,21 @@ void main() {
     await openPreview(tester);
     for (final name in ['소리', '문장 추가', '문장 설정', '말하기 설정']) {
       expect(find.text(name), findsWidgets, reason: name);
+    }
+  });
+
+  testWidgets('왼쪽 버튼 이름은 한 줄로 칸에 맞게 줄인다', (tester) async {
+    // 큰 글자(안드로이드 1.3배)에서 두 줄로 넘어가며 '말하기 설 / 정'처럼 낱말
+    // 가운데가 끊겼다(안드로이드 점검 12-20). 아래 조작 줄처럼 한 줄로 줄인다.
+    await openPreview(tester);
+    for (final name in ['소리', '문장 추가', '문장 설정', '말하기 설정']) {
+      final oneLine = find.byWidgetPredicate(
+          (w) => w is Text && w.data == name && w.maxLines == 1);
+      expect(
+        find.ancestor(of: oneLine, matching: find.byType(FittedBox)),
+        findsWidgets,
+        reason: name,
+      );
     }
   });
 
@@ -201,6 +222,7 @@ void main() {
       'parrokit.speaking.xp.v1.guest': 9.95,
       'parrokit.speaking.auto_listen.v1.guest': false,
     });
+    await addTestSentences();
     await openPreview(tester);
     await tester.pump();
     await tester.pump();
@@ -690,10 +712,55 @@ void main() {
     expect(find.byKey(const ValueKey('sentence-language')), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  // 안드로이드 점검 155: 문장은 있는데 '홈 말하기 루틴'을 다 꺼 두면 전에는
+  // '추가해 보세요'라서, 누르면 있는 문장을 또 넣게 됐다. 켜라고 하고 문장
+  // 설정을 연다.
+  testWidgets('문장을 다 꺼 두면 켜라고 안내하고 눌러서 문장 설정을 연다', (tester) async {
+    for (final sentence in await MySentenceStore.load('guest')) {
+      await SentenceActivityStore.setRoutineEnabled(
+          'guest', sentence.id, false);
+    }
+    await openPreview(tester);
+    await tester.pump();
+    expect(currentPhrase('여기를 눌러 앵무새가 말할 문장을 켜 보세요.'), findsOneWidget);
+    expect(currentPhrase('여기를 눌러 따라 말할 문장을 추가해 보세요.'), findsNothing);
+
+    final bubble = tester.getRect(find.byKey(const ValueKey('phrase-bubble')));
+    await tester.tapAt(Offset(bubble.center.dx, bubble.top + 40));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    // 문장 추가 화면이 아니라 문장 설정이 열린다.
+    expect(find.byKey(const ValueKey('sentence-language')), findsNothing);
+    expect(find.text('앵무새가 말할 문장'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  // 안드로이드 점검 162: 말할 문장이 없으면 말풍선이 안내 글인데, 따라 말하기
+  // 모드에서 그 글에 연습 칸이 떠 '완료'하면 오늘 첫 연습 경험치와 오늘 목표가
+  // 올랐다. 안내 글에는 연습 칸을 띄우지 않는다.
+  testWidgets('말할 문장이 없으면 따라 말하기 모드에서도 안내 글로 연습하지 않는다', (tester) async {
+    for (final sentence in await MySentenceStore.load('guest')) {
+      await SentenceActivityStore.setRoutineEnabled(
+          'guest', sentence.id, false);
+    }
+    var completed = 0;
+    await openPreview(tester, onPracticeCompleted: () async => completed++);
+    await tester.pump();
+    expect(currentPhrase('여기를 눌러 앵무새가 말할 문장을 켜 보세요.'), findsOneWidget);
+
+    await tapTooltip(tester, '따라 말하기 모드 켜기');
+    await finishPhrase(tester);
+    expect(find.byType(SpeechPracticeView), findsNothing);
+    expect(find.byKey(complete), findsNothing);
+    expect(completed, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
   group('자동으로 듣기', () {
-    setUp(() {
+    setUp(() async {
       // 기본값(켬)으로 돌려놓는다.
       SharedPreferences.setMockInitialValues({});
+      await addTestSentences();
     });
 
     Future<FakeRecognizer> openWaiting(WidgetTester tester) async {

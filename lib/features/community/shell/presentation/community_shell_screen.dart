@@ -229,36 +229,40 @@ class _CommunityShellScreenState extends State<CommunityShellScreen>
               ),
             ];
           },
-          body: TabBarView(
+          body: TabSwitchGuard(
+            // 탭을 누르고 넘어가는 사이 본문을 누르면 탭과 본문이 어긋났다(점검 179).
             controller: _tabController,
-            physics: _headerVisible
-                ? const AlwaysScrollableScrollPhysics()
-                : const NeverScrollableScrollPhysics(),
-            children: [
-              // 네 탭 모두 살려 둔다(5차 466). 전에는 탭을 옮길 때마다
-              // 목록을 처음부터 다시 읽어 빈 화면이 잠깐 보이고 스크롤도
-              // 맨 위로 돌아갔다.
-              TabKeepAlive(
-                child: BoardScreen(selectedFilter: _selectedBoardFilter),
-              ),
-              // 공유된 문장 둘러보기(5차 340, 사용자 요청). 언어·주제 줄은
-              // 이 화면이 제 안에 들고 있어서 머리줄 필터 자리는 비워 둔다.
-              const TabKeepAlive(
-                child: SentenceCollectionPreview(exploreOnly: true),
-              ),
-              TabKeepAlive(
-                child: QuestionScreen(
-                  selectedStatus: _selectedQuestionStatus,
-                  selectedSort: _selectedQuestionSort,
+            child: TabBarView(
+              controller: _tabController,
+              physics: _headerVisible
+                  ? const AlwaysScrollableScrollPhysics()
+                  : const NeverScrollableScrollPhysics(),
+              children: [
+                // 네 탭 모두 살려 둔다(5차 466). 전에는 탭을 옮길 때마다
+                // 목록을 처음부터 다시 읽어 빈 화면이 잠깐 보이고 스크롤도
+                // 맨 위로 돌아갔다.
+                TabKeepAlive(
+                  child: BoardScreen(selectedFilter: _selectedBoardFilter),
                 ),
-              ),
-              TabKeepAlive(
-                child: VoteScreen(
-                  selectedFilter: _normalizedVoteFilter(_selectedVoteFilter),
-                  swipeEnabled: !_headerVisible,
+                // 공유된 문장 둘러보기(5차 340, 사용자 요청). 언어·주제 줄은
+                // 이 화면이 제 안에 들고 있어서 머리줄 필터 자리는 비워 둔다.
+                const TabKeepAlive(
+                  child: SentenceCollectionPreview(exploreOnly: true),
                 ),
-              ),
-            ],
+                TabKeepAlive(
+                  child: QuestionScreen(
+                    selectedStatus: _selectedQuestionStatus,
+                    selectedSort: _selectedQuestionSort,
+                  ),
+                ),
+                TabKeepAlive(
+                  child: VoteScreen(
+                    selectedFilter: _normalizedVoteFilter(_selectedVoteFilter),
+                    swipeEnabled: !_headerVisible,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

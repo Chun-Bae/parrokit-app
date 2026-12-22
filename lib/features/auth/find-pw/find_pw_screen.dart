@@ -178,7 +178,8 @@ class _FindPwScreenState extends State<FindPwScreen> {
               )
             : Text(
                 '메일 전송',
-                style: context.texts.titleMedium,
+                // 글 스타일 색이 단추의 흰 글자색을 덮었다(12-20). 흰색을 직접 준다.
+                style: context.texts.titleMedium.copyWith(color: Colors.white),
               ),
       ),
     );

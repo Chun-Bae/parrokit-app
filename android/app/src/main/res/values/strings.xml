@@ -1,4 +1,9 @@
 <resources>
-    <string name="app_name">Parrokit</string>
+    <!-- 홈 화면·최근 앱·알림에 보이는 이름. 아이폰(CFBundleDisplayName)과 같게(12-20). -->
+    <string name="app_name">패로킷</string>
     <string name="admob_app_id">ca-app-pub-6519817120789589~3812220409</string>
+    <!-- 커뮤니티 알림·운영 공지 푸시(FCM)가 쓰는 알림 채널 이름. 따로 정하지 않으면 FCM이
+         영어 'Miscellaneous'로 만들어 설정 > 앱 > 알림에 그대로 보인다(한국어 번역 없음,
+         안드로이드 점검 87번). FCM 라이브러리의 같은 이름 문자열을 앱 쪽이 덮어쓴다. -->
+    <string name="fcm_fallback_notification_channel_label">커뮤니티·공지</string>
 </resources>

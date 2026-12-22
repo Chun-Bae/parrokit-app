@@ -17,6 +17,8 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import 'package:parrokit/core/shared/utils/app_logger.dart';
+import 'package:parrokit/features/collection/clip/export/domain/subtitle_burn.dart'
+    show androidBurnVideoCodec;
 
 abstract class AudioToVideoService {
   /// mp3 → mp4 변환하고 mp4 경로를 반환
@@ -42,11 +44,19 @@ class FfmpegAudioToVideoService implements AudioToVideoService {
   FfmpegAudioToVideoService({
     ProbeAudioDuration? probeDuration,
     RunFfmpegCommand? runFfmpeg,
+    bool? isAndroid,
   })  : _probeDuration = probeDuration ?? _ffprobeDuration,
-        _runFfmpeg = runFfmpeg ?? _ffmpegRun;
+        _runFfmpeg = runFfmpeg ?? _ffmpegRun,
+        _isAndroid = isAndroid ?? Platform.isAndroid;
 
   final ProbeAudioDuration _probeDuration;
   final RunFfmpegCommand _runFfmpeg;
+
+  /// 안드로이드는 영상 인코더를 libx264로 정한다(안드로이드 점검 102번, 12-21).
+  /// 정하지 않으면 ffmpeg가 하드웨어 인코더(`h264_mediacodec`)를 골라, 에뮬레이터
+  /// 에서는 그림이 한 장도 없는 mp4가 나왔다 - 음성 파일로 만든 클립이 길이 0초로
+  /// 읽혀 0.2초 만에 재생이 끝났다. 자막 굽기(46번)와 같은 까닭, 같은 설정.
+  final bool _isAndroid;
 
   static Future<String?> _ffprobeDuration(String path) async {
     final mediaInfoSession = await FFprobeKit.getMediaInformation(path);
@@ -106,9 +116,13 @@ class FfmpegAudioToVideoService implements AudioToVideoService {
       '-f',
       'lavfi',
       '-i',
-      'color=c=black:s=1280x720',
+      // 안드로이드는 libx264(소프트웨어)로 굽는다. 검은 화면이라 1초에 10장이면
+      // 충분하다 - 25장보다 2.5배쯤 빠르다(맥 한 코어 2분 음성 5.0초→1.9초,
+      // 102번). 자막 굽기도 0.1초 단위로 바뀐다.
+      _isAndroid ? 'color=c=black:s=1280x720:r=10' : 'color=c=black:s=1280x720',
       if (durationStr != null) ...['-t', durationStr],
       '-shortest',
+      if (_isAndroid) ...androidBurnVideoCodec,
       '-c:a',
       'aac',
       _wrapPath(outputPath),

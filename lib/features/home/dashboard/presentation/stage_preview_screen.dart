@@ -8,7 +8,7 @@ import 'package:parrokit/core/shared/utils/app_audio_session.dart';
 import 'package:parrokit/core/shared/utils/audio_focus.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/core/shared/widgets/speak_controls.dart'
-    show ttsNoVoiceHint;
+    show ttsNoVoiceHint, ttsRebindEngine, ttsTakeCallbacks, ttsVoiceAvailable;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:parrokit/core/content/add_sentence_controller.dart';
 import 'package:parrokit/core/content/default_conversation_sentences.dart';
@@ -112,6 +112,14 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
   static const _speechLocales = {'영어': 'en_US', '일본어': 'ja_JP', '중국어': 'zh_CN'};
   bool ttsReady = false;
   bool ttsSpeaking = false;
+
+  /// 지금 읽는 문장의 시작 신호를 받았는지. iOS는 멈춘 뒤에도 옛 문장의
+  /// '다 읽었다'를 늦게 보낸다(5차 344). '다음 문장'으로 넘긴 뒤 그 신호가 새
+  /// 문장의 끝으로 잡히면, 다 듣지 않은 새 문장의 듣기 횟수가 오르고 말풍선이
+  /// 끝날 때 목소리를 끊고 넘어갔다(따라 말하기는 바로 내 차례로 넘겼다,
+  /// 안드로이드 점검 161). 옛 문장의 신호는 새 문장의 시작보다 먼저 오므로,
+  /// 시작 신호를 본 뒤에 온 끝·취소만 받는다.
+  bool ttsStartSeen = false;
   bool pendingAdvance = false;
 
   /// 앵무새가 문장을 다 말한 뒤 다음 문장으로 넘어가기 전에 쉬는 간격. 설정에서 바꾼다.
@@ -133,6 +141,9 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
   Timer? gapTimer;
   bool gapWaiting = false;
 
+  /// 읽기를 건 뒤 끝·오류 신호가 끝내 오지 않을 때 무대를 넘기는 시계.
+  Timer? ttsWatchdog;
+
   /// 음성 진행(읽은 위치)에 맞춰 말풍선 글자를 보여주는 상태.
   /// 단어 단위로 오는 진행 값을 짧게 보간해 한 글자씩 나오는 것처럼 보이게 한다.
   bool voiceTyping = false;
@@ -148,6 +159,9 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
   /// 목소리가 없다고 이미 알린 언어. 자동으로 돌 때마다 되풀이하지 않는다(5차 367).
   final _noVoiceTold = <String>{};
   static const _ttsLocales = {'영어': 'en-US', '일본어': 'ja-JP', '중국어': 'zh-CN'};
+
+  /// 무대가 읽는 빠르기. 엔진에 새로 붙을 때 다시 넣는다.
+  static const _speechRate = 0.45;
   int phraseIndex = 0;
   _PlayOrder playOrder = _PlayOrder.sequential;
   final math.Random _random = math.Random();
@@ -301,8 +315,13 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
         ...customPhrases,
         // 기본으로 주던 예시 문장을 없앤 뒤로는(5차) 처음 켠 사람이 바로 이
         // 상태를 본다. 무엇을 해야 하는지와 누르면 된다는 것을 함께 말한다.
+        // 문장은 있는데 다 꺼 둔 것이면 추가가 아니라 켜라고 한다. 전에는
+        // 같은 '추가해 보세요'라서 누르면 있는 문장을 또 넣게 됐다(안드로이드
+        // 점검 155).
         if (routineDefaults.isEmpty && customPhrases.isEmpty)
-          '여기를 눌러 따라 말할 문장을 추가해 보세요.',
+          allSentences.isEmpty
+              ? '여기를 눌러 따라 말할 문장을 추가해 보세요.'
+              : '여기를 눌러 앵무새가 말할 문장을 켜 보세요.',
       ];
   String get phrase => phrases[phraseIndex % phrases.length];
 
@@ -368,8 +387,16 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
 
   Future<void> setupTts() async {
     try {
-      tts.setCompletionHandler(handleTtsDone);
-      tts.setCancelHandler(() => ttsSpeaking = false);
+      tts.setStartHandler(() => ttsStartSeen = true);
+      tts.setContinueHandler(() => ttsStartSeen = true);
+      tts.setCompletionHandler(() {
+        if (ttsStartSeen) handleTtsDone();
+      });
+      tts.setCancelHandler(() {
+        if (!ttsStartSeen) return;
+        ttsStartSeen = false;
+        ttsSpeaking = false;
+      });
       tts.setProgressHandler(handleTtsProgress);
       tts.setErrorHandler((_) {
         speakingSentenceId = null;
@@ -381,7 +408,7 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
         await tts.setIosAudioCategory(
             AppAudioSession.ttsCategory, AppAudioSession.ttsOptions);
       }
-      await tts.setSpeechRate(0.45);
+      await tts.setSpeechRate(_speechRate);
       ttsReady = true;
       if (mounted) syncPlayback();
     } catch (_) {/* 음성을 쓸 수 없으면 말풍선만 표시한다. */}
@@ -400,6 +427,8 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
 
   /// 음성이 끝나면, 말풍선 시간이 이미 지나 대기 중이던 다음 문장으로 넘긴다.
   void handleTtsDone() {
+    ttsWatchdog?.cancel();
+    ttsStartSeen = false;
     ttsSpeaking = false;
     final listened = speakingSentenceId;
     speakingSentenceId = null;
@@ -440,14 +469,34 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
   bool get hasSpeakablePhrase =>
       routineDefaults.isNotEmpty || customPhrases.isNotEmpty;
 
+  /// 읽는 중에 TTS 엔진이 죽으면(안드로이드 엔진 업데이트·메모리 부족·충돌)
+  /// 시작·진행·끝·오류 어느 신호도 오지 않는다. 그러면 말풍선 시간이 끝나도
+  /// 끝 신호를 기다리며 빈 말풍선으로 멈춰 있었다(안드로이드 점검 126·128).
+  /// 글 길이에 넉넉히 맞춘 시간이 지나도 안 끝나면 읽기를 접고 넘긴다. 다 읽기
+  /// 전에 자르지 않게 보통 읽는 시간(한 글자 0.1초 안팎)의 두세 배를 준다.
+  void startTtsWatchdog(String text) {
+    ttsWatchdog?.cancel();
+    ttsWatchdog = Timer(Duration(milliseconds: 4000 + text.length * 250), () {
+      if (!mounted || !ttsSpeaking) return;
+      // 끝까지 들은 것이 아니니 들은 횟수는 올리지 않는다.
+      speakingSentenceId = null;
+      unawaited(tts.stop());
+      handleTtsDone();
+      // 엔진 연결이 '없음'으로 정리됐으면 기다려도 다시 붙지 않는다. 다음
+      // 문장을 읽기 전에 새로 붙여 둔다(안드로이드 점검 131, 아이폰은 그냥 돌아온다).
+      unawaited(ttsRebindEngine(tts, speechRate: _speechRate));
+    });
+  }
+
   Future<void> speakPhrase() async {
     if (!ttsReady || !soundOn || !listenMode || !hasSpeakablePhrase) return;
     final locale = _ttsLocales[widget.language];
     if (locale == null) return;
     final text = phrase;
     try {
-      final available = _ttsLocaleAvailable[locale] ??=
-          (await tts.isLanguageAvailable(locale)) == true;
+      final available = _ttsLocaleAvailable[locale] ??= await ttsVoiceAvailable(
+          () => tts.isLanguageAvailable(locale),
+          rebind: () => ttsRebindEngine(tts, speechRate: _speechRate));
       if (!available) {
         // 전에는 아무 말 없이 돌아와서, 앵무새가 입만 벙긋하고 소리가 안 나는
         // 것처럼 보였다(5차 367). 문장 상세의 읽어 주기와 같은 말로 알린다.
@@ -456,6 +505,7 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
       }
       if (!mounted) return;
       await tts.stop();
+      ttsStartSeen = false;
       await tts.setLanguage(locale);
       ttsSpeaking = true;
       speakingSentenceId = sentenceForPhrase(text)?.id;
@@ -465,6 +515,9 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
       if (mounted) setState(() {});
       // 이어 듣던 클립이 있으면 멈춘다. 둘이 겹쳐 울리지 않게(5차, 사용자 요청).
       await AudioFocus.instance.claim();
+      // 상세 화면의 듣기 단추가 나중에 만들어져 신호를 가져갔을 수 있다.
+      ttsTakeCallbacks(tts);
+      startTtsWatchdog(text);
       await tts.speak(text);
     } catch (_) {
       ttsSpeaking = false;
@@ -474,6 +527,8 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
 
   void stopTts() {
     speakingSentenceId = null;
+    ttsStartSeen = false;
+    ttsWatchdog?.cancel();
     gapTimer?.cancel();
     gapWaiting = false;
     ttsSpeaking = false;
@@ -763,6 +818,10 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
 
   Future<void> completeRepeat(double? score) async {
     if (!awaitingResponse || completingResponse) return;
+    // 말할 문장이 없어 말풍선이 안내 글일 때는 연습이 아니다. 전에는 안내 글을
+    // 따라 말하고 '완료'하면 오늘 첫 연습 경험치와 오늘 목표가 올랐다(안드로이드
+    // 점검 162).
+    if (!hasSpeakablePhrase) return;
     setState(() => completingResponse = true);
     try {
       final practicedSentence = sentenceForPhrase(phrase);
@@ -801,18 +860,26 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
 
   /// 말풍선을 누르면 보관함과 같은 문장 정보 시트를 연다.
   /// 말할 문장이 없으면 안내를 누른 것이므로 문장 추가로 간다(5차).
+  /// 문장은 있는데 다 꺼 둔 것이면 켜는 곳(문장 설정)을 연다(점검 155).
   Future<void> openPhraseDetails() async {
     if (!hasSpeakablePhrase) {
-      await addPhrase();
+      if (allSentences.isNotEmpty) {
+        await showPhraseSettings();
+      } else {
+        await addPhrase();
+      }
       return;
     }
     final sentence = sentenceForPhrase(phrase);
     if (sentence == null) return;
-    await showSentenceDetails(
-      context,
-      sentence: sentence,
-      accountId: widget.accountId,
-    );
+    // 다른 창처럼 여는 동안 무대를 멈춘다. 전에는 상세 아래에서 앵무새가 계속
+    // 말했고, 무대 읽기 시계(128번)가 차면 상세에서 듣던 소리까지 끊었다(같은
+    // TTS 하나를 쓴다, 안드로이드 점검 검토).
+    await whilePaused(() => showSentenceDetails(
+          context,
+          sentence: sentence,
+          accountId: widget.accountId,
+        ));
   }
 
   Future<void> addPhrase() async {
@@ -1085,7 +1152,9 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
               onTap: pickPhrase),
         ]),
       ),
-      if (awaitingResponse || mode == _SpeakingMode.repeat)
+      // 안내 글(말할 문장 없음)에는 연습 칸을 띄우지 않는다(점검 162).
+      if (hasSpeakablePhrase &&
+          (awaitingResponse || mode == _SpeakingMode.repeat))
         Padding(
             padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
             child: Column(children: [
@@ -1405,7 +1474,8 @@ class _HomeHelpDialog extends StatelessWidget {
         ),
         (Icons.add_comment_rounded, '문장 추가', '내가 연습할 문장을 직접 넣어요.'),
         (Icons.tune_rounded, '문장 설정', '앵무새가 말할 문장을 골라요. 체크하면 바로 반영돼요.'),
-        (Icons.settings_rounded, '말하기 설정', '말하기 간격과 듣기 횟수를 기록할지 정해요.'),
+        // 창에 있는 셋을 다 말한다. '자동으로 듣기'가 빠져 있었다(안드로이드 점검 146).
+        (Icons.settings_rounded, '말하기 설정', '말하기 간격, 자동으로 듣기, 듣기 횟수 기록을 정해요.'),
       ]
     ),
     (
@@ -1513,14 +1583,19 @@ class _GameMenuButton extends StatelessWidget {
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         button,
         const SizedBox(height: 2),
-        Text(
-          name,
-          textAlign: TextAlign.center,
-          maxLines: 2,
-          style: context.texts.labelSmall.copyWith(
-            fontSize: 10,
-            color: selected ? palette.primary : palette.muted,
-            height: 1.1,
+        // 큰 글자(안드로이드 글꼴 1.3배)에서 두 줄로 넘어가며 '말하기 설 / 정'처럼
+        // 낱말 가운데가 끊겼다(안드로이드 점검 12-20). 아래 조작 줄처럼 칸에 맞게 줄인다.
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            name,
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            style: context.texts.labelSmall.copyWith(
+              fontSize: 10,
+              color: selected ? palette.primary : palette.muted,
+              height: 1.1,
+            ),
           ),
         ),
       ]),

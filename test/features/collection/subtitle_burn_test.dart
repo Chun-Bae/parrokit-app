@@ -110,6 +110,29 @@ Second
     expect(filter, contains('IBM Plex Sans KR'));
   });
 
+  // 안드로이드 ffmpeg가 스스로 고른 h264_mediacodec은 영상 프레임 0개로
+  // 성공해 소리만 든 파일이 나왔다(안드로이드 점검 46번). 인코더를 받아 넣는다.
+  test('ffmpeg 인자: 받은 인코더를 필터 뒤에 넣고, 안 받으면 넣지 않는다', () {
+    final base = burnArguments(
+      inputPath: '/tmp/in.mp4',
+      subtitlePath: '/tmp/sub.srt',
+      fontsDir: '/tmp/fonts',
+      outputPath: '/tmp/out.mp4',
+    );
+    expect(base, isNot(contains('-c:v')));
+
+    final android = burnArguments(
+      inputPath: '/tmp/in.mp4',
+      subtitlePath: '/tmp/sub.srt',
+      fontsDir: '/tmp/fonts',
+      outputPath: '/tmp/out.mp4',
+      videoCodec: androidBurnVideoCodec,
+    );
+    expect(android, containsAllInOrder(['-vf', '-c:v', 'libx264', '-c:a']));
+    expect(android, containsAllInOrder(['-pix_fmt', 'yuv420p']));
+    expect(android.last, '/tmp/out.mp4');
+  });
+
   test('파일 이름은 제목을 쓰되 못 쓰는 글자를 걸러 낸다', () {
     final at = DateTime(2026, 11, 15, 22, 5);
     expect(exportFileName('카페에서/주문', at: at), '카페에서 주문_자막 20261115_2205.mp4');

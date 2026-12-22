@@ -121,4 +121,38 @@ void main() {
               '$e'.contains('Invalid data'))));
     });
   });
+
+  // 안드로이드는 영상 인코더를 정하지 않으면 하드웨어 인코더가 골라져 그림 없는
+  // mp4가 나왔다(안드로이드 점검 102번 — 음성 클립이 0초로 읽혀 바로 끝남).
+  group('영상 인코더', () {
+    test('안드로이드는 libx264로 굽는다', () async {
+      final path = audio('voice.mp3').path;
+      await FfmpegAudioToVideoService(
+        probeDuration: (_) async => '12.5',
+        runFfmpeg: (command) async {
+          commands.add(command);
+          return (ok: true, detail: '');
+        },
+        isAndroid: true,
+      ).convertToMp4(path);
+      expect(commands.single, contains('-c:v libx264'));
+      expect(commands.single, contains('-pix_fmt yuv420p'));
+      // 검은 화면은 1초에 10장으로 굽는다(소프트웨어 인코딩이라 빠르게).
+      expect(commands.single, contains('color=c=black:s=1280x720:r=10'));
+    });
+
+    test('아이폰은 지금대로 둔다', () async {
+      final path = audio('voice.mp3').path;
+      await FfmpegAudioToVideoService(
+        probeDuration: (_) async => '12.5',
+        runFfmpeg: (command) async {
+          commands.add(command);
+          return (ok: true, detail: '');
+        },
+        isAndroid: false,
+      ).convertToMp4(path);
+      expect(commands.single, isNot(contains('-c:v')));
+      expect(commands.single, isNot(contains(':r=10')));
+    });
+  });
 }

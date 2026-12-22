@@ -121,8 +121,15 @@ class _ShortsPageState extends State<ShortsPage>
       setActive(false);
     } else {
       // 복귀했을 때: 내가 활성 페이지면 다시 초기화/재생
-      if (widget.isActive && (_controller == null || !_init)) {
+      if (!widget.isActive) return;
+      if (_controller == null || !_init) {
         setActive(true); // 내부에서 _initVideo 호출
+      } else if (!_controller!.value.isPlaying) {
+        // 넘기자마자 전면 광고가 뜨면 새 페이지는 광고가 떠 있는 사이 활성이
+        // 된다. 전에는 그때 광고 뒤에서 틀기 시작했고, 안드로이드에선 광고가
+        // 소리를 가져가 멈춘 채로 남아 광고를 닫아도 재생 단추만 보였다
+        // (안드로이드 점검 45번, 12-21). 이제 만들어만 두었다가 여기서 튼다.
+        _controller!.play();
       }
     }
   }
@@ -191,7 +198,9 @@ class _ShortsPageState extends State<ShortsPage>
       }
 
       await c.setLooping(!widget.autoNextEnabled);
-      if (_active) await c.play();
+      // 멈춤 신호(전면 광고 등) 중에 활성이 된 페이지는 만들어만 두고 틀지
+      // 않는다. 신호가 풀리면 _onPauseSignalChanged가 튼다.
+      if (_active && !widget.pauseSignal.value) await c.play();
 
       c.addListener(() {
         if (!mounted) return;

@@ -137,6 +137,50 @@ void main() {
     });
   });
 
+  // 안드로이드 공유 창엔 기기에 저장하는 칸이 없다(안드로이드 점검 46번).
+  // 안드로이드에선 저장 단추를 따로 두고, 아이폰은 공유 창의 '비디오 저장'을 쓴다.
+  group('기기에 저장', () {
+    Future<List<String>> pumpWith(WidgetTester tester,
+        {required bool canSave, String? answer = '/saved/out.mp4'}) async {
+      final asked = <String>[];
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: Scaffold(
+          body: SubtitleExportSheet(
+            videoPath: '/tmp/in.mp4',
+            segments: const [],
+            clipTitle: '카페에서',
+            videoLength: const Duration(minutes: 1),
+            service: burn,
+            canSaveToDevice: canSave,
+            saveToDevice: (path) async {
+              asked.add(path);
+              return answer;
+            },
+          ),
+        ),
+      ));
+      await tester.pump();
+      await tapKey(tester, 'subtitle-export-start');
+      await tester.pump();
+      return asked;
+    }
+
+    testWidgets('안드로이드면 저장 단추가 있고 만든 파일을 저장 창에 넘긴다', (tester) async {
+      final asked = await pumpWith(tester, canSave: true);
+      expect(find.text(subtitleExportDoneTextAndroid), findsOneWidget);
+      await tapKey(tester, 'subtitle-export-save');
+      await tester.pump();
+      expect(asked, ['/tmp/out.mp4']);
+    });
+
+    testWidgets('아이폰이면 저장 단추가 없고 사진 앱 안내를 둔다', (tester) async {
+      await pumpWith(tester, canSave: false);
+      expect(find.byKey(const ValueKey('subtitle-export-save')), findsNothing);
+      expect(find.text(subtitleExportDoneText), findsOneWidget);
+    });
+  });
+
   testWidgets('만드는 중에 창이 사라지면 굽던 것을 한 번 멈춘다', (tester) async {
     burn.completer = Completer();
     await pumpSheet(tester);

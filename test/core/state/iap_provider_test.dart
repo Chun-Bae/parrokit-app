@@ -49,13 +49,19 @@ void main() {
 
   late List<String> serverActive;
   late bool failCalls;
+  late bool configured;
+  late List<String> calls;
   late IapProvider iap;
   late int notified;
 
   setUp(() {
     serverActive = [];
     failCalls = false;
+    configured = true;
+    calls = [];
     messenger.setMockMethodCallHandler(_channel, (call) async {
+      calls.add(call.method);
+      if (call.method == 'isConfigured') return configured;
       if (failCalls) throw PlatformException(code: 'NETWORK');
       return _info(serverActive);
     });
@@ -93,6 +99,17 @@ void main() {
       await iap.init();
       expect(iap.isPremium, isFalse);
       expect(iap.activeEntitlements, {'parrokit_plus'});
+    });
+
+    // 키가 없어 RevenueCat을 안 켠 빌드(안드로이드 키 비움). 읽기를 부르면
+    // 켤 때마다 오류가 Crashlytics에 올라갔다(안드로이드 점검 185).
+    test('RevenueCat이 꺼져 있으면 읽지 않고 프리미엄 아님, 로딩 끔', () async {
+      configured = false;
+      serverActive = [IapProvider.entitlementId];
+      await iap.init();
+      expect(calls, isNot(contains('getCustomerInfo')));
+      expect(iap.isPremium, isFalse);
+      expect(iap.loading, isFalse);
     });
 
     test('읽기가 넘어져도 넘어지지 않고 프리미엄 아님, 로딩 끔', () async {

@@ -94,4 +94,21 @@ void main() {
     await tester.pump();
     expect(taps, 1, reason: '배지 위를 눌러도 영상 멈춤이 동작해야 한다');
   });
+
+  // 태그 배지를 가로 한 줄에 늘어놓기만 해서, 태그가 많거나 길면 좁은 안드로이드
+  // 폭(360dp)에서 오른쪽이 넘쳐 잘렸다(안드로이드 점검 182).
+  testWidgets('태그가 많아도 좁은 화면에서 넘치지 않는다', (tester) async {
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(_wrap(const ShortsTopOverlay(
+      index: 0,
+      total: 3,
+      title: '카페 주문',
+      tagNames: ['토익 빈출 표현', '여행 회화', '일상 대화', '비즈니스 이메일'],
+    )));
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('비즈니스 이메일'), findsOneWidget);
+  });
 }

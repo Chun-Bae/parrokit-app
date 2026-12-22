@@ -47,8 +47,14 @@ void _deviceCardTests() {
 
   group('기기 카드 설명', () {
     test('임시 파일까지 더한 수라는 것과 맞는 말을 쓴다', () {
-      expect(code(), contains('이 앱이 이 기기에서 쓰는 용량이에요'));
+      expect(code(), contains('영상과 임시 파일이 쓰는 용량이에요'));
       expect(code().contains('오프라인에서도 열 수 있는 파일'), isFalse);
+    });
+
+    test('앱 전체 용량인 것처럼 말하지 않는다(안드로이드 점검 127)', () {
+      // 문장·단어 DB·설정·웹 보기 데이터는 세지 않는다. 안드로이드 앱
+      // 정보는 사용자 데이터 61 MB인데 이 카드는 9.3 MB였다.
+      expect(code().contains('이 앱이 이 기기에서 쓰는 용량'), isFalse);
     });
 
     test('줄일 길을 알려 준다', () {

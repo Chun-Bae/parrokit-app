@@ -257,7 +257,11 @@ class _CommunityActivityScreenState extends State<CommunityActivityScreen> {
                       child: ListView.builder(
                         controller: _scrollController,
                         physics: const AlwaysScrollableScrollPhysics(),
-                        padding: EdgeInsets.zero,
+                        // 아래 탭 바·시스템 줄 밑으로 마지막 글이 깔리지 않게
+                        // 그만큼 비운다. 0으로 두면 ListView가 스스로 비우는 것도
+                        // 꺼져 끝 글이 가렸다(안드로이드 점검 174).
+                        padding: EdgeInsets.only(
+                            bottom: MediaQuery.paddingOf(context).bottom),
                         itemCount: provider.activities.length +
                             (provider.hasMore || provider.isLoadingMore
                                 ? 1

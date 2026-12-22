@@ -103,38 +103,53 @@ class WalletSection extends StatelessWidget {
           const SizedBox(height: 12),
           Padding(
             padding: const EdgeInsets.only(right: 8),
-            child: Row(
-              children: [
-                Expanded(child: AdRewardButton(style: buttonStyle)),
-                const SizedBox(width: 8),
-                // 바로 위 설명이 '광고를 보거나 충전해서 받아요'라고 하면서
-                // 충전할 길은 주지 않았다(5차 464). 광고 제거와 같은 결함이다.
-                Expanded(
-                  child: FilledButton.icon(
-                    key: const ValueKey('parrot-topup'),
-                    style: buttonStyle,
-                    onPressed: () => showParrotStorePaywall(context),
-                    // 아이콘은 상품 그림 목록에서 꺼내 쓴다(5차 465).
-                    icon: Icon(parrotTopupBadge.icon, size: 18),
-                    label: const Text('충전'),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: FilledButton.icon(
-                    style: buttonStyle,
-                    // 루트로 띄운다(5차 566, 사용자 지적). 탭 안쪽으로
-                    // 밀면 셸이 그리는 네이티브 탭 바가 환전소 위에
-                    // 그대로 남아, 돈을 다루는 화면에서 다른 탭이 눌렸다.
-                    onPressed: () => pushAppScreen(
-                      context,
-                      const ExchangeScreen(),
+            // 광고 단추가 두 줄로 커져도(큰 글자) 세 단추 높이를 맞춘다.
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                      child:
+                          AdRewardButton(style: buttonStyle, twoLines: true)),
+                  const SizedBox(width: 8),
+                  // 바로 위 설명이 '광고를 보거나 충전해서 받아요'라고 하면서
+                  // 충전할 길은 주지 않았다(5차 464). 광고 제거와 같은 결함이다.
+                  Expanded(
+                    child: FilledButton.icon(
+                      key: const ValueKey('parrot-topup'),
+                      style: buttonStyle,
+                      onPressed: () => showParrotStorePaywall(context),
+                      // 아이콘은 상품 그림 목록에서 꺼내 쓴다(5차 465).
+                      icon: Icon(parrotTopupBadge.icon, size: 18),
+                      // 큰 글자 + 디스플레이 가장 크게에서 '충/전'으로 한 글자씩
+                      // 줄이 갈렸다(안드로이드 점검 69번). 한 줄로 두고 줄인다.
+                      label: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text('충전', maxLines: 1),
+                      ),
                     ),
-                    icon: const Icon(Icons.currency_exchange_rounded, size: 18),
-                    label: const Text('환전'),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton.icon(
+                      style: buttonStyle,
+                      // 루트로 띄운다(5차 566, 사용자 지적). 탭 안쪽으로
+                      // 밀면 셸이 그리는 네이티브 탭 바가 환전소 위에
+                      // 그대로 남아, 돈을 다루는 화면에서 다른 탭이 눌렸다.
+                      onPressed: () => pushAppScreen(
+                        context,
+                        const ExchangeScreen(),
+                      ),
+                      icon:
+                          const Icon(Icons.currency_exchange_rounded, size: 18),
+                      label: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text('환전', maxLines: 1),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ],

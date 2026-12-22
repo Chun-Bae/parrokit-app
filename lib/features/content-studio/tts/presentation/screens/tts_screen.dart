@@ -2,8 +2,6 @@ import 'package:parrokit/features/content-studio/tts/domain/validators/tts_valid
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
 import 'package:parrokit/features/content-studio/tts/presentation/tts_provider_text.dart';
 import 'package:parrokit/features/content-studio/tts/domain/models/tts_google_models.dart';
-import 'package:parrokit/features/content-studio/tts/presentation/tts_file_name.dart';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
@@ -13,7 +11,7 @@ import 'package:parrokit/features/content-studio/hub/presentation/studio_layout.
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:parrokit/features/content-studio/shared/studio_colors.dart';
 import 'package:provider/provider.dart';
-import 'package:file_saver/file_saver.dart';
+import 'package:parrokit/features/content-studio/tts/presentation/tts_download.dart';
 
 import 'package:parrokit/features/content-studio/hub/presentation/studio_hub_provider.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
@@ -605,19 +603,12 @@ class _TtsScreenContentState extends State<_TtsScreenContent> {
                         key: const ValueKey('tts-save-mp3'),
                         onPressed: () async {
                           try {
-                            final bytes =
-                                await File(provider.generatedFilePath!)
-                                    .readAsBytes();
-                            await FileSaver.instance.saveFile(
-                              // 전에는 작은따옴표 안에서 \$를 써서 파일
-                              // 이름이 'Parrokit_TTS_${DateTime.now()...}'
-                              // 그대로 저장됐다(5차 411).
-                              name: ttsFileName(DateTime.now()),
-                              bytes: bytes,
-                              ext: 'mp3',
-                              mimeType: MimeType.mp3,
-                            );
-                            if (context.mounted) {
+                            // 휴대폰은 시스템 저장 창, 데스크톱은 FileSaver
+                            // (안드로이드 점검 51번 — tts_download.dart).
+                            final saved = await downloadTtsAudio(
+                                provider.generatedFilePath!);
+                            // 저장 창을 그냥 닫으면 false. 알리지 않는다.
+                            if (saved && context.mounted) {
                               showToast('음성 파일을 저장했어요.');
                             }
                           } catch (e) {

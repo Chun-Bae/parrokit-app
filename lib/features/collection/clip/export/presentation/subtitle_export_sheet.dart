@@ -7,8 +7,11 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_file_dialog/flutter_file_dialog.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
+import 'package:parrokit/core/shared/utils/action_failed_text.dart';
+import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
 import 'package:parrokit/data/local/app_database.dart';
 import 'package:parrokit/features/collection/clip/export/data/subtitle_burn_service.dart';
@@ -22,6 +25,13 @@ const String subtitleExportCancelLabel = '그만두기';
 const String subtitleExportShareLabel = '공유하기';
 const String subtitleExportRunningText = '영상을 만드는 중이에요. 앱을 닫지 말아 주세요.';
 const String subtitleExportDoneText = '다 됐어요. 공유하거나 사진 앱에 저장할 수 있어요.';
+
+/// 안드로이드 공유 창에는 기기에 저장하는 칸이 없다(드라이브·메시지·Photos
+/// 올리기 등뿐). 그래서 안드로이드엔 저장 단추를 따로 두고 말도 바꾼다
+/// (안드로이드 점검 46번, 12-21).
+const String subtitleExportDoneTextAndroid = '다 됐어요. 공유하거나 기기에 저장할 수 있어요.';
+const String subtitleExportSaveLabel = '기기에 저장';
+const String subtitleExportSavedText = '영상을 저장했어요.';
 const String subtitleExportFailedText = '만들지 못했어요.';
 
 Future<void> showSubtitleExportSheet(
@@ -53,6 +63,8 @@ class SubtitleExportSheet extends StatefulWidget {
     required this.clipTitle,
     required this.videoLength,
     this.service,
+    this.canSaveToDevice,
+    this.saveToDevice,
   });
 
   final String videoPath;
@@ -62,6 +74,13 @@ class SubtitleExportSheet extends StatefulWidget {
 
   /// 테스트에서 가짜를 넣기 위한 자리.
   final SubtitleBurnService? service;
+
+  /// 기기에 저장 단추를 둘지. 비우면 안드로이드에서만 둔다.
+  final bool? canSaveToDevice;
+
+  /// 저장 창을 띄워 [String] 경로의 파일을 저장한다. 저장한 곳을 돌려주고,
+  /// 창을 그냥 닫으면 null. 비우면 시스템 저장 창을 쓴다. 테스트용 자리.
+  final Future<String?> Function(String path)? saveToDevice;
 
   @override
   State<SubtitleExportSheet> createState() => SubtitleExportSheetState();
@@ -126,11 +145,35 @@ class SubtitleExportSheetState extends State<SubtitleExportSheet> {
     );
   }
 
+  bool get canSave => widget.canSaveToDevice ?? Platform.isAndroid;
+
+  /// 안드로이드 저장 창(SAF)으로 영상을 내보낸다. 백업과 같은 길이다.
+  Future<void> save() async {
+    final path = resultPath;
+    if (path == null) return;
+    try {
+      final saver = widget.saveToDevice ??
+          (String source) => FlutterFileDialog.saveFile(
+                params: SaveFileDialogParams(
+                  sourceFilePath: source,
+                  fileName: source.split(Platform.pathSeparator).last,
+                  mimeTypesFilter: const ['video/mp4'],
+                ),
+              );
+      final saved = await saver(path);
+      // 저장 창을 그냥 닫으면 null이 온다. 알리지 않는다.
+      if (saved != null && mounted) showToast(subtitleExportSavedText);
+    } catch (_) {
+      if (mounted) showToast(saveFailedMessage);
+    }
+  }
+
   String get bodyText => switch (stage) {
         SubtitleExportStage.ready =>
           '$subtitleExportBody ${burnTimeHint(widget.videoLength)}',
         SubtitleExportStage.running => subtitleExportRunningText,
-        SubtitleExportStage.done => subtitleExportDoneText,
+        SubtitleExportStage.done =>
+          canSave ? subtitleExportDoneTextAndroid : subtitleExportDoneText,
         SubtitleExportStage.failed => message ?? subtitleExportFailedText,
       };
 
@@ -190,7 +233,7 @@ class SubtitleExportSheetState extends State<SubtitleExportSheet> {
                 onPressed: share,
                 child: const Text(subtitleExportShareLabel),
               )
-            else
+            else if (stage == SubtitleExportStage.failed)
               FilledButton(
                 key: const ValueKey('subtitle-export-retry'),
                 style: FilledButton.styleFrom(
@@ -198,6 +241,16 @@ class SubtitleExportSheetState extends State<SubtitleExportSheet> {
                 onPressed: start,
                 child: const Text('다시 시도'),
               ),
+            if (stage == SubtitleExportStage.done && canSave) ...[
+              const SizedBox(height: 8),
+              OutlinedButton(
+                key: const ValueKey('subtitle-export-save'),
+                style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48)),
+                onPressed: save,
+                child: const Text(subtitleExportSaveLabel),
+              ),
+            ],
             if (stage != SubtitleExportStage.running) ...[
               const SizedBox(height: 8),
               TextButton(

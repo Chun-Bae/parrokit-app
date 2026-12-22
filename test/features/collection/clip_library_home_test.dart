@@ -12,11 +12,11 @@
 // 가짜 없이 진짜 `ClipProvider`와 메모리 DB로 돌려 DB에 남은 것을 본다.
 //
 // 실행: flutter test test/features/collection/clip_library_home_test.dart
-import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -353,6 +353,31 @@ void main() {
 
       expect(up().tooltip, '모든 클립으로');
       await tapKey(tester, 'folder-up');
+      expect(find.text('모든 클립'), findsOneWidget);
+      expect(find.byKey(const ValueKey('folder-up')), findsNothing);
+    });
+
+    // 폴더는 화면 안 상태라, 전엔 안드로이드 뒤로가 폴더를 건너뛰고 홈 탭으로 갔다(12-20).
+    testWidgets('안드로이드 뒤로도 폴더를 한 단계씩 올라간다', (tester) async {
+      await open(tester);
+      await tapText(tester, '여행');
+      await tapText(tester, '일본');
+
+      Future<void> systemBack() async {
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          'flutter/navigation',
+          const JSONMethodCodec()
+              .encodeMethodCall(const MethodCall('popRoute')),
+          (_) {},
+        );
+        await settle(tester, rounds: 3);
+      }
+
+      await systemBack();
+      expect(find.text('이 폴더의 클립'), findsOneWidget);
+      expect(shownClips(tester), ['교토 골목', '도쿄 타워']);
+
+      await systemBack();
       expect(find.text('모든 클립'), findsOneWidget);
       expect(find.byKey(const ValueKey('folder-up')), findsNothing);
     });

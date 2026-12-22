@@ -77,6 +77,30 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
   }
 
+  // 안드로이드 '디스플레이 크기'를 가장 크게 하면 폭이 약 320dp다. 그때 줄이
+  // 넘쳐 '처음으로'가 잘리고 '설정'은 화면 밖이었다(안드로이드 점검 68번).
+  testWidgets('좁은 폭에서도 넘치지 않고 설정까지 화면 안에 있다', (tester) async {
+    tester.view.physicalSize = const Size(300, 300);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: Scaffold(
+        body: VideoControlsBar(
+          controller: null,
+          onPlayInline: () {},
+          onToggleInline: () {},
+          onStopInline: () {},
+          skipSeconds: 3,
+        ),
+      ),
+    ));
+    expect(tester.takeException(), isNull);
+    final settings = tester.getRect(find.text('설정'));
+    expect(settings.right, lessThanOrEqualTo(300));
+    expect(settings.left, greaterThanOrEqualTo(0));
+  });
+
   testWidgets('앞뒤로 옮기기는 지금 자리에서 그만큼, 처음으로는 0', (tester) async {
     final player = _Player(_at(5000));
     await pump(tester, player);

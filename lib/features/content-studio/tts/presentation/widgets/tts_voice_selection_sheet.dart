@@ -211,201 +211,199 @@ class _TtsVoiceSelectionSheetState extends State<TtsVoiceSelectionSheet> {
         borderRadius:
             const BorderRadius.vertical(top: Radius.circular(AppRadius.lg)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SizedBox(height: AppSpacing.sm),
-          Center(
-            child: Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: context.tokens.disabled,
-                borderRadius: BorderRadius.circular(AppRadius.track),
-              ),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-            child: Text(
-              '목소리 고르기',
-              style: theme.textTheme.titleMedium
-                  ?.copyWith(fontWeight: FontWeight.w800),
-            ),
-          ),
-          if (_previewError case final message?)
+      // 시트는 화면 아래 끝까지 깔린다. 아래 시스템 줄(안드로이드 세 단추 48dp·
+      // 아이폰 홈 막대 34pt)을 비우지 않으면 목록 끝 줄이 그 밑에 깔린다
+      // (안드로이드 점검 173, 172번 '고르기' 창과 같은 것).
+      child: SafeArea(
+        top: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // 손잡이는 앱 테마(showDragHandle)가 그린다. 직접 하나 더 그려 둘이
+            // 보였다(아이폰 시뮬레이터, 안드로이드 점검 176).
             Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, 0),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
               child: Text(
-                message,
-                key: const ValueKey('voice-preview-error'),
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(color: theme.colorScheme.error),
+                '목소리 고르기',
+                style: theme.textTheme.titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w800),
               ),
             ),
-          const SizedBox(height: AppSpacing.md),
-          if (widget.provider.isLoadingVoices)
-            const Expanded(child: Center(child: CircularProgressIndicator()))
-          else if (widget.provider.voicesFailed)
-            Expanded(
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      voiceListLoadFailedMessage,
-                      style: theme.textTheme.bodyMedium
-                          ?.copyWith(color: mutedText),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    FilledButton.tonal(
-                      key: const ValueKey('retry-voices'),
-                      onPressed: widget.provider.fetchAvailableVoices,
-                      child: const Text('다시 시도'),
-                    ),
-                  ],
-                ),
-              ),
-            )
-          else if (tiers.isEmpty)
-            Expanded(
-              child: Center(
+            if (_previewError case final message?)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, 0),
                 child: Text(
-                  '고를 수 있는 목소리가 없어요.',
-                  style: theme.textTheme.bodyMedium?.copyWith(color: mutedText),
+                  message,
+                  key: const ValueKey('voice-preview-error'),
+                  style: theme.textTheme.bodySmall
+                      ?.copyWith(color: theme.colorScheme.error),
                 ),
               ),
-            )
-          else ...[
-            // 영어 이름을 괄호로 덧붙이지 않는다(5차 412).
-            _SectionLabel(text: '목소리 종류', mutedColor: mutedText),
-            const SizedBox(height: AppSpacing.sm),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: tiers.map((tier) {
-                  final model = googleModels.firstWhere((m) => m.id == tier);
-                  final isSelected = _selectedTier == tier;
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                    child: _ModelChoiceTile(
-                      name: model.name,
-                      description: model.description,
-                      isSelected: isSelected,
-                      onTap: () => _selectTier(tier),
-                    ),
-                  );
-                }).toList(),
-              ),
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            _SectionLabel(text: '성별', mutedColor: mutedText),
-            const SizedBox(height: AppSpacing.sm),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-              child: Wrap(
-                spacing: AppSpacing.sm,
-                children: genders.map((gender) {
-                  final isSelected = _selectedGender == gender;
-                  return ChoiceChip(
-                    label: Text(googleGenderLabel(gender)),
-                    selected: isSelected,
-                    onSelected: (_) => _selectGender(gender),
-                    selectedColor:
-                        theme.colorScheme.primary.withValues(alpha: 0.15),
-                    labelStyle: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight:
-                          isSelected ? FontWeight.bold : FontWeight.normal,
-                      color: isSelected
-                          ? theme.colorScheme.primary
-                          : context.tokens.textPrimary,
-                    ),
-                    side: isSelected
-                        ? BorderSide(color: theme.colorScheme.primary)
-                        : null,
-                  );
-                }).toList(),
-              ),
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            _SectionLabel(text: '목소리', mutedColor: mutedText),
-            const SizedBox(height: AppSpacing.sm),
-            Expanded(
-              child: candidates.isEmpty
-                  ? Center(
-                      child: Text(
-                        '그 조합의 목소리가 없어요.',
+            const SizedBox(height: AppSpacing.md),
+            if (widget.provider.isLoadingVoices)
+              const Expanded(child: Center(child: CircularProgressIndicator()))
+            else if (widget.provider.voicesFailed)
+              Expanded(
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        voiceListLoadFailedMessage,
                         style: theme.textTheme.bodyMedium
                             ?.copyWith(color: mutedText),
                       ),
-                    )
-                  : ListView.builder(
-                      padding:
-                          const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                      itemCount: candidates.length,
-                      itemBuilder: (context, index) {
-                        final entry = candidates[index];
-                        final isSelected =
-                            widget.provider.voiceId == entry.voiceId;
-                        final isLoading =
-                            _previewLoadingVoiceId == entry.voiceId;
-                        final isPlaying =
-                            _previewPlayingVoiceId == entry.voiceId;
+                      const SizedBox(height: AppSpacing.md),
+                      FilledButton.tonal(
+                        key: const ValueKey('retry-voices'),
+                        onPressed: widget.provider.fetchAvailableVoices,
+                        child: const Text('다시 시도'),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else if (tiers.isEmpty)
+              Expanded(
+                child: Center(
+                  child: Text(
+                    '고를 수 있는 목소리가 없어요.',
+                    style:
+                        theme.textTheme.bodyMedium?.copyWith(color: mutedText),
+                  ),
+                ),
+              )
+            else ...[
+              // 영어 이름을 괄호로 덧붙이지 않는다(5차 412).
+              _SectionLabel(text: '목소리 종류', mutedColor: mutedText),
+              const SizedBox(height: AppSpacing.sm),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: tiers.map((tier) {
+                    final model = googleModels.firstWhere((m) => m.id == tier);
+                    final isSelected = _selectedTier == tier;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                      child: _ModelChoiceTile(
+                        name: model.name,
+                        description: model.description,
+                        isSelected: isSelected,
+                        onTap: () => _selectTier(tier),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              _SectionLabel(text: '성별', mutedColor: mutedText),
+              const SizedBox(height: AppSpacing.sm),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+                child: Wrap(
+                  spacing: AppSpacing.sm,
+                  children: genders.map((gender) {
+                    final isSelected = _selectedGender == gender;
+                    return ChoiceChip(
+                      label: Text(googleGenderLabel(gender)),
+                      selected: isSelected,
+                      onSelected: (_) => _selectGender(gender),
+                      selectedColor:
+                          theme.colorScheme.primary.withValues(alpha: 0.15),
+                      labelStyle: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight:
+                            isSelected ? FontWeight.bold : FontWeight.normal,
+                        color: isSelected
+                            ? theme.colorScheme.primary
+                            : context.tokens.textPrimary,
+                      ),
+                      side: isSelected
+                          ? BorderSide(color: theme.colorScheme.primary)
+                          : null,
+                    );
+                  }).toList(),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              _SectionLabel(text: '목소리', mutedColor: mutedText),
+              const SizedBox(height: AppSpacing.sm),
+              Expanded(
+                child: candidates.isEmpty
+                    ? Center(
+                        child: Text(
+                          '그 조합의 목소리가 없어요.',
+                          style: theme.textTheme.bodyMedium
+                              ?.copyWith(color: mutedText),
+                        ),
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.md),
+                        itemCount: candidates.length,
+                        itemBuilder: (context, index) {
+                          final entry = candidates[index];
+                          final isSelected =
+                              widget.provider.voiceId == entry.voiceId;
+                          final isLoading =
+                              _previewLoadingVoiceId == entry.voiceId;
+                          final isPlaying =
+                              _previewPlayingVoiceId == entry.voiceId;
 
-                        return ListTile(
-                          title: Text(
-                            // '목소리 1, 2, 3…'은 무엇인지 말해 주지
-                            // 않는다. 성별과 끝 글자로 부른다(5차 412).
-                            googleVoiceLabel(entry.voiceId,
-                                ssmlGender: entry.gender),
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontWeight: isSelected
-                                  ? FontWeight.bold
-                                  : FontWeight.normal,
-                              color:
-                                  isSelected ? theme.colorScheme.primary : null,
+                          return ListTile(
+                            title: Text(
+                              // '목소리 1, 2, 3…'은 무엇인지 말해 주지
+                              // 않는다. 성별과 끝 글자로 부른다(5차 412).
+                              googleVoiceLabel(entry.voiceId,
+                                  ssmlGender: entry.gender),
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: isSelected
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
+                                color: isSelected
+                                    ? theme.colorScheme.primary
+                                    : null,
+                              ),
                             ),
-                          ),
-                          leading: IconButton(
-                            tooltip: '목소리 미리 듣기',
-                            onPressed: isLoading
-                                ? null
-                                : () => _onPreviewTap(entry.voiceId),
-                            icon: isLoading
-                                ? const SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(
-                                        strokeWidth: 2),
-                                  )
-                                : Icon(
-                                    isPlaying
-                                        ? Icons.pause_circle_filled_rounded
-                                        : Icons.play_circle_fill_rounded,
-                                  ),
-                            color: theme.colorScheme.primary,
-                          ),
-                          trailing: isSelected
-                              ? Icon(Icons.check_circle_rounded,
-                                  color: theme.colorScheme.primary)
-                              : null,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(AppRadius.sm),
-                          ),
-                          onTap: () {
-                            widget.provider.updateVoiceId(entry.voiceId);
-                            Navigator.pop(context);
-                          },
-                        );
-                      },
-                    ),
-            ),
+                            leading: IconButton(
+                              tooltip: '목소리 미리 듣기',
+                              onPressed: isLoading
+                                  ? null
+                                  : () => _onPreviewTap(entry.voiceId),
+                              icon: isLoading
+                                  ? const SizedBox(
+                                      width: 20,
+                                      height: 20,
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2),
+                                    )
+                                  : Icon(
+                                      isPlaying
+                                          ? Icons.pause_circle_filled_rounded
+                                          : Icons.play_circle_fill_rounded,
+                                    ),
+                              color: theme.colorScheme.primary,
+                            ),
+                            trailing: isSelected
+                                ? Icon(Icons.check_circle_rounded,
+                                    color: theme.colorScheme.primary)
+                                : null,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(AppRadius.sm),
+                            ),
+                            onTap: () {
+                              widget.provider.updateVoiceId(entry.voiceId);
+                              Navigator.pop(context);
+                            },
+                          );
+                        },
+                      ),
+              ),
+            ],
+            const SizedBox(height: AppSpacing.xl),
           ],
-          const SizedBox(height: AppSpacing.xl),
-        ],
+        ),
       ),
     );
   }

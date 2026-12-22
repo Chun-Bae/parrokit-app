@@ -90,6 +90,44 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  // 시트는 화면 아래 끝까지 깔린다. 아래 시스템 줄(세 단추 48dp)을 비우지
+  // 않아 목록 끝 언어가 그 밑에 깔렸다(안드로이드 점검 173).
+  testWidgets('목록을 끝까지 내려도 마지막 언어가 아래 시스템 줄 위에 있다', (tester) async {
+    const short = Size(440, 520);
+    const navBar = 48.0;
+    tester.view.physicalSize = short;
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(bottom: navBar);
+    tester.view.viewPadding = const FakeViewPadding(bottom: navBar);
+    addTearDown(tester.view.reset);
+    final provider = _Tts();
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showModalBottomSheet<void>(
+              context: context,
+              isScrollControlled: true,
+              builder: (_) => TtsLanguageSelectionSheet(provider: provider),
+            ),
+            child: const Text('열기'),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('열기'));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView), const Offset(0, -3000));
+    await tester.pumpAndSettle();
+
+    final last = supportedTtsLanguages.last.displayName;
+    final row =
+        find.ancestor(of: find.text(last), matching: find.byType(ListTile));
+    expect(
+        tester.getRect(row).bottom, lessThanOrEqualTo(short.height - navBar));
+  });
+
   testWidgets('제목·검색 칸과 언어가 다 보이고, 화면의 80%까지 찬다', (tester) async {
     await open(tester);
 

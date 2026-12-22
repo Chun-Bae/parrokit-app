@@ -89,10 +89,15 @@ class FfmpegBurnRunner implements BurnRunner {
 }
 
 class SubtitleBurnService {
-  SubtitleBurnService({BurnRunner? runner})
-      : _runner = runner ?? FfmpegBurnRunner();
+  SubtitleBurnService({BurnRunner? runner, bool? isAndroid})
+      : _runner = runner ?? FfmpegBurnRunner(),
+        _isAndroid = isAndroid ?? Platform.isAndroid;
 
   final BurnRunner _runner;
+
+  /// 안드로이드면 인코더를 정해 준다(`androidBurnVideoCodec`). 테스트가 두
+  /// 길을 다 보도록 받는다.
+  final bool _isAndroid;
 
   /// 글꼴은 앱이 들고 있는 것을 쓴다. 기기 글꼴에 맡기면 한글이 깨진다.
   static const _fontAsset =
@@ -130,6 +135,7 @@ class SubtitleBurnService {
       subtitlePath: subtitlePath,
       fontsDir: fontsDir,
       outputPath: outputPath,
+      videoCodec: _isAndroid ? androidBurnVideoCodec : const [],
     );
 
     final totalMs = videoLength.inMilliseconds;

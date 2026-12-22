@@ -51,4 +51,13 @@ void main() {
     expect(find.byType(Dialog), findsOneWidget);
     expect(find.text('확인'), findsOneWidget);
   });
+
+  // 앱 어디에도 오픈소스 라이선스를 보는 곳이 없었다(안드로이드 점검 140).
+  testWidgets('앱 정보 줄을 누르면 오픈소스 라이선스가 열린다', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('앱 정보'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LicensePage), findsOneWidget);
+    expect(find.text('패로킷'), findsWidgets);
+  });
 }

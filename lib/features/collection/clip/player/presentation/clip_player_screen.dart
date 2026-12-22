@@ -19,6 +19,8 @@ import 'dart:math' as math;
 import 'package:go_router/go_router.dart';
 import 'package:parrokit/core/app/router/app_routes.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:parrokit/core/shared/theme/system_bars_style.dart';
 import 'package:parrokit/core/state/provider/background_playback_provider.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/features/collection/clip/export/presentation/subtitle_export_sheet.dart';
@@ -39,6 +41,9 @@ import 'widgets/segment_timeline.dart';
 import 'widgets/toggle_pill.dart';
 import 'widgets/segment_list.dart';
 import 'widgets/speed_menu.dart';
+import 'widgets/fullscreen_back_guard.dart';
+import 'widgets/fullscreen_insets.dart';
+import 'widgets/portrait_player_layout.dart';
 import 'widgets/subtitle_overlay.dart';
 import 'package:parrokit/features/collection/clip/missing_video_text.dart';
 import 'package:parrokit/core/domain/collection_clip/data/constants/clip_storage_constants.dart';
@@ -198,69 +203,72 @@ class _ClipPlayerViewState extends State<_ClipPlayerView>
       );
     }
 
-    return Scaffold(
-      backgroundColor: vm.isFullscreen ? Colors.black : bg,
-      appBar: vm.isFullscreen
-          ? null
-          : AppBar(
-              backgroundColor: bg,
-              surfaceTintColor: Colors.transparent,
-              elevation: 0,
-              foregroundColor: fg,
-              title: Text(vm.appBarTitle),
-              // 플레이어에서 바로 고친다(5차). 예전엔 목록에서 밀어야만 '편집'이
-              // 보여서, 보다가 고칠 데를 찾으면 나갔다가 다시 찾아야 했다.
-              actions: [
-                if (vm.clip != null && vm.segments.isNotEmpty)
-                  IconButton(
-                    key: const ValueKey('player-export-subtitles'),
-                    tooltip: subtitleExportTitle,
-                    icon: const Icon(Icons.movie_filter_outlined),
-                    onPressed: () async {
-                      vm.engine.pause();
-                      final path = await vm.resolvedSourcePath();
-                      if (!context.mounted) return;
-                      if (!await videoExists(path)) {
+    // 전체 화면에서 뒤로는 전체 화면만 닫는다(안드로이드 점검 44번).
+    return FullscreenBackGuard(
+      fullscreen: vm.isFullscreen,
+      onExitFullscreen: vm.toggleFullscreen,
+      child: Scaffold(
+        backgroundColor: vm.isFullscreen ? Colors.black : bg,
+        appBar: vm.isFullscreen
+            ? null
+            : AppBar(
+                backgroundColor: bg,
+                surfaceTintColor: Colors.transparent,
+                elevation: 0,
+                foregroundColor: fg,
+                title: Text(vm.appBarTitle),
+                // 플레이어에서 바로 고친다(5차). 예전엔 목록에서 밀어야만 '편집'이
+                // 보여서, 보다가 고칠 데를 찾으면 나갔다가 다시 찾아야 했다.
+                actions: [
+                  if (vm.clip != null && vm.segments.isNotEmpty)
+                    IconButton(
+                      key: const ValueKey('player-export-subtitles'),
+                      tooltip: subtitleExportTitle,
+                      icon: const Icon(Icons.movie_filter_outlined),
+                      onPressed: () async {
+                        vm.engine.pause();
+                        final path = await vm.resolvedSourcePath();
                         if (!context.mounted) return;
-                        // 서버에만 있고 아직 안 받은 클립이면 그렇게 알린다.
-                        showToast(
-                            missingVideoHint(
-                                vm.clip?.storageMode ??
-                                    ClipStorageConstants.storageModeLocal));
-                        return;
-                      }
-                      if (!context.mounted) return;
-                      await showSubtitleExportSheet(
-                        context,
-                        videoPath: path,
-                        segments: vm.segments,
-                        clipTitle: vm.clip!.title,
-                        videoLength:
-                            Duration(milliseconds: vm.clip!.durationMs),
-                      );
-                    },
-                  ),
-                if (vm.clip != null)
-                  IconButton(
-                    key: const ValueKey('player-edit'),
-                    tooltip: '편집',
-                    icon: const Icon(Icons.edit_outlined),
-                    onPressed: () async {
-                      vm.engine.pause();
-                      final changed = await context.push<bool>(
-                          AppRoutes.clipsEditPathOf(widget.clipId));
-                      if (changed == true && context.mounted) {
-                        await vm.reloadAfterEdit();
-                      }
-                    },
-                  ),
-              ],
-            ),
-      body: vm.isFullscreen
-          ? _buildFullscreenBody(context, vm, isLight)
-          : isLandscape
-              ? _buildLandscapeBody(context, vm, bg, fg, isLight)
-              : _buildPortraitBody(context, vm, bg, fg, isLight),
+                        if (!await videoExists(path)) {
+                          if (!context.mounted) return;
+                          // 서버에만 있고 아직 안 받은 클립이면 그렇게 알린다.
+                          showToast(missingVideoHint(vm.clip?.storageMode ??
+                              ClipStorageConstants.storageModeLocal));
+                          return;
+                        }
+                        if (!context.mounted) return;
+                        await showSubtitleExportSheet(
+                          context,
+                          videoPath: path,
+                          segments: vm.segments,
+                          clipTitle: vm.clip!.title,
+                          videoLength:
+                              Duration(milliseconds: vm.clip!.durationMs),
+                        );
+                      },
+                    ),
+                  if (vm.clip != null)
+                    IconButton(
+                      key: const ValueKey('player-edit'),
+                      tooltip: '편집',
+                      icon: const Icon(Icons.edit_outlined),
+                      onPressed: () async {
+                        vm.engine.pause();
+                        final changed = await context.push<bool>(
+                            AppRoutes.clipsEditPathOf(widget.clipId));
+                        if (changed == true && context.mounted) {
+                          await vm.reloadAfterEdit();
+                        }
+                      },
+                    ),
+                ],
+              ),
+        body: vm.isFullscreen
+            ? _buildFullscreenBody(context, vm, isLight)
+            : isLandscape
+                ? _buildLandscapeBody(context, vm, bg, fg, isLight)
+                : _buildPortraitBody(context, vm, bg, fg, isLight),
+      ),
     );
   }
 
@@ -273,96 +281,108 @@ class _ClipPlayerViewState extends State<_ClipPlayerView>
     ClipPlayerViewModel vm,
     bool isLight,
   ) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () {
-        vm.showOverlayTemporarily();
-        vm.playPause();
-      },
-      child: Builder(builder: (context) {
-        final isPortrait =
-            MediaQuery.of(context).orientation == Orientation.portrait;
-        return RotatedBox(
-          quarterTurns: isPortrait ? 1 : 0,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              // 비디오
-              Positioned.fill(
-                child: vm.isBackground
-                    ? Container(color: Colors.black)
-                    : Builder(builder: (context) {
-                        final engine = vm.engine;
-                        if (!engine.isReady) {
-                          return Container(color: Colors.black);
-                        }
-                        return FittedBox(
-                          fit: BoxFit.cover,
-                          child: SizedBox(
-                            width: engine.size.width,
-                            height: engine.size.height,
-                            child: engine.surface(),
-                          ),
-                        );
-                      }),
-              ),
-
-              // 자막
-              if (vm.showSubtitles)
-                SubtitleOverlay(
-                  ja: vm.currentSegment.original,
-                  pron: vm.currentSegment.pron,
-                  ko: vm.currentSegment.trans,
+    // 바탕이 검으니 상태 줄·아래 내비게이션 줄도 밝은 아이콘으로(81번 — 셸의
+    // 밝은 테마 값이 남아 검은 영상 위 상태 줄 아이콘이 검었다).
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value:
+          appSystemBarsStyle(Brightness.dark, navigationBarColor: Colors.black),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          vm.showOverlayTemporarily();
+          vm.playPause();
+        },
+        child: Builder(builder: (context) {
+          final isPortrait =
+              MediaQuery.of(context).orientation == Orientation.portrait;
+          // 셸 Scaffold가 아래 여백을 지워 이 안의 MediaQuery는 0이다 — 창의
+          // 여백을 직접 읽는다.
+          final inset = fullscreenRotatedInsets(
+              MediaQueryData.fromView(View.of(context)).padding,
+              portrait: isPortrait);
+          return RotatedBox(
+            quarterTurns: isPortrait ? 1 : 0,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                // 비디오
+                Positioned.fill(
+                  child: vm.isBackground
+                      ? Container(color: Colors.black)
+                      : Builder(builder: (context) {
+                          final engine = vm.engine;
+                          if (!engine.isReady) {
+                            return Container(color: Colors.black);
+                          }
+                          return FittedBox(
+                            fit: BoxFit.cover,
+                            child: SizedBox(
+                              width: engine.size.width,
+                              height: engine.size.height,
+                              child: engine.surface(),
+                            ),
+                          );
+                        }),
                 ),
 
-              // 풀스크린 토글
-              Positioned(
-                right: 12,
-                bottom: 12,
-                child: AnimatedOpacity(
-                  opacity: vm.overlayVisible ? 1.0 : 0.0,
-                  duration: const Duration(milliseconds: 250),
-                  child: IgnorePointer(
-                    ignoring: !vm.overlayVisible,
-                    child: IconButton(
-                      tooltip: '전체 화면 끝내기',
-                      icon: const Icon(Icons.fullscreen_exit),
-                      color: Colors.white,
-                      onPressed: vm.toggleFullscreen,
+                // 자막
+                if (vm.showSubtitles)
+                  SubtitleOverlay(
+                    ja: vm.currentSegment.original,
+                    pron: vm.currentSegment.pron,
+                    ko: vm.currentSegment.trans,
+                    bottomInset: inset.bottom,
+                  ),
+
+                // 풀스크린 토글
+                Positioned(
+                  right: 12 + inset.right,
+                  bottom: 12 + inset.bottom,
+                  child: AnimatedOpacity(
+                    opacity: vm.overlayVisible ? 1.0 : 0.0,
+                    duration: const Duration(milliseconds: 250),
+                    child: IgnorePointer(
+                      ignoring: !vm.overlayVisible,
+                      child: IconButton(
+                        tooltip: '전체 화면 끝내기',
+                        icon: const Icon(Icons.fullscreen_exit),
+                        color: Colors.white,
+                        onPressed: vm.toggleFullscreen,
+                      ),
                     ),
                   ),
                 ),
-              ),
 
-              // 닫기 버튼
-              Positioned(
-                right: 12,
-                top: 12,
-                child: AnimatedOpacity(
-                  opacity: vm.overlayVisible ? 1.0 : 0.0,
-                  duration: const Duration(milliseconds: 250),
-                  child: IgnorePointer(
-                    ignoring: !vm.overlayVisible,
-                    child: Builder(builder: (context) {
-                      final isPortrait = MediaQuery.of(context).orientation ==
-                          Orientation.portrait;
-                      return Transform.rotate(
-                        angle: isPortrait ? math.pi / 2 : 0.0,
-                        child: IconButton(
-                          tooltip: '전체 화면 닫기',
-                          icon: const Icon(Icons.close),
-                          color: Colors.white,
-                          onPressed: vm.toggleFullscreen,
-                        ),
-                      );
-                    }),
+                // 닫기 버튼
+                Positioned(
+                  right: 12 + inset.right,
+                  top: 12 + inset.top,
+                  child: AnimatedOpacity(
+                    opacity: vm.overlayVisible ? 1.0 : 0.0,
+                    duration: const Duration(milliseconds: 250),
+                    child: IgnorePointer(
+                      ignoring: !vm.overlayVisible,
+                      child: Builder(builder: (context) {
+                        final isPortrait = MediaQuery.of(context).orientation ==
+                            Orientation.portrait;
+                        return Transform.rotate(
+                          angle: isPortrait ? math.pi / 2 : 0.0,
+                          child: IconButton(
+                            tooltip: '전체 화면 닫기',
+                            icon: const Icon(Icons.close),
+                            color: Colors.white,
+                            onPressed: vm.toggleFullscreen,
+                          ),
+                        );
+                      }),
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
-        );
-      }),
+              ],
+            ),
+          );
+        }),
+      ),
     );
   }
 
@@ -379,71 +399,79 @@ class _ClipPlayerViewState extends State<_ClipPlayerView>
   ) {
     final cs = Theme.of(context).colorScheme;
     final engine = vm.engine;
+    // 가로에선 아래 조작 줄(구간·반복·자막·속도)이 화면 끝에 붙어 제스처 막대가
+    // 그 위로 지나갔다(안드로이드 점검 105번, 12-21). 셸 Scaffold가 아래 여백을
+    // 지워 이 안의 MediaQuery는 0이라 창 여백을 직접 읽는다(81번과 같은 까닭).
+    final bottomInset =
+        MediaQueryData.fromView(View.of(context)).padding.bottom;
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // 왼쪽: 영상 + 타임라인 + 컨트롤
-        Expanded(
-          child: Column(
-            children: [
-              // Video
-              Flexible(
-                flex: 3,
-                child: Center(
-                  child: AspectRatio(
-                    aspectRatio:
-                        engine.aspectRatio == 0 ? 16 / 9 : engine.aspectRatio,
-                    child: _buildVideoStack(context, vm, isLight),
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottomInset),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // 왼쪽: 영상 + 타임라인 + 컨트롤
+          Expanded(
+            child: Column(
+              children: [
+                // Video
+                Flexible(
+                  flex: 3,
+                  child: Center(
+                    child: AspectRatio(
+                      aspectRatio:
+                          engine.aspectRatio == 0 ? 16 / 9 : engine.aspectRatio,
+                      child: _buildVideoStack(context, vm, isLight),
+                    ),
                   ),
+                ),
+                const SizedBox(height: 8),
+
+                // Timeline
+                if (engine.isReady)
+                  IgnorePointer(
+                    ignoring: vm.isBackground,
+                    child: SegmentTimeline(
+                      engine: engine,
+                      start: Duration(milliseconds: vm.currentSegment.startMs),
+                      end: Duration(milliseconds: vm.currentSegment.endMs),
+                      onSeek: vm.seekTo,
+                      segmentScope: vm.scope == PlayScope.segment,
+                    ),
+                  ),
+                const SizedBox(height: 8),
+
+                // Controls
+                _buildControls(context, vm, isLight),
+              ],
+            ),
+          ),
+
+          // 오른쪽: 세그먼트 리스트
+          Container(
+            width: 400,
+            decoration: BoxDecoration(
+              color: bg,
+              border: Border(
+                left: BorderSide(
+                  color: cs.outline.withValues(alpha: 0.2),
                 ),
               ),
-              const SizedBox(height: 8),
-
-              // Timeline
-              if (engine.isReady)
-                IgnorePointer(
-                  ignoring: vm.isBackground,
-                  child: SegmentTimeline(
-                    engine: engine,
-                    start: Duration(milliseconds: vm.currentSegment.startMs),
-                    end: Duration(milliseconds: vm.currentSegment.endMs),
-                    onSeek: vm.seekTo,
-                    segmentScope: vm.scope == PlayScope.segment,
-                  ),
+            ),
+            child: IgnorePointer(
+              ignoring: vm.isBackground,
+              child: Opacity(
+                opacity: vm.isBackground ? 0.4 : 1.0,
+                child: SegmentList(
+                  segments: vm.segments,
+                  currentIndex: vm.segIndex,
+                  onTapItem: (i) => vm.jumpToSegment(i, autoplay: true),
                 ),
-              const SizedBox(height: 8),
-
-              // Controls
-              _buildControls(context, vm, isLight),
-            ],
-          ),
-        ),
-
-        // 오른쪽: 세그먼트 리스트
-        Container(
-          width: 400,
-          decoration: BoxDecoration(
-            color: bg,
-            border: Border(
-              left: BorderSide(
-                color: cs.outline.withValues(alpha: 0.2),
               ),
             ),
           ),
-          child: IgnorePointer(
-            ignoring: vm.isBackground,
-            child: Opacity(
-              opacity: vm.isBackground ? 0.4 : 1.0,
-              child: SegmentList(
-                segments: vm.segments,
-                currentIndex: vm.segIndex,
-                onTapItem: (i) => vm.jumpToSegment(i, autoplay: true),
-              ),
-            ),
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -463,64 +491,62 @@ class _ClipPlayerViewState extends State<_ClipPlayerView>
     final displayAr = ar == 0 ? 16.0 / 9.0 : ar;
     final isPortraitVideo = displayAr < 1.0;
 
-    return Column(
-      children: [
-        // Video + Subs
-        // 세로 영상은 16:9 높이 박스 안에 중앙 배치(pillarbox),
-        // 가로 영상은 원래 비율 그대로 표시.
-        if (isPortraitVideo)
-          AspectRatio(
-            aspectRatio: 16.0 / 9.0,
-            child: ColoredBox(
-              color: Colors.black,
-              child: Center(
-                child: AspectRatio(
-                  aspectRatio: displayAr,
-                  child: _buildVideoStack(context, vm, isLight),
-                ),
+    final segmentList = IgnorePointer(
+      ignoring: vm.isBackground,
+      child: Opacity(
+        opacity: vm.isBackground ? 0.4 : 1.0,
+        child: SegmentList(
+          segments: vm.segments,
+          currentIndex: vm.segIndex,
+          onTapItem: (i) => vm.jumpToSegment(i, autoplay: true),
+        ),
+      ),
+    );
+
+    final top = <Widget>[
+      // Video + Subs
+      // 세로 영상은 16:9 높이 박스 안에 중앙 배치(pillarbox),
+      // 가로 영상은 원래 비율 그대로 표시.
+      if (isPortraitVideo)
+        AspectRatio(
+          aspectRatio: 16.0 / 9.0,
+          child: ColoredBox(
+            color: Colors.black,
+            child: Center(
+              child: AspectRatio(
+                aspectRatio: displayAr,
+                child: _buildVideoStack(context, vm, isLight),
               ),
             ),
-          )
-        else
-          AspectRatio(
-            aspectRatio: displayAr,
-            child: _buildVideoStack(context, vm, isLight),
           ),
+        )
+      else
+        AspectRatio(
+          aspectRatio: displayAr,
+          child: _buildVideoStack(context, vm, isLight),
+        ),
 
-        // Timeline
-        if (engine.isReady)
-          IgnorePointer(
-            ignoring: vm.isBackground,
-            child: SegmentTimeline(
-              engine: engine,
-              start: Duration(milliseconds: vm.currentSegment.startMs),
-              end: Duration(milliseconds: vm.currentSegment.endMs),
-              onSeek: vm.seekTo,
-              segmentScope: vm.scope == PlayScope.segment,
-            ),
-          ),
-        const SizedBox(height: 8),
-
-        // Controls
-        _buildControls(context, vm, isLight),
-        const SizedBox(height: 8),
-
-        // Segments List
-        Expanded(
-          child: IgnorePointer(
-            ignoring: vm.isBackground,
-            child: Opacity(
-              opacity: vm.isBackground ? 0.4 : 1.0,
-              child: SegmentList(
-                segments: vm.segments,
-                currentIndex: vm.segIndex,
-                onTapItem: (i) => vm.jumpToSegment(i, autoplay: true),
-              ),
-            ),
+      // Timeline
+      if (engine.isReady)
+        IgnorePointer(
+          ignoring: vm.isBackground,
+          child: SegmentTimeline(
+            engine: engine,
+            start: Duration(milliseconds: vm.currentSegment.startMs),
+            end: Duration(milliseconds: vm.currentSegment.endMs),
+            onSeek: vm.seekTo,
+            segmentScope: vm.scope == PlayScope.segment,
           ),
         ),
-      ],
-    );
+      const SizedBox(height: 8),
+
+      // Controls
+      _buildControls(context, vm, isLight),
+      const SizedBox(height: 8),
+    ];
+
+    // 짧은 창(분할 화면 등)에선 화면 전체를 민다(안드로이드 점검 66번).
+    return PortraitPlayerLayout(top: top, list: segmentList);
   }
 
   // ─────────────────────────────────────────────────────────────────
@@ -538,17 +564,23 @@ class _ClipPlayerViewState extends State<_ClipPlayerView>
       alignment: Alignment.center,
       children: [
         Positioned.fill(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () {
-              vm.showOverlayTemporarily();
-              vm.playPause();
-            },
-            child: vm.isBackground
-                ? Container(color: Colors.black)
-                : engine.isReady
-                    ? engine.surface()
-                    : Container(color: Colors.black),
+          // 화면 읽기(TalkBack·VoiceOver)가 이름 없이 '버튼'으로만 읽었다
+          // (안드로이드 점검 67번, 12-21).
+          child: Semantics(
+            label: '영상',
+            button: true,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                vm.showOverlayTemporarily();
+                vm.playPause();
+              },
+              child: vm.isBackground
+                  ? Container(color: Colors.black)
+                  : engine.isReady
+                      ? engine.surface()
+                      : Container(color: Colors.black),
+            ),
           ),
         ),
 

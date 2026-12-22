@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:parrokit/features/community/notification/presentation/utils/notification_text.dart';
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
 import 'package:go_router/go_router.dart';
@@ -6,7 +8,8 @@ import 'package:parrokit/core/shared/utils/login_prompt_text.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:parrokit/core/infrastructure/services/local_notification_service.dart';
+import 'package:parrokit/core/shared/utils/system_settings.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
@@ -21,10 +24,32 @@ import 'package:parrokit/features/community/notification/data/settings/notificat
 ///
 /// 전에는 FCM에 묻는 함수 안에 있어 테스트가 닿지 못했다(정리 잡 반복 519).
 bool? osPushAllowedFor(AuthorizationStatus status) => switch (status) {
-      AuthorizationStatus.denied => false,
+      // 안드로이드 '다시 묻지 않기'(영구 거절)도 꺼짐이다. 전에는 `_ => true`에
+      // 걸려 꺼져 있다는 안내가 안 떴다(안드로이드 점검 99번, 12-21).
+      AuthorizationStatus.denied ||
+      AuthorizationStatus.deniedPermanently =>
+        false,
       AuthorizationStatus.notDetermined => null,
       _ => true,
     };
+
+/// 휴대폰에서 이 앱 알림을 허용했는지. 모르면 null.
+///
+/// 안드로이드는 앱 알림이 켜져 있는지 직접 본다 — FCM은 두 번째 거절부터
+/// '모름'으로 읽혀 꺼져 있다는 안내가 안 떴다(안드로이드 점검 99번, 12-21).
+Future<bool?> askOsPushAllowed({
+  bool? android,
+  Future<bool?> Function()? androidEnabled,
+  Future<AuthorizationStatus> Function()? fcmStatus,
+}) async {
+  if (android ?? Platform.isAndroid) {
+    return (androidEnabled ?? LocalNotificationService.notificationsEnabled)();
+  }
+  final status = await (fcmStatus ??
+      () async => (await FirebaseMessaging.instance.getNotificationSettings())
+          .authorizationStatus)();
+  return osPushAllowedFor(status);
+}
 
 /// 커뮤니티 알림 설정(5차, 사용자 요청). 종류마다 휴대폰 푸시를 켜고 끈다.
 /// 꺼도 알림 목록에는 남는다. 휴대폰 설정에서 앱 알림이 꺼져 있으면 알려 준다.
@@ -104,10 +129,7 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
     } catch (_) {/* 모르면 안내하지 않는다 */}
   }
 
-  static Future<bool?> _askFcm() async {
-    final settings = await FirebaseMessaging.instance.getNotificationSettings();
-    return osPushAllowedFor(settings.authorizationStatus);
-  }
+  static Future<bool?> _askFcm() => askOsPushAllowed();
 
   /// 바로 바꿔 보이고 저장한다. 실패하면 되돌리고 알린다.
   Future<void> _update(NotificationPrefs next) async {
@@ -128,7 +150,7 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
   /// 휴대폰의 이 앱 설정 화면을 연다. 열지 못하면 어디로 가야 하는지 알린다.
   Future<void> _openSystemSettings() async {
     try {
-      final opened = await launchUrl(Uri.parse('app-settings:'));
+      final opened = await openAppNotificationSettings();
       if (opened) return;
     } catch (e) {
       AppLogger.e('[Notification] 휴대폰 설정 열기 실패', error: e);

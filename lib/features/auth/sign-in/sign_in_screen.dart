@@ -176,11 +176,14 @@ class _SignInScreenState extends State<SignInScreen> {
                               .copyWith(color: context.tokens.primary),
                         ),
                       ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        child: Text('|',
-                            style:
-                                TextStyle(color: context.tokens.textTertiary)),
+                      // 꾸밈 구분선이라 화면 읽기에서 뺀다 — TalkBack이 '|'를 따로 읽었다(12-20).
+                      ExcludeSemantics(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: Text('|',
+                              style: TextStyle(
+                                  color: context.tokens.textTertiary)),
+                        ),
                       ),
                       GestureDetector(
                         onTap: () => context.pushNamed(AppRoutes.signUp),
@@ -316,9 +319,11 @@ class _SignInScreenState extends State<SignInScreen> {
                 child: CircularProgressIndicator(
                     color: Colors.white, strokeWidth: 2),
               )
+            // 글 스타일의 어두운 색이 단추의 흰 글자색을 덮어 파란 바탕에 검은 글이
+            // 됐다(안드로이드 점검 12-20). 흰색을 직접 준다.
             : Text(
                 '로그인',
-                style: context.texts.titleMedium,
+                style: context.texts.titleMedium.copyWith(color: Colors.white),
               ),
       ),
     );

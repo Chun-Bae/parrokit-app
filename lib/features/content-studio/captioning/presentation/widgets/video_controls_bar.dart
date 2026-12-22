@@ -106,107 +106,114 @@ class _VideoControlsBarState extends State<VideoControlsBar> {
     return Container(
       color: bgColor,
       padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          // 줌 버튼 (좌측)
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _ControlButton(
-                icon: Icons.remove_rounded,
-                label: '축소',
-                onTap: widget.onZoomOut,
-                cs: cs,
-                size: 22,
-              ),
-              const SizedBox(width: 8),
-              _ControlButton(
-                icon: Icons.add_rounded,
-                label: '확대',
-                onTap: widget.onZoomIn,
-                cs: cs,
-                size: 22,
-              ),
-            ],
-          ),
-          const SizedBox(width: 12),
-          Container(
-            height: 32,
-            width: 1,
-            color: cs.onSurface.withValues(alpha: 0.1),
-          ),
-          const SizedBox(width: 12),
+      // 좁은 화면(안드로이드 '디스플레이 크기' 가장 크게, 약 320dp)에선 오른쪽
+      // '처음으로'가 잘리고 '설정'은 화면 밖이라 누를 수 없었다(안드로이드
+      // 점검 68번, 12-21). 넘칠 때만 줄 전체를 줄인다.
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            // 줌 버튼 (좌측)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _ControlButton(
+                  icon: Icons.remove_rounded,
+                  label: '축소',
+                  onTap: widget.onZoomOut,
+                  cs: cs,
+                  size: 22,
+                ),
+                const SizedBox(width: 8),
+                _ControlButton(
+                  icon: Icons.add_rounded,
+                  label: '확대',
+                  onTap: widget.onZoomIn,
+                  cs: cs,
+                  size: 22,
+                ),
+              ],
+            ),
+            const SizedBox(width: 12),
+            Container(
+              height: 32,
+              width: 1,
+              color: cs.onSurface.withValues(alpha: 0.1),
+            ),
+            const SizedBox(width: 12),
 
-          // -n초
-          _ControlButton(
-            icon: Icons.replay_5_rounded,
-            label: '${skipSecondsText(widget.skipSeconds)} 전',
-            onTap: _isInitialized
-                ? () => _seekRelative(Duration(
-                    milliseconds: (widget.skipSeconds * 1000).toInt() * -1))
-                : null,
-            cs: cs,
-            size: 26,
-          ),
-          const SizedBox(width: 8),
+            // -n초
+            _ControlButton(
+              icon: Icons.replay_5_rounded,
+              label: '${skipSecondsText(widget.skipSeconds)} 전',
+              onTap: _isInitialized
+                  ? () => _seekRelative(Duration(
+                      milliseconds: (widget.skipSeconds * 1000).toInt() * -1))
+                  : null,
+              cs: cs,
+              size: 26,
+            ),
+            const SizedBox(width: 8),
 
-          // 재생 / 일시정지 (강조)
-          _PlayButton(
-            icon: _playIcon,
-            onTap: () {
-              if (!_isInitialized) {
-                widget.onPlayInline();
-              } else {
-                widget.onToggleInline();
-              }
-            },
-            cs: cs,
-          ),
-          const SizedBox(width: 8),
+            // 재생 / 일시정지 (강조)
+            _PlayButton(
+              icon: _playIcon,
+              onTap: () {
+                if (!_isInitialized) {
+                  widget.onPlayInline();
+                } else {
+                  widget.onToggleInline();
+                }
+              },
+              cs: cs,
+            ),
+            const SizedBox(width: 8),
 
-          // +n초
-          _ControlButton(
-            icon: Icons.forward_5_rounded,
-            label: '${skipSecondsText(widget.skipSeconds)} 후',
-            onTap: _isInitialized
-                ? () => _seekRelative(
-                    Duration(milliseconds: (widget.skipSeconds * 1000).toInt()))
-                : null,
-            cs: cs,
-            size: 26,
-          ),
-          const SizedBox(width: 12),
+            // +n초
+            _ControlButton(
+              icon: Icons.forward_5_rounded,
+              label: '${skipSecondsText(widget.skipSeconds)} 후',
+              onTap: _isInitialized
+                  ? () => _seekRelative(Duration(
+                      milliseconds: (widget.skipSeconds * 1000).toInt()))
+                  : null,
+              cs: cs,
+              size: 26,
+            ),
+            const SizedBox(width: 12),
 
-          // 분리선 및 우측 버튼 영역 (처음으로, 설정)
-          Container(
-            height: 32,
-            width: 1,
-            color: cs.onSurface.withValues(alpha: 0.1),
-          ),
-          const SizedBox(width: 12),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _ControlButton(
-                icon: Icons.skip_previous_rounded,
-                label: '처음으로',
-                onTap: _isInitialized ? _seekToStart : null,
-                cs: cs,
-                size: 24,
-              ),
-              const SizedBox(width: 8),
-              _ControlButton(
-                icon: Icons.tune_rounded,
-                label: '설정',
-                onTap: widget.onToggleSettings,
-                cs: cs,
-                size: 24,
-                isActive: widget.isSettingsExpanded,
-              ),
-            ],
-          ),
-        ],
+            // 분리선 및 우측 버튼 영역 (처음으로, 설정)
+            Container(
+              height: 32,
+              width: 1,
+              color: cs.onSurface.withValues(alpha: 0.1),
+            ),
+            const SizedBox(width: 12),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _ControlButton(
+                  icon: Icons.skip_previous_rounded,
+                  label: '처음으로',
+                  onTap: _isInitialized ? _seekToStart : null,
+                  cs: cs,
+                  size: 24,
+                ),
+                const SizedBox(width: 8),
+                _ControlButton(
+                  icon: Icons.tune_rounded,
+                  label: '설정',
+                  onTap: widget.onToggleSettings,
+                  cs: cs,
+                  size: 24,
+                  isActive: widget.isSettingsExpanded,
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -225,30 +232,40 @@ class _PlayButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _BouncingButton(
-      onTap: onTap,
-      child: Container(
-        width: 56,
-        height: 56,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: LinearGradient(
-            colors: [
-              cs.primary,
-              cs.primary.withValues(alpha: 0.85),
-            ],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: cs.primary.withValues(alpha: 0.3),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
+    // 화면 읽기(TalkBack·VoiceOver)가 이름 없이 '버튼'으로만 읽었다
+    // (안드로이드 점검 67번, 12-21).
+    return Semantics(
+      button: true,
+      label: icon == Icons.pause_rounded
+          ? '일시정지'
+          : icon == Icons.replay_rounded
+              ? '처음부터 다시 재생'
+              : '재생',
+      child: _BouncingButton(
+        onTap: onTap,
+        child: Container(
+          width: 56,
+          height: 56,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: LinearGradient(
+              colors: [
+                cs.primary,
+                cs.primary.withValues(alpha: 0.85),
+              ],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
             ),
-          ],
+            boxShadow: [
+              BoxShadow(
+                color: cs.primary.withValues(alpha: 0.3),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Icon(icon, color: cs.onPrimary, size: 30),
         ),
-        child: Icon(icon, color: cs.onPrimary, size: 30),
       ),
     );
   }
@@ -277,30 +294,40 @@ class _ControlButton extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _BouncingButton(
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.all(6),
-            decoration: BoxDecoration(
-              color: Colors.transparent,
-              borderRadius: BorderRadius.circular(AppRadius.md),
-            ),
-            child: Icon(
-              icon,
-              size: size,
-              color: enabled
-                  ? (isActive ? cs.primary : cs.onSurfaceVariant)
-                  : cs.onSurface.withValues(alpha: 0.3),
+        // 아래 글자와 단추가 따로 놀아 화면 읽기가 아이콘을 이름 없이 읽었다
+        // (안드로이드 점검 67번). 이름은 단추에 붙이고 아래 글자는 한 번만
+        // 읽히게 뺀다.
+        Semantics(
+          button: true,
+          enabled: enabled,
+          label: label,
+          child: _BouncingButton(
+            onTap: onTap,
+            child: Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: Colors.transparent,
+                borderRadius: BorderRadius.circular(AppRadius.md),
+              ),
+              child: Icon(
+                icon,
+                size: size,
+                color: enabled
+                    ? (isActive ? cs.primary : cs.onSurfaceVariant)
+                    : cs.onSurface.withValues(alpha: 0.3),
+              ),
             ),
           ),
         ),
         const SizedBox(height: 2),
-        Text(
-          label,
-          style: context.texts.labelSmall.copyWith(
-              color: enabled
-                  ? (isActive ? cs.primary : cs.onSurfaceVariant)
-                  : cs.onSurface.withValues(alpha: 0.3)),
+        ExcludeSemantics(
+          child: Text(
+            label,
+            style: context.texts.labelSmall.copyWith(
+                color: enabled
+                    ? (isActive ? cs.primary : cs.onSurfaceVariant)
+                    : cs.onSurface.withValues(alpha: 0.3)),
+          ),
         ),
       ],
     );

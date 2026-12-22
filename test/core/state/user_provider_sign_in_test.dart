@@ -100,8 +100,11 @@ class _Repo implements UserRepository {
 
 const _me = AppUser(id: 'u1', email: 'a@b.c', displayName: '앵무', parrots: 3);
 
-/// RevenueCat 채널. 받은 부름을 적는다.
+/// RevenueCat 채널. 받은 부름을 적는다(켜졌는지 묻는 것은 빼고).
 final _purchases = <String>[];
+
+/// RevenueCat이 켜졌는지. 키 없는 빌드는 끈 채로 둔다(안드로이드 점검 185).
+var _purchasesConfigured = true;
 
 Map<String, dynamic> _customerInfo(String id) => {
       'entitlements': {'all': {}, 'active': {}},
@@ -124,9 +127,15 @@ void main() {
 
   setUp(() {
     _purchases.clear();
+    _purchasesConfigured = true;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(const MethodChannel('purchases_flutter'),
             (call) async {
+      if (call.method == 'isConfigured') return _purchasesConfigured;
+      if (!_purchasesConfigured) {
+        // 안 켠 SDK가 하는 대로 넘어진다.
+        throw PlatformException(code: '0', message: 'no singleton');
+      }
       final args = call.arguments as Map?;
       _purchases.add('${call.method} ${args?['appUserID'] ?? ''}'.trim());
       if (call.method == 'logIn') {
@@ -215,6 +224,18 @@ void main() {
         expect(_purchases, ['logIn u1']);
         expect(routerWakes, 1);
         expect(provider.isLoading, isFalse);
+      });
+
+      // 키가 없어 RevenueCat을 안 켠 빌드(안드로이드 키 비움). 결제 로그인을
+      // 부르지 않아, 아무도 안 받는 오류가 Crashlytics에 '죽음'으로 가지 않는다.
+      test('RevenueCat이 꺼져 있으면 결제 로그인을 건너뛰고 들어간다', () async {
+        _purchasesConfigured = false;
+        repo.signedIn = _me;
+        await signIn(provider);
+        await pumpEventQueue();
+        expect(provider.currentUser, _me);
+        expect(_purchases, isEmpty);
+        expect(routerWakes, 1);
       });
 
       test('실패하면 던지고 로딩을 끄고 아무것도 안 바뀐다', () async {

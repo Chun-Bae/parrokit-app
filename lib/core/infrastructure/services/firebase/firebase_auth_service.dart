@@ -43,6 +43,11 @@ class FirebaseAuthService {
 
   fb.User? get currentUser => _auth.currentUser;
 
+  /// 로그인한 사람의 uid가 바뀔 때마다(로그아웃이면 null). 앱이 모르는 사이에
+  /// Firebase가 로그아웃시키는 때(다른 기기에서 탈퇴·계정 막힘·자격 증명 만료)를
+  /// [UserProvider]가 알아채게 한다.
+  Stream<String?> uidChanges() => _auth.authStateChanges().map((u) => u?.uid);
+
   Future<void> reloadCurrentUser() async {
     final user = _auth.currentUser;
     if (user != null) {

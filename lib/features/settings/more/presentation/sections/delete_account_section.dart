@@ -16,7 +16,9 @@ class DeleteAccountSection extends StatelessWidget {
       builder: (ctx) => AlertDialog(
         title: const Text('회원탈퇴'),
         // 탈퇴해도 스토어 구독은 끝나지 않는다. 애플은 이걸 알리라고 한다.
-        content: const Text('탈퇴하면 모든 데이터가 지워지고 되돌릴 수 없어요.\n'
+        // 한글은 글자마다 꺾여 '없어\n요.'처럼 끊긴다. 줄을 직접 나눈다.
+        content: const Text('탈퇴하면 모든 데이터가 지워지고\n'
+            '되돌릴 수 없어요.\n'
             '구독은 스토어에서 따로 해지해야 해요.\n'
             '정말 탈퇴할까요?'),
         actions: [

@@ -102,6 +102,21 @@ class FileStagingService {
     await _deleteQuietly(File(stagedPath));
   }
 
+  /// 고르기 플러그인이 임시 폴더에 만들어 둔 사본을 지운다. 스테이징으로
+  /// 옮긴 뒤엔 쓸 데가 없다.
+  ///
+  /// 안드로이드 file_picker는 고른 파일을 `cache/file_picker/` 아래에 한 벌
+  /// 복사해 준다. 우리가 그걸 또 스테이징으로 복사해서, 영상을 고를 때마다
+  /// 그 크기의 두 배가 임시 파일로 쌓였다(5분 80MB 영상 두 번에 324MB —
+  /// 안드로이드 점검 100번, 12-21). 임시 폴더 밖(사용자 원본)과 스테이징
+  /// 안은 건드리지 않는다.
+  Future<void> discardPickerCopy(String pickedPath) async {
+    if (isInStaging(pickedPath)) return;
+    final temp = (await getTemporaryDirectory()).path;
+    if (!pickedPath.startsWith('$temp/')) return;
+    await _deleteQuietly(File(pickedPath));
+  }
+
   /// 최종 저장
   ///
   /// 복사가 중간에 끊기면 반쯤 쓰인 파일을 지우고 던진다. 전에는 그냥 던져서
@@ -147,20 +162,25 @@ class FileStagingService {
 
   /// 오래된 임시 저장한 파일 지우기
   /// - 48시간 이상 지난 파일은 정리한다.
+  ///
+  /// 치우는 일이라 실패해도 던지지 않는다. 편집기를 열 때 기다리지 않고
+  /// 부르므로(102번) 던지면 잡을 곳이 없다.
   Future<void> sweepOld({Duration ttl = const Duration(hours: 48)}) async {
-    final dir = await _ensureStagingDir();
-    if (!await dir.exists()) return;
-    final now = DateTime.now();
+    try {
+      final dir = await _ensureStagingDir();
+      if (!await dir.exists()) return;
+      final now = DateTime.now();
 
-    await for (final e in dir.list()) {
-      if (e is File) {
-        final stat = await e.stat();
-        if (now.difference(stat.modified) > ttl) {
-          try {
-            await e.delete();
-          } catch (_) {}
+      await for (final e in dir.list()) {
+        if (e is File) {
+          final stat = await e.stat();
+          if (now.difference(stat.modified) > ttl) {
+            try {
+              await e.delete();
+            } catch (_) {}
+          }
         }
       }
-    }
+    } catch (_) {/* 다음에 열 때 다시 치운다 */}
   }
 }

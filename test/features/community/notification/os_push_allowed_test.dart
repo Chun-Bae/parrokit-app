@@ -22,29 +22,31 @@ void main() {
     expect(osPushAllowedFor(AuthorizationStatus.provisional), isTrue);
   });
 
-  // 지금 동작(반복 519 노트, 결함 후보 - 사용자 몫): 안드로이드의 '다시 묻지
-  // 않기'(deniedPermanently)도 `_ => true`에 걸려 **켜짐으로 본다**. 그래서
-  // 영구히 거절한 사람에게 '휴대폰에서 알림이 꺼져 있어요' 상자가 안 뜬다.
-  // 고치기로 하면 이 줄을 뒤집는다.
-  test('지금 동작: 영구 거절도 켜짐으로 본다', () {
-    expect(osPushAllowedFor(AuthorizationStatus.deniedPermanently), isTrue);
+  // 안드로이드의 '다시 묻지 않기'(deniedPermanently)가 `_ => true`에 걸려
+  // 켜짐으로 읽혀, 영구히 거절한 사람에게 '휴대폰에서 알림이 꺼져 있어요'
+  // 상자가 안 떴다(반복 519 노트의 결함 후보 — 안드로이드 점검 99번에서
+  // 에뮬레이터로 확인하고 뒤집음, 12-21).
+  test('영구 거절은 꺼짐으로 본다', () {
+    expect(osPushAllowedFor(AuthorizationStatus.deniedPermanently), isFalse);
   });
 
   test('상태는 다섯 가지다(새로 생기면 어떻게 볼지 정해야 한다)', () {
     expect(AuthorizationStatus.values, hasLength(5));
   });
 
-  // FCM에 묻는 쪽은 플랫폼이 있어야 돌아서 테스트가 못 닿는다. 그쪽이 이
-  // 함수를 거치는지만 글자로 본다.
+  // FCM에 묻는 쪽(아이폰)은 플랫폼이 있어야 돌아서 테스트가 못 닿는다. 그쪽이
+  // 이 함수를 거치는지만 글자로 본다. 안드로이드 길은
+  // `test/features/community/os_push_settings_test.dart`가 본다.
   test('FCM에 물은 답을 이 함수로 바꾼다', () {
     final source = File(
             'lib/features/community/notification/presentation/notification_settings_screen.dart')
         .readAsStringSync();
-    final at = source.indexOf('static Future<bool?> _askFcm()');
+    expect(source,
+        contains('static Future<bool?> _askFcm() => askOsPushAllowed();'));
+    final at = source.indexOf('Future<bool?> askOsPushAllowed(');
     expect(at, greaterThan(0));
-    final body = source.substring(at, source.indexOf('\n  }', at));
-    expect(body,
-        contains('return osPushAllowedFor(settings.authorizationStatus);'));
+    final body = source.substring(at, source.indexOf('\n}\n', at));
+    expect(body, contains('return osPushAllowedFor(status);'));
     expect(body, isNot(contains('switch')));
   });
 }
