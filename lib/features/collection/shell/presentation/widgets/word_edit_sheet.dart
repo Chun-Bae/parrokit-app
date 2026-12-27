@@ -606,8 +606,10 @@ class _WordEditSheetState extends State<WordEditSheet> {
           ..._exampleTexts,
           ..._exampleMeanings,
         ]),
-        builder: (context, child) =>
-            DraftPopScope(hasDraft: _changed, child: child!),
+        builder: (context, child) => DraftPopScope(
+            hasDraft: _changed,
+            filling: _filling || _fillingExamples,
+            child: child!),
         child: _sheet(context),
       );
 

@@ -2591,7 +2591,10 @@ class _AddWordSheetState extends State<AddWordSheet> {
         ..._exampleMeanings,
       ]),
       builder: (context, child) => DraftPopScope(
-          hasDraft: _hasDraft, onDiscard: _keeper.finish, child: child!),
+          hasDraft: _hasDraft,
+          filling: filling || fillingExamples,
+          onDiscard: _keeper.finish,
+          child: child!),
       child: Padding(
         padding:
             EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),

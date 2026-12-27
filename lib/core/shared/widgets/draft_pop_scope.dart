@@ -27,6 +27,34 @@ Future<bool> confirmDiscardDraft(BuildContext context) async {
   return discard ?? false;
 }
 
+/// 자동 채우기(뜻·발음·예문 생성)가 도는 중에 나갈지 묻는다. 나가면 true.
+///
+/// 채우는 동안에는 아직 달라진 칸이 없어 묻지 않고 닫혔다. 하루 횟수나 패롯은
+/// 쓰였는데 받은 예문은 닫힌 창과 함께 사라졌다(사용자 제보 2026-12-28).
+Future<bool> confirmLeaveWhileFilling(BuildContext context) async {
+  final leave = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('채우는 중이에요'),
+      content: const Text('지금 나가면 채운 것을 받지 못해요.'),
+      actions: [
+        TextButton(
+          key: const ValueKey('fill-leave'),
+          onPressed: () => Navigator.pop(dialogContext, true),
+          child:
+              Text('나가기', style: TextStyle(color: dialogContext.tokens.danger)),
+        ),
+        TextButton(
+          key: const ValueKey('fill-wait'),
+          onPressed: () => Navigator.pop(dialogContext, false),
+          child: const Text('기다리기'),
+        ),
+      ],
+    ),
+  );
+  return leave ?? false;
+}
+
 /// 글쓰기 화면(커뮤니티 게시판·질문·투표, 문장 추가)을 감싼다. 쓰던 내용이 있으면 닫기(X)·
 /// 뒤로·밀어서 닫기 때 한 번 묻는다(5차). 예전엔 X 한 번에 쓰던 글이 사라졌다.
 ///
@@ -35,11 +63,15 @@ class DraftPopScope extends StatelessWidget {
   const DraftPopScope({
     super.key,
     required this.hasDraft,
+    this.filling = false,
     this.onDiscard,
     required this.child,
   });
 
   final bool hasDraft;
+
+  /// 자동 채우기가 도는 중인지. 그동안에는 적은 것이 없어도 닫을 때 묻는다.
+  final bool filling;
 
   /// '버리기'를 골랐다. 화면이 닫히기 전에 부른다.
   final VoidCallback? onDiscard;
@@ -48,11 +80,12 @@ class DraftPopScope extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: !hasDraft,
+      canPop: !hasDraft && !filling,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
         final navigator = Navigator.of(context);
-        if (!await confirmDiscardDraft(context)) return;
+        final ask = filling ? confirmLeaveWhileFilling : confirmDiscardDraft;
+        if (!await ask(context)) return;
         onDiscard?.call();
         navigator.pop();
       },

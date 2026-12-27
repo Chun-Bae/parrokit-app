@@ -2342,6 +2342,7 @@ class _SentenceEditDialogState extends State<SentenceEditDialog> {
   @override
   Widget build(BuildContext context) => DraftPopScope(
         hasDraft: _changed,
+        filling: _filling,
         // 자판 자리는 여기서 비운다. 대화상자에 맡기면 0.1초 뒤에야 줄어들어서,
         // 자판이 한 번에 올라오면 적는 칸이 그 사이에 가려진 채 남는다.
         child: Padding(
