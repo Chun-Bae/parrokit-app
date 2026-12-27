@@ -50,6 +50,20 @@ void main() {
     expect(find.text('뜻이 비어 있는 단어 1개는 뺐어요'), findsOneWidget);
   });
 
+  // 제목 아래의 한 줄, '어떤 단어로' 아래의 풀이, 정답지 스위치 아래의 한 줄이
+  // 있었다. 제목·단추·맨 아래 줄이 이미 하는 말이라 뺐다(군더더기 덜기, 12-28).
+  testWidgets('풀이 글은 조건을 골랐을 때의 한마디만 둔다', (tester) async {
+    await _pump(tester, words);
+    expect(find.textContaining('A4 시험지를 만들어'), findsNothing);
+    expect(find.textContaining('고르지 않으면'), findsNothing);
+    expect(find.textContaining('정답 페이지를 따로'), findsNothing);
+    expect(find.text('고른 조건에 모두 맞는 단어만 넣어요.'), findsNothing);
+
+    await tester.tap(find.text('직접 넣은 단어'));
+    await tester.pump();
+    expect(find.text('고른 조건에 모두 맞는 단어만 넣어요.'), findsOneWidget);
+  });
+
   testWidgets('정답지를 끄면 정답 장수가 빠진다', (tester) async {
     await _pump(tester, words);
     await tester

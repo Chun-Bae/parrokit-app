@@ -226,8 +226,9 @@ class _WordTestMakerSheetState extends State<WordTestMakerSheet> {
                   Text('단어 시험지 만들기',
                       style: context.texts.titleLarge
                           .copyWith(fontWeight: FontWeight.w800)),
-                  const SizedBox(height: 4),
-                  Text('모은 단어로 A4 시험지를 만들어 인쇄하거나 파일로 보내요.', style: muted),
+                  // 제목 아래에 '모은 단어로 A4 시험지를 만들어 인쇄하거나 파일로
+                  // 보내요.'가 있었다. 제목과 아래 두 단추가 하는 말이라 뺐다(군더더기
+                  // 덜기, 12-28).
                   section(
                     '언어',
                     chips<LearningLanguage>(
@@ -251,8 +252,12 @@ class _WordTestMakerSheetState extends State<WordTestMakerSheet> {
                     ),
                   section(
                     '어떤 단어로',
+                    // 아무것도 안 골랐을 때의 풀이('고르지 않으면 모든 단어에서
+                    // 뽑아요…')는 뺐다. 맨 아래 '맞는 단어 N개'가 같은 것을 수로
+                    // 보여 준다(군더더기 덜기, 12-28). 고른 뒤의 한마디는 여럿이
+                    // '모두' 맞아야 한다는 것이라 남긴다.
                     hint: options.filters.isEmpty
-                        ? '고르지 않으면 모든 단어에서 뽑아요. 여러 개를 고르면 모두 맞는 단어만 넣어요.'
+                        ? null
                         : '고른 조건에 모두 맞는 단어만 넣어요.',
                     Wrap(
                       spacing: 7,
@@ -305,8 +310,9 @@ class _WordTestMakerSheetState extends State<WordTestMakerSheet> {
                   SwitchListTile.adaptive(
                     key: const ValueKey('word-test-answer-key'),
                     contentPadding: EdgeInsets.zero,
+                    // 아래에 '시험지 뒤에 정답 페이지를 따로 붙여요'가 있었다. 이름이
+                    // 같은 말이고, 맨 아래 줄이 '+ 정답 N장'으로 보여 준다.
                     title: const Text('정답지 붙이기'),
-                    subtitle: Text('시험지 뒤에 정답 페이지를 따로 붙여요', style: muted),
                     value: options.includeAnswerKey,
                     onChanged: (v) => _set(_with(includeAnswerKey: v)),
                   ),
