@@ -25,6 +25,7 @@ import 'package:parrokit/features/collection/shell/presentation/widgets/word_exa
 import 'package:parrokit/core/content/assist_error_note.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
+import 'package:parrokit/core/content/parrot_xp_day.dart';
 import 'package:parrokit/core/shared/widgets/assist_icon.dart';
 import 'package:parrokit/core/shared/widgets/assist_fill_button.dart';
 import 'package:parrokit/core/content/assist_usage_text.dart';
@@ -442,7 +443,14 @@ class _WordEditSheetState extends State<WordEditSheet> {
         // 고치기 창은 예문마다 출처 칸을 함께 든다.
         onAppend: () => _exampleSources.add(''),
       );
-      if (suggestion.examples.isEmpty) note = exampleFillFailedNote;
+      if (suggestion.examples.isEmpty) {
+        note = exampleFillFailedNote;
+      } else {
+        // 예문을 채우면 경험치를 준다(12-28). 받았으면 단추 아래에 적는다.
+        final got =
+            await grantWordActivityXp(widget.accountId, wordExampleFillXp);
+        if (got.gain > 0) note = xpEarnedText(got.gain);
+      }
     } catch (e) {
       note = assistErrorNote(e, fallback: exampleFillFailedNote);
     } finally {

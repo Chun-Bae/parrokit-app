@@ -1751,7 +1751,14 @@ class _AddWordSheetState extends State<AddWordSheet> {
         meanings: _exampleMeanings,
         maxCount: examplesMaxCount,
       );
-      if (suggestion.examples.isEmpty) note = exampleFillFailedNote;
+      if (suggestion.examples.isEmpty) {
+        note = exampleFillFailedNote;
+      } else {
+        // 예문을 채우면 경험치를 준다(12-28). 받았으면 단추 아래에 적는다.
+        final got =
+            await grantWordActivityXp(widget.accountId, wordExampleFillXp);
+        if (got.gain > 0) note = xpEarnedText(got.gain);
+      }
     } catch (e) {
       note = assistErrorNote(e, fallback: exampleFillFailedNote);
     } finally {
@@ -2846,8 +2853,29 @@ class _WordReviewSheetState extends State<WordReviewSheet>
     });
     SecondTapGuard.hold();
     _syncProgress();
+    // 맞힌 답에는 경험치도 준다(12-28). 되돌렸다가 다시 고른 답에는 또 주지 않는다.
+    if (!redo && known) _earnXp();
     if (!redo) await _takeReward(word);
     await _celebrate();
+  }
+
+  /// 이 창에서 받은 경험치. 크래커 아래에 적는다.
+  int earnedXp = 0;
+
+  void _earnXp() {
+    unawaited(grantWordActivityXp(widget.accountId, wordReviewAnswerXp)
+        .then((got) async {
+      if (!mounted || got.gain <= 0) return;
+      setState(() => earnedXp += got.gain);
+      final level = got.level;
+      if (level == null) return;
+      showNotice(parrotLevelUpText(level));
+      final bundle = await grantLevelRewards(context, widget.accountId);
+      if (bundle > 0) {
+        showNotice(
+            '${parrotLevelUpText(level)} · ${levelBundleEarned(bundle)}');
+      }
+    }));
   }
 
   /// 답하지 않고 이 단어를 복습에서 뺀다. 푼 것이 아니니 크래커는 없다.
@@ -3111,6 +3139,13 @@ class _WordReviewSheetState extends State<WordReviewSheet>
                         const SizedBox(height: 6),
                         Text(practiceRewardEarned(earnedCrackers),
                             key: const ValueKey('review-earned-crackers'),
+                            style: context.texts.labelLarge
+                                .copyWith(color: context.tokens.primary)),
+                      ],
+                      if (earnedXp > 0) ...[
+                        const SizedBox(height: 4),
+                        Text(xpEarnedText(earnedXp),
+                            key: const ValueKey('review-earned-xp'),
                             style: context.texts.labelLarge
                                 .copyWith(color: context.tokens.primary)),
                       ],

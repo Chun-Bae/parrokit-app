@@ -26,6 +26,7 @@ class WordTypingSheet extends StatefulWidget {
     this.language = '',
     this.onPlayed,
     this.onWrongAnswer,
+    this.onFinished,
   });
 
   final String title;
@@ -48,6 +49,10 @@ class WordTypingSheet extends StatefulWidget {
 
   /// 틀렸을 때 그 단어의 id로 부른다. 여는 쪽이 오늘 복습에 올린다.
   final void Function(String wordId)? onWrongAnswer;
+
+  /// 한 판을 끝까지 했을 때 한 번 부른다. 틀린 문제를 다시 풀어 또 끝나도 다시
+  /// 부르지 않는다. 여는 쪽이 경험치를 준다(12-28).
+  final VoidCallback? onFinished;
 
   @override
   State<WordTypingSheet> createState() => _WordTypingSheetState();
@@ -90,6 +95,8 @@ class _WordTypingSheetState extends State<WordTypingSheet> with NoticeState {
   final Set<String> _played = {};
 
   bool get done => index >= queue.length;
+
+  bool _finishTold = false;
 
   /// 한 문제라도 답했고 아직 끝나지 않았다. 이때 닫으면 한 번 묻는다.
   bool get inProgress => !done && (index > 0 || correct != null);
@@ -279,6 +286,10 @@ class _WordTypingSheetState extends State<WordTypingSheet> with NoticeState {
     // 판이 끝나면 결과를 읽어 준다. 화면 읽기는 새로 뜬 결과를 스스로 읽지 않는다.
     if (done) {
       announceWordGame(context, _resultTitle);
+      if (!_finishTold) {
+        _finishTold = true;
+        widget.onFinished?.call();
+      }
       return;
     }
     // 자판을 내려 둔 채 넘어가도 다음 문제에서는 다시 올린다. 글자를 골라 적는

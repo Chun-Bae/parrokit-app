@@ -79,7 +79,9 @@ void main() {
     Future<int> xp() async =>
         (await SharedPreferences.getInstance()).getInt(parrotXpKey('guest')) ??
         0;
-    await addParrotXp('guest', 12);
+    // 맞힌 답마다 1씩도 들어온다(12-28). 열 개째에 Lv.2(15)가 되게 2에서 시작한다.
+    await addParrotXp('guest', 2);
+    const each = wordReviewAnswerXp;
     final words = [for (var i = 0; i < 30; i++) _word('w$i', 'word$i')];
     for (var start = 0; start < 8; start += 4) {
       await open(tester, words.sublist(start));
@@ -88,18 +90,18 @@ void main() {
       }
       await close(tester);
     }
-    expect(await xp(), 12, reason: '여덟 개째');
+    expect(await xp(), 2 + 8 * each, reason: '여덟 개째');
     await open(tester, words.sublist(8));
     await answer(tester, 'review-known');
-    expect(await xp(), 12, reason: '아홉 개째');
+    expect(await xp(), 2 + 9 * each, reason: '아홉 개째');
     await answer(tester, 'review-known');
-    expect(await xp(), 12 + firstWordsXp, reason: '열 개째');
+    expect(await xp(), 2 + 10 * each + firstWordsXp, reason: '열 개째');
     // 그 3으로 레벨이 올랐으면 복습 창 안에서 알린다. 전에는 말없이 올랐다.
     expect(find.text(parrotLevelUpText(2)), findsOneWidget);
     expect(find.byKey(const ValueKey('reveal-word')), findsOneWidget,
         reason: '하던 복습을 막지 않는다');
     await answer(tester, 'review-known');
-    expect(await xp(), 12 + firstWordsXp, reason: '하루에 한 번만');
+    expect(await xp(), 2 + 11 * each + firstWordsXp, reason: '묶음 몫은 하루에 한 번만');
     await tester.pump(const Duration(seconds: 5));
     expect(find.text(parrotLevelUpText(2)), findsNothing);
     await close(tester);

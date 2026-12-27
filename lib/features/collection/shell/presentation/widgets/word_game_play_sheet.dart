@@ -3,6 +3,8 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import 'package:parrokit/core/content/my_word_store.dart';
+import 'package:parrokit/core/content/parrot_xp_day.dart';
+import 'package:parrokit/core/content/speaking_xp.dart';
 import 'package:parrokit/core/content/word_game.dart';
 import 'package:parrokit/core/content/word_match_record.dart';
 import 'package:parrokit/core/content/word_review_store.dart';
@@ -11,6 +13,8 @@ import 'package:parrokit/core/shared/theme/app_spacing.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/core/shared/utils/short_screen.dart';
+import 'package:parrokit/core/shared/utils/show_toast.dart';
+import 'package:parrokit/core/state/parrot_level_grant.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
 import 'package:parrokit/core/shared/widgets/second_tap_guard.dart';
 import 'package:parrokit/core/shared/widgets/speak_controls.dart';
@@ -71,6 +75,9 @@ Future<void> openWordGames(
           // 짝 맞추기는 틀린 뒤 짝을 지을 때 부른다. 맞힌 것으로 안 센다.
           right: !missed.remove(wordId),
           notify: false));
+  // 한 판을 끝까지 했는지. 끝까지 했으면 닫힌 뒤에 경험치를 준다(12-28).
+  var finished = false;
+  void onFinished() => finished = true;
   final title = start.game.title;
   // 짝 맞추기는 지난 가장 빠른 기록과 견준다. 적어 둔 것을 먼저 읽는다.
   final pairs = start.cards.length ~/ 2;
@@ -92,6 +99,7 @@ Future<void> openWordGames(
           cards: start.cards,
           onPlayed: onPlayed,
           onWrongAnswer: onWrong,
+          onFinished: onFinished,
           bestSeconds: best,
           onBest: (seconds) => WordMatchRecordStore.save(
               accountId: accountId,
@@ -109,6 +117,7 @@ Future<void> openWordGames(
           spelling: start.game == WordGame.typeSpelling,
           onPlayed: onPlayed,
           onWrongAnswer: onWrong,
+          onFinished: onFinished,
         );
       }
       return WordGamePlaySheet(
@@ -117,6 +126,7 @@ Future<void> openWordGames(
         language: language,
         onPlayed: onPlayed,
         onWrongAnswer: onWrong,
+        onFinished: onFinished,
       );
     },
   );
@@ -124,6 +134,22 @@ Future<void> openWordGames(
   // 알린다 - 단어 탭의 D-day와 오늘 복습할 단어 수가 그때 바뀐다.
   final written = await Future.wait(writes);
   if (written.contains(true)) WordReviewStore.notifyChanged();
+  if (finished && context.mounted) await _grantGameXp(context, accountId);
+}
+
+/// 게임 한 판을 끝낸 경험치. 창이 닫힌 뒤라 알림이 가리지 않는다. 오늘 몫을 다
+/// 썼으면 아무것도 하지 않는다.
+Future<void> _grantGameXp(BuildContext context, String accountId) async {
+  final got = await grantWordActivityXp(accountId, wordGameXp);
+  if (got.gain <= 0) return;
+  final level = got.level;
+  if (level == null) {
+    showToast(xpEarnedText(got.gain));
+    return;
+  }
+  showToast('${xpEarnedText(got.gain)} · ${parrotLevelUpText(level)}',
+      hold: true);
+  if (context.mounted) await grantLevelRewards(context, accountId);
 }
 
 /// 지금 적혀 있는 복습 기록. 읽지 못하면 [known](단어 탭이 마지막으로 읽은
@@ -146,6 +172,7 @@ class WordGamePlaySheet extends StatefulWidget {
     this.language = '',
     this.onPlayed,
     this.onWrongAnswer,
+    this.onFinished,
     this.random,
   });
 
@@ -165,6 +192,10 @@ class WordGamePlaySheet extends StatefulWidget {
   /// 틀린 답을 골랐을 때 그 단어의 id로 부른다. 여는 쪽이 그 단어를 오늘
   /// 복습에 올린다. 있으면 결과 화면이 올려 두었다고 알린다.
   final void Function(String wordId)? onWrongAnswer;
+
+  /// 한 판을 끝까지 했을 때 한 번 부른다. 틀린 문제를 다시 풀어 또 끝나도 다시
+  /// 부르지 않는다. 여는 쪽이 경험치를 준다(12-28).
+  final VoidCallback? onFinished;
 
   @override
   State<WordGamePlaySheet> createState() => _WordGamePlaySheetState();
@@ -201,6 +232,13 @@ class _WordGamePlaySheetState extends State<WordGamePlaySheet>
   final Set<String> _played = {};
 
   bool get done => index >= queue.length;
+
+  bool _finishTold = false;
+  void _tellFinished() {
+    if (_finishTold) return;
+    _finishTold = true;
+    widget.onFinished?.call();
+  }
 
   /// 한 문제라도 답했고 아직 끝나지 않았다. 이때 닫으면 한 번 묻는다.
   bool get inProgress => !done && (index > 0 || picked != null);
@@ -243,7 +281,10 @@ class _WordGamePlaySheetState extends State<WordGamePlaySheet>
     });
     SecondTapGuard.hold();
     // 판이 끝나면 결과를 읽어 준다. 화면 읽기는 새로 뜬 결과를 스스로 읽지 않는다.
-    if (done) announceWordGame(context, _resultTitle);
+    if (done) {
+      announceWordGame(context, _resultTitle);
+      _tellFinished();
+    }
     rewindWordGameScroll(this, _scroll);
   }
 

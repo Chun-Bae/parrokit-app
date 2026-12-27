@@ -7,7 +7,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/content/my_word_store.dart';
+import 'package:parrokit/core/content/parrot_xp_day.dart';
 import 'package:parrokit/core/content/practice_reward.dart';
+import 'package:parrokit/core/content/speaking_xp.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/word_collection_preview.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
@@ -131,6 +133,27 @@ void main() {
       await answer(tester, 'review-known');
 
       expect(celebrationText(tester), practiceRewardEarned(15));
+    });
+
+    // 사용자 요청(12-28): "복습할때도 알아요 눌러도 경험치 안오르는 거 같음".
+    testWidgets("'알아요'·'쉬워요'에는 경험치도 주고 '다시'에는 주지 않는다", (tester) async {
+      await openWith(
+          tester,
+          [_word('a', 'subtle'), _word('b', 'vivid'), _word('c', 'brittle')],
+          (_, __) async => const RewardGrant(crackers: 1));
+
+      await answer(tester, 'review-again');
+      await answer(tester, 'review-known');
+      await answer(tester, 'review-easy');
+
+      expect(
+          tester
+              .widget<Text>(find.byKey(const ValueKey('review-earned-xp')))
+              .data,
+          xpEarnedText(2 * wordReviewAnswerXp));
+      // 오늘 첫 묶음을 끝낸 몫(하루 한 번)도 같이 들어온다.
+      expect(
+          await loadParrotXp('guest'), 2 * wordReviewAnswerXp + firstWordsXp);
     });
 
     // 전에는 인터넷이 끊긴 채 마치면 크래커 줄이 그냥 안 보였다(손님 눈 목록

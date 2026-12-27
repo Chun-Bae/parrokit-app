@@ -5,6 +5,7 @@
 // 적어 둔 것은 없는 것으로 본다.
 
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -39,6 +40,28 @@ bool finishesWordBatch({
   required int dueInWindow,
 }) =>
     answeredToday >= wordReviewXpCount || answeredInWindow >= dueInWindow;
+
+// 단어로 하는 일에 주는 XP(사용자 요청 2026-12-28: "단어 게임할 때마다 경험치좀
+// 오르게 하자 … 복습할때도 알아요 눌러도 … 단어에 예문 채울때도").
+//
+// 전에는 XP가 하루에 한 번 생기는 일에만 붙어, 게임을 몇 판을 해도 막대가 그대로
+// 였다. 셋을 합쳐 하루에 받는 수를 [wordActivityDailyXp]로 묶는다 - 복습할 단어가
+// 수백 개인 사람이 '알아요'만 눌러 레벨을 올리지 못하게.
+
+/// 단어 게임 한 판을 끝까지 했을 때.
+const int wordGameXp = 2;
+
+/// 단어 복습에서 '알아요'·'쉬워요'로 답했을 때('다시'는 없다).
+const int wordReviewAnswerXp = 1;
+
+/// 단어에 예문을 채웠을 때(예문 생성 한 번).
+const int wordExampleFillXp = 1;
+
+/// 위 셋을 합쳐 하루에 받는 가장 많은 XP.
+const int wordActivityDailyXp = 20;
+
+/// 받은 XP를 적는 말.
+String xpEarnedText(int gain) => '경험치 +$gain';
 
 /// 하루를 가르는 열쇠. 한국 자정 기준으로 앱의 다른 하루치와 같다.
 String parrotXpDay(DateTime now) => kstDayKey(now);
@@ -84,6 +107,46 @@ class ParrotXpDay {
       return false;
     }
   }
+
+  /// 하루 [cap]까지인 몫 [what]에서 [want]만큼 받는다. 실제로 받은 수를 적어 두고
+  /// 돌려준다(몫이 모자라면 남은 만큼, 다 썼거나 못 적으면 0).
+  static Future<int> take(
+    String accountId,
+    String what, {
+    required int want,
+    required int cap,
+    DateTime? now,
+  }) async {
+    final at = now ?? DateTime.now();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final today = await _read(prefs, accountId, at);
+      final used = (today[what] as num?)?.toInt() ?? 0;
+      final got = math.min(want, cap - used);
+      if (got <= 0) return 0;
+      final next = {...today, 'day': parrotXpDay(at), what: used + got};
+      return await prefs.setString(key(accountId), jsonEncode(next)) ? got : 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+}
+
+/// 단어로 하는 일의 XP를 준다. 오늘 남은 몫 안에서 실제로 준 수([gain])와, 그것으로
+/// 레벨이 올랐으면 오른 레벨을 돌려준다. 몫을 다 썼으면 0이다.
+Future<({int gain, int? level})> grantWordActivityXp(
+  String accountId,
+  int want, {
+  DateTime? now,
+}) async {
+  final gain = await ParrotXpDay.take(accountId, 'wordXp',
+      want: want, cap: wordActivityDailyXp, now: now);
+  if (gain <= 0) return (gain: 0, level: null);
+  final total = await grantParrotXp(accountId, gain);
+  return (
+    gain: gain,
+    level: total == null ? null : levelReached(total: total, gain: gain),
+  );
 }
 
 /// 하루 첫 따라 말하기면 적어 두고 true. 두 번째부터는 false다.

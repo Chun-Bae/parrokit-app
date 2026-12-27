@@ -28,6 +28,7 @@ class WordMatchSheet extends StatefulWidget {
     required this.cards,
     this.onPlayed,
     this.onWrongAnswer,
+    this.onFinished,
     this.bestSeconds,
     this.onBest,
     this.now = DateTime.now,
@@ -58,6 +59,10 @@ class WordMatchSheet extends StatefulWidget {
   /// 짝을 잘못 지었을 때 두 카드의 단어 id로 한 번씩 부른다. 여는 쪽이 오늘
   /// 복습에 올린다.
   final void Function(String wordId)? onWrongAnswer;
+
+  /// 한 판을 끝까지 했을 때 한 번 부른다. 틀린 문제를 다시 풀어 또 끝나도 다시
+  /// 부르지 않는다. 여는 쪽이 경험치를 준다(12-28).
+  final VoidCallback? onFinished;
 
   @override
   State<WordMatchSheet> createState() => _WordMatchSheetState();
@@ -161,7 +166,10 @@ class _WordMatchSheetState extends State<WordMatchSheet> {
         }
       });
       // 마지막 카드 자리에 결과의 단추가 들어선다.
-      if (done) SecondTapGuard.hold();
+      if (done) {
+        SecondTapGuard.hold();
+        widget.onFinished?.call();
+      }
       wordGameHaptic(correct: true);
       // 마지막 짝이면 짝을 지었다는 말 대신 결과를 읽어 준다.
       announceWordGame(
