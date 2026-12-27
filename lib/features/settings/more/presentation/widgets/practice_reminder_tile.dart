@@ -494,16 +494,15 @@ class _PracticeReminderSheetState extends State<PracticeReminderSheet>
                   child: const Text(reminderPhoneOnLabel),
                 ),
               ])
-            else
+            // 꺼져 있을 때는 '켜면 정한 때에 따라 말할 문장을 알려 줘요'라고
+            // 적었다. 이름과 아래 네 칸이 하는 말이라 뺐다(군더더기 덜기, 12-28).
+            else if (settings.enabled)
               Text(
-                settings.enabled
-                    ? _endProblem ??
-                        '${settings.whenLabelFor(use24: MediaQuery.alwaysUse24HourFormatOf(context))} ${_words ? reminderWordsHint : settings.pick.hint}'
-                    : '켜면 정한 때에 따라 말할 문장을 알려 줘요',
+                _endProblem ??
+                    '${settings.whenLabelFor(use24: MediaQuery.alwaysUse24HourFormatOf(context))} ${_words ? reminderWordsHint : settings.pick.hint}',
                 style: context.texts.bodySmall.copyWith(
-                    color: settings.enabled && _endProblem != null
-                        ? cs.error
-                        : cs.onSurfaceVariant),
+                    color:
+                        _endProblem != null ? cs.error : cs.onSurfaceVariant),
               ),
             const SizedBox(height: 12),
             Opacity(

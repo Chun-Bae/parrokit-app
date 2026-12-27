@@ -395,9 +395,11 @@ void main() {
   });
 
   group('꺼져 있을 때', () {
-    testWidgets('무엇을 하는지 적고, 아래 칸들은 눌리지 않는다', (tester) async {
+    // 전에는 스위치 아래에 '켜면 정한 때에 따라 말할 문장을 알려 줘요'라고
+    // 적었다. 이름과 아래 네 칸이 하는 말이라 뺐다(군더더기 덜기, 12-28).
+    testWidgets('풀이 글은 없고, 아래 칸들은 눌리지 않는다', (tester) async {
       await open(tester, enabled: false);
-      expect(find.text('켜면 정한 때에 따라 말할 문장을 알려 줘요'), findsOneWidget);
+      expect(find.textContaining('켜면 정한 때에'), findsNothing);
 
       await tester.tap(find.byKey(const ValueKey('practice-reminder-pick')),
           warnIfMissed: false);
