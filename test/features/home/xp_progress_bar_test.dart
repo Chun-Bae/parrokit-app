@@ -133,7 +133,8 @@ void main() {
 
   testWidgets('레벨 배지는 Lv.N 한 덩어리로 적는다', (tester) async {
     await tester.pumpWidget(const MaterialApp(
-      home: Scaffold(body: Center(child: LevelBadge(level: 3, color: Colors.blue))),
+      home: Scaffold(
+          body: Center(child: LevelBadge(level: 3, color: Colors.blue))),
     ));
     // 화면 읽기와 다른 테스트가 이 글자로 찾는다.
     expect(find.text('Lv.3'), findsOneWidget);
@@ -150,7 +151,9 @@ void main() {
     expect(stage, contains('LevelBadge('));
     // 숫자 줄은 막대 아래에서 빠지고 말풍선 글이 됐다. 최고 레벨이면 숫자 대신
     // '최고 레벨'(2026-12-02).
-    expect(stage, contains("label: !xpReady"));
+    // 같은 글을 레벨 창도 적는다(12-27). 막대와 창이 `xpLabel` 하나를 쓴다.
+    expect(stage, contains("label: xpLabel"));
+    expect(stage, contains("String get xpLabel => !xpReady"));
     expect(stage, contains("최고 레벨 · 누적"));
     // 5px 막대로 되돌아가지 않는다.
     expect(stage.contains('LinearProgressIndicator('), isFalse);

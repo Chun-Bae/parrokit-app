@@ -49,7 +49,6 @@ import 'package:parrokit/core/shared/theme/han_shape.dart';
 import 'package:parrokit/core/app/config/app_config.dart';
 import 'package:parrokit/core/content/learning_languages.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
-import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
 import 'package:parrokit/core/shared/widgets/currency_icon.dart';
 import 'package:parrokit/core/content/speaking_xp.dart';
 import 'package:parrokit/core/content/parrot_xp_day.dart';
@@ -93,7 +92,6 @@ class StageMemory {
       _of.putIfAbsent(accountId, StageMemory._);
 
   bool paused = false;
-  bool soundOn = true;
 
   /// 언어마다 마지막에 보인 문장 id.
   final sentenceIds = <String, String>{};
@@ -171,12 +169,6 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
   bool reduceMotion = false;
   bool awaitingResponse = false;
   bool completingResponse = false;
-  late bool soundOn = memory.soundOn;
-
-  /// '문장 설정' 버튼의 주황 점. 예전엔 늘 켜져 있어 아무 뜻이 없었다(5차).
-  /// 아직 한 번도 열지 않았을 때만 보여 새 기능이 있다고 알린다.
-  bool phraseSettingsSeen = true;
-  static const phraseSettingsSeenKey = 'parrokit.home.phrase_settings_seen.v1';
 
   /// 하단 "반복 듣기" 아이콘이 켜져 있을 때만 앵무새가 소리 내어 말한다.
   bool listenMode = false;
@@ -332,9 +324,7 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
 
   /// 지금 무대의 모습을 들고 있는다. 탭을 다녀오면 여기서 잇는다.
   void _remember() {
-    memory
-      ..paused = paused
-      ..soundOn = soundOn;
+    memory.paused = paused;
     if (findingPlace) return;
     final id = sentenceForPhrase(phrase)?.id;
     if (id != null) memory.sentenceIds[widget.language] = id;
@@ -392,7 +382,6 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
         readMeaning = prefs.getBool(readMeaningKey) ?? false;
         keepAway = prefs.getBool(keepAwayKey) ?? false;
         playOrder = _PlayOrder.fromName(prefs.getString(playOrderKey));
-        phraseSettingsSeen = prefs.getBool(phraseSettingsSeenKey) ?? false;
         // 이 폰에 없고 서버 기록도 아직 못 받았으면 모르는 것이다.
         xpReady = loadedXp > 0 ||
             ProgressCloudSync.instance.waiting.value != widget.accountId;
@@ -402,8 +391,10 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
     }
   }
 
+  /// 말하기 설정 창. 바꾸는 즉시 쓰고 적어 둔다. 전에는 '저장'을 눌러야 했고,
+  /// 창 밖을 눌러 닫으면 바꾼 것이 말없이 버려졌다(군더더기 덜기, 12-27).
   Future<void> showSpeakingSettings() async {
-    final next = await whilePaused(() => showDialog<_SpeakingSettings>(
+    await whilePaused<void>(() => showDialog<void>(
           context: context,
           builder: (context) => _SpeakingSettingsDialog(
               initialGap: gapSeconds,
@@ -411,9 +402,13 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
               initialReadMeaning: readMeaning,
               initialKeepAway: keepAway,
               initialCountListen: countListen,
-              initialAutoListen: autoListen),
+              initialAutoListen: autoListen,
+              onChanged: _useSpeakingSettings),
         ));
-    if (!mounted || next == null) return;
+  }
+
+  void _useSpeakingSettings(_SpeakingSettings next) {
+    if (!mounted) return;
     setState(() {
       gapSeconds = next.gap;
       slowSpeech = next.slow;
@@ -422,6 +417,10 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
       countListen = next.countListen;
       autoListen = next.autoListen;
     });
+    unawaited(_saveSpeakingSettings(next));
+  }
+
+  Future<void> _saveSpeakingSettings(_SpeakingSettings next) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setDouble(gapKey, next.gap);
@@ -430,7 +429,7 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
       await prefs.setBool(keepAwayKey, next.keepAway);
       await prefs.setBool(countListenKey, next.countListen);
       await prefs.setBool(autoListenKey, next.autoListen);
-    } catch (_) {/* 저장하지 못해도 이번 실행에서는 바뀐 설정을 쓴다. */}
+    } catch (_) {/* 적어 두지 못해도 이번 실행에서는 바뀐 설정을 쓴다. */}
   }
 
   /// 성취 XP를 준다(5차 566).
@@ -665,7 +664,7 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
         meaningOf != null ? _meaningLocale : _ttsLocales[widget.language];
     if (locale == null || _noVoiceTold.contains(locale)) return;
     if (!await ttsVoiceNotDownloaded(tts, locale)) return;
-    if (!mounted || !listenMode || !soundOn) return;
+    if (!mounted || !listenMode) return;
     if (_noVoiceTold.add(locale)) showToast(ttsVoiceNotDownloadedHint);
   }
 
@@ -779,7 +778,7 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
   }
 
   Future<void> speakPhrase() async {
-    if (!ttsReady || !soundOn || !listenMode || !hasSpeakablePhrase) return;
+    if (!ttsReady || !listenMode || !hasSpeakablePhrase) return;
     unawaited(CallState.refresh());
     if (heldByCall) return;
     final locale = _ttsLocales[widget.language];
@@ -833,23 +832,17 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
     if (ttsReady && !away.active) unawaited(tts.stop());
   }
 
-  void setSound(bool on) {
-    setState(() => soundOn = on);
-    if (on) _noVoiceTold.clear();
-    applyVoiceSetting();
-  }
-
   void setListenMode(bool on) {
     setState(() => listenMode = on);
     if (on) _noVoiceTold.clear();
     applyVoiceSetting();
   }
 
-  /// 소리/듣기 모드가 바뀌면 지금 말풍선에 맞춰 음성을 켜거나 끈다.
+  /// 듣기 모드가 바뀌면 지금 말풍선에 맞춰 음성을 켜거나 끈다.
   void applyVoiceSetting() {
     _remember();
     _holdScreen();
-    if (soundOn && listenMode) {
+    if (listenMode) {
       if (animation.isAnimating && !awaitingResponse) unawaited(speakPhrase());
       return;
     }
@@ -940,7 +933,7 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
   /// 화면이 꺼졌거나 앱을 내렸다. 듣고 있었으면 소리로 이어 간다.
   void _goAway() {
     if (!keepAway || !ParrotAway.supported || away.active) return;
-    if (!ttsReady || !soundOn || !listenMode || !visible) return;
+    if (!ttsReady || !listenMode || !visible) return;
     if (paused || sheetOpen || heldByCall || !hasSpeakablePhrase) return;
     if (mode != _SpeakingMode.automatic) return;
     final locale = _ttsLocales[widget.language];
@@ -997,7 +990,7 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
   /// 이어폰이 빠지면 앵무새도 멈춘다. 스피커로 그대로 말하면 옆 사람이 다 듣는다.
   /// 다시 들으려면 재생을 누른다.
   void _onUnplugged() {
-    if (!mounted || paused || !soundOn || !listenMode) return;
+    if (!mounted || paused || !listenMode) return;
     if (away.active) return; // 재생 카드의 소리가 스스로 멈춘다.
     setState(() => paused = true);
     syncPlayback();
@@ -1006,8 +999,7 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
   /// 전화가 울리거나 통화하는 중이라 소리도 마이크도 쓰지 않고 기다린다.
   /// 말풍선만 나오는 동안은 방해하는 것이 없어 그대로 둔다.
   bool get heldByCall =>
-      CallState.busy.value &&
-      ((soundOn && listenMode) || mode == _SpeakingMode.repeat);
+      CallState.busy.value && (listenMode || mode == _SpeakingMode.repeat);
 
   /// '듣기'와 '따라 말하기'는 켜 두고 손을 안 댄다. 말풍선만 도는 처음 상태는
   /// 사람이 고른 것이 아니라 켜 두지 않는다.
@@ -1019,7 +1011,7 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
           !sheetOpen &&
           !heldByCall &&
           hasSpeakablePhrase &&
-          ((soundOn && listenMode) || mode == _SpeakingMode.repeat));
+          (listenMode || mode == _SpeakingMode.repeat));
 
   void syncPlayback() {
     _remember();
@@ -1052,7 +1044,7 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
   /// 기다리지 않고 바로 내 차례로 넘긴다.
   void onBubbleTick() {
     if (mode != _SpeakingMode.repeat ||
-        (soundOn && listenMode) ||
+        listenMode ||
         awaitingResponse ||
         gapWaiting ||
         pendingAdvance ||
@@ -1148,62 +1140,6 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
     });
     animation.reset();
     syncPlayback();
-  }
-
-  /// 지금 나오는 문장들을 목록으로 열고, 고른 문장을 바로 듣거나 따라 말한다.
-  Future<void> pickPhrase() async {
-    if (!hasSpeakablePhrase) return;
-    final list = phrases;
-    final current = phraseIndex % list.length;
-    final picked = await whilePaused(() => showAppSheet<int>(
-          context: context,
-          builder: (context) => DraggableScrollableSheet(
-            expand: false,
-            initialChildSize: 0.6,
-            minChildSize: 0.35,
-            maxChildSize: 0.9,
-            builder: (context, controller) => Column(children: [
-              Padding(
-                  padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
-                  child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text('문장 목록', style: context.texts.titleMedium))),
-              Expanded(
-                  child: ListView.builder(
-                      key: const ValueKey('phrase-list'),
-                      controller: controller,
-                      itemCount: list.length,
-                      itemBuilder: (context, i) {
-                        final sentence = sentenceForPhrase(list[i]);
-                        // 문장 친밀도. 예전엔 'Lv.2'만 있어 바로 위 내 레벨(Lv.1)과
-                        // 헷갈렸다. 문장 탭과 같이 단계 이름을 붙인다(5차).
-                        final affinity = sentence == null
-                            ? null
-                            : affinityOf(activities[sentence.id] ??
-                                const SentenceActivity());
-                        return ListTile(
-                          selected: i == current,
-                          leading: i == current
-                              ? const Icon(Icons.volume_up_rounded)
-                              : Text('${i + 1}'),
-                          title: Text(list[i]),
-                          subtitle:
-                              sentence == null || sentence.translation.isEmpty
-                                  ? null
-                                  : Text(sentence.translation,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis),
-                          trailing: affinity == null
-                              ? null
-                              : Text('Lv.${affinity.level} ${affinity.name}',
-                                  style: context.texts.labelMedium),
-                          onTap: () => Navigator.pop(context, i),
-                        );
-                      })),
-            ]),
-          ),
-        ));
-    if (picked != null) jumpToPhrase(picked);
   }
 
   void _startFollowing() => unawaited(
@@ -1342,14 +1278,14 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
 
   /// 앵무새가 말할 것이 없을 때 채우는 곳을 연다. 채웠으면 true.
   ///
-  /// 문장은 있는데 다 꺼 둔 것이면 켜는 곳(문장 설정)을 연다(점검 155). 이 언어에
+  /// 문장은 있는데 다 꺼 둔 것이면 켜는 곳(문장 목록)을 연다(점검 155). 이 언어에
   /// 하나도 없으면 첫 문장을 고르게 한다. 전에는 빈 적기 화면이 열려서, 이제 막
   /// 일본어로 바꾼 사람이 일본어 문장을 스스로 써야 했다(손님 눈 목록 49 '츠3',
   /// 12-27). 직접 적기는 왼쪽 '문장 추가'에 그대로 있다.
   Future<bool> fillPhrases() async {
     if (!sentencesLoaded) return false;
     if (allSentences.isNotEmpty) {
-      await showPhraseSettings();
+      await showPhraseList();
       return mounted && hasSpeakablePhrase;
     }
     final picked = await whilePaused(() => openStarterSentences(context,
@@ -1409,19 +1345,20 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
     syncPlayback();
   }
 
-  Future<void> showPhraseSettings() async {
-    if (!phraseSettingsSeen) {
-      setState(() => phraseSettingsSeen = true);
-      unawaited(SharedPreferences.getInstance()
-          .then((prefs) => prefs.setBool(phraseSettingsSeenKey, true))
-          .catchError((_) => false));
-    }
-    final action = await whilePaused(() => showDialog<String>(
+  /// 문장 목록 창. 앵무새가 말할 문장을 켜고 끄고, 줄 끝의 ▶로 그 문장으로 간다.
+  ///
+  /// 전에는 창이 둘이었다. 왼쪽 '문장 설정'은 켜고 끄기, 아래 '목록'은 건너뛰기였고
+  /// 둘 다 같은 문장 목록을 열었다. 목록 쪽에는 찾기가 없어 문장이 300개면 내려가며
+  /// 찾아야 했다(군더더기 덜기, 12-28).
+  Future<void> showPhraseList() async {
+    final picked = await whilePaused(() => showDialog<String>(
           context: context,
           builder: (context) => PhraseSettingsDialog(
             accountId: widget.accountId,
             initialLanguage: widget.language,
             mySentences: mySentences,
+            currentId:
+                hasSpeakablePhrase ? sentenceForPhrase(phrase)?.id : null,
             liked: {
               for (final MapEntry(:key, :value) in activities.entries)
                 if (value.liked) key,
@@ -1432,14 +1369,43 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
             },
           ),
         ));
-    // 창의 + 버튼은 창을 닫고 왼쪽 '문장 추가'와 같은 흐름을 연다.
-    if (action == PhraseSettingsDialog.addAction && mounted) {
-      await addPhrase();
+    if (picked == null || !mounted) return;
+    // 창에서 켜고 끈 것이 무대에 닿은 뒤에 자리를 찾는다.
+    await loadRoutineSettings();
+    if (!mounted) return;
+    for (final sentence in mySentences) {
+      if (sentence.id != picked) continue;
+      final index = phrases.indexOf(sentence.text);
+      if (index >= 0) jumpToPhrase(index);
+      return;
     }
   }
 
-  Future<void> showHelp() => showDialog<void>(
-      context: context, builder: (context) => _HomeHelpDialog(level: level));
+  /// 아래 '목록' 단추. 이 언어에 문장이 하나도 없으면 첫 문장부터 고르게 한다.
+  Future<void> openPhraseList() async {
+    if (sentencesLoaded && allSentences.isEmpty) {
+      await fillPhrases();
+      return;
+    }
+    await showPhraseList();
+  }
+
+  /// 레벨 배지를 누르면 뜨는 창. 전에는 옆의 ? 단추도 같은 창을 열었고, 창에는
+  /// 단추마다 풀이가 한 줄씩 있었다(군더더기 덜기, 12-27).
+  Future<void> showLevelGuide() => showDialog<void>(
+      context: context,
+      builder: (context) => _LevelGuideDialog(
+          level: level,
+          xp: xpReady && !isMaxParrotLevel(level)
+              ? 'Lv.$level · $xpLabel'
+              : xpLabel));
+
+  /// 경험치 막대와 레벨 창에 적는 지금 경험치.
+  String get xpLabel => !xpReady
+      ? 'XP 불러오는 중…'
+      : isMaxParrotLevel(level)
+          ? '최고 레벨 · 누적 ${formatXp(totalXp)} XP'
+          : '${xpInLevelOf(totalXp)} / ${xpForLevel(level)} XP';
 
   @override
   void dispose() {
@@ -1468,9 +1434,10 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
     final accent = palette.primary;
     final content =
         Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      // 이름 줄 위아래 틈 10씩은 레벨 배지의 누르는 자리 안에 들어 있다.
       SizedBox(
           height:
-              (widget.embedded ? MediaQuery.paddingOf(context).top : 0) + 16),
+              (widget.embedded ? MediaQuery.paddingOf(context).top : 0) + 6),
       Padding(
           padding: const EdgeInsets.fromLTRB(24, 0, 24, 18),
           child:
@@ -1482,30 +1449,28 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
                       overflow: TextOverflow.ellipsis,
                       style: context.texts.titleLarge
                           .copyWith(color: palette.ink))),
-              // 레벨 배지(2026-12-02, level_badge.dart). 무엇인지 궁금해 숫자를
-              // 눌러도 아무 일이 없었다. 옆 도움말과 같은 창을 연다(손님 눈 목록 35
-              // '치2', 12-26). 화면 읽기에는 바로 옆 단추가 있어 또 두지 않는다.
-              GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  excludeFromSemantics: true,
-                  onTap: showHelp,
-                  child: LevelBadge(
-                      level: xpReady ? level : null, color: palette.primary)),
-              const SizedBox(width: 6),
+              // 레벨 배지(2026-12-02, level_badge.dart). 누르면 레벨 창이 뜬다.
+              // 옆에 같은 창을 여는 ? 단추가 따로 있었다(군더더기 덜기, 12-27).
               Semantics(
-                  label: '도움말',
+                  label: xpReady ? '레벨 $level, 레벨 안내' : '레벨 안내',
                   button: true,
+                  onTap: showLevelGuide,
+                  excludeSemantics: true,
                   child: Tooltip(
-                      message: '도움말',
+                      message: '레벨 안내',
                       excludeFromSemantics: true,
-                      child: InkResponse(
-                          key: const ValueKey('home-help'),
-                          radius: 18,
-                          onTap: showHelp,
-                          child: Icon(Icons.help_outline_rounded,
-                              size: 22, color: palette.muted)))),
+                      child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: showLevelGuide,
+                          // 배지는 키가 24쯤이라 누르는 자리를 위아래로 넓힌다.
+                          // 그만큼 줄 위아래 틈을 줄여 자리는 그대로다.
+                          child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                  vertical: 10, horizontal: 4),
+                              child: LevelBadge(
+                                  level: xpReady ? level : null,
+                                  color: palette.primary))))),
             ]),
-            const SizedBox(height: 10),
             // 막대는 따로 그린다(xp_progress_bar.dart, 2026-12-01).
             // 숫자는 막대를 누르면 작게 뜬다(2026-12-02). 전에는 막대 아래에
             // 늘 적혀 있었다.
@@ -1514,11 +1479,7 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
                 value: xpInLevelOf(totalXp) / xpForLevel(level),
                 color: palette.primary,
                 track: palette.surfaceAlt,
-                label: !xpReady
-                    ? 'XP 불러오는 중…'
-                    : isMaxParrotLevel(level)
-                        ? '최고 레벨 · 누적 ${formatXp(totalXp)} XP'
-                        : '${xpInLevelOf(totalXp)} / ${xpForLevel(level)} XP'),
+                label: xpLabel),
           ])),
       Container(
           // 아래 아이콘 줄을 무대 밖 글자 달린 줄로 옮겨서 무대가 낮다(4차).
@@ -1582,30 +1543,17 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
             Positioned(
                 left: 8,
                 top: 16,
+                // '소리' 단추가 여기 있었다. 아래 '듣기'와 둘 다 켜져야 소리가 나고
+                // 혼자서는 하는 일이 없어 뺐다(군더더기 덜기, 12-27).
                 child: Column(children: [
-                  _GameMenuButton(
-                      label: soundOn ? '소리 끄기' : '소리 켜기',
-                      shortLabel: '소리',
-                      icon: soundOn
-                          ? Icons.volume_up_rounded
-                          : Icons.volume_off_rounded,
-                      selected: soundOn,
-                      onTap: () => setSound(!soundOn)),
-                  const SizedBox(height: 6),
                   _GameMenuButton(
                       key: const ValueKey('add-phrase'),
                       label: '문장 추가',
                       shortLabel: '문장 추가',
                       icon: Icons.add_comment_rounded,
                       onTap: addPhrase),
-                  const SizedBox(height: 6),
-                  _GameMenuButton(
-                      key: const ValueKey('phrase-settings'),
-                      label: '문장 설정',
-                      shortLabel: '문장 설정',
-                      icon: Icons.tune_rounded,
-                      badge: !phraseSettingsSeen,
-                      onTap: showPhraseSettings),
+                  // '문장 설정' 단추가 여기 있었다. 아래 '목록'과 한 창이 됐다
+                  // (군더더기 덜기, 12-28).
                   const SizedBox(height: 6),
                   _GameMenuButton(
                       label: '말하기 설정',
@@ -1672,7 +1620,7 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
               label: '목록',
               tooltip: '문장 목록',
               icon: Icons.queue_music_rounded,
-              onTap: () => withPhrases(pickPhrase)),
+              onTap: openPhraseList),
         ]),
       ),
       // 안내 글(말할 문장 없음)에는 연습 칸을 띄우지 않는다(점검 162).
@@ -1747,13 +1695,17 @@ class _SpeakingSettingsDialog extends StatefulWidget {
       required this.initialReadMeaning,
       required this.initialKeepAway,
       required this.initialCountListen,
-      required this.initialAutoListen});
+      required this.initialAutoListen,
+      required this.onChanged});
   final double initialGap;
   final bool initialSlow;
   final bool initialReadMeaning;
   final bool initialKeepAway;
   final bool initialCountListen;
   final bool initialAutoListen;
+
+  /// 무엇이든 바뀔 때마다 지금 값을 다 넘긴다.
+  final ValueChanged<_SpeakingSettings> onChanged;
 
   static const minGap = 0.5;
   static const maxGap = 10.0;
@@ -1771,10 +1723,22 @@ class _SpeakingSettingsDialogState extends State<_SpeakingSettingsDialog> {
   late bool countListen = widget.initialCountListen;
   late bool autoListen = widget.initialAutoListen;
 
+  void _change(VoidCallback change) {
+    setState(change);
+    widget.onChanged((
+      gap: gap,
+      slow: slow,
+      readMeaning: readMeaning,
+      keepAway: keepAway,
+      countListen: countListen,
+      autoListen: autoListen
+    ));
+  }
+
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      // 버튼 툴팁·도움말의 '말하기 설정'과 같게(5차). 예전 '설정'.
+      // 버튼 툴팁의 '말하기 설정'과 같게(5차). 예전 '설정'.
       title: const Text('말하기 설정'),
       // 작은 폰에 글씨를 키우면 창보다 길어진다.
       scrollable: true,
@@ -1788,7 +1752,7 @@ class _SpeakingSettingsDialogState extends State<_SpeakingSettingsDialog> {
                 title: const Text('천천히 말하기',
                     style: TextStyle(fontWeight: FontWeight.w700)),
                 value: slow,
-                onChanged: (value) => setState(() => slow = value)),
+                onChanged: (value) => _change(() => slow = value)),
             // 스위치마다 '따라 말하기 모드에서는 안 돼요', '듣기 모드에서만 돼요'라고
             // 적어 처음 여는 사람이 읽을 것이 많았다. 홈 아래 버튼과 같은 이름과
             // 그림으로 묶고 그 말은 뺐다(손님 눈 목록 48 '느3', 12-27).
@@ -1810,14 +1774,14 @@ class _SpeakingSettingsDialogState extends State<_SpeakingSettingsDialog> {
                 label: '${gap.toStringAsFixed(1)}초',
                 semanticFormatterCallback: (value) =>
                     '문장 사이 쉬는 시간 ${value.toStringAsFixed(1)}초',
-                onChanged: (value) => setState(() => gap = value)),
+                onChanged: (value) => _change(() => gap = value)),
             SwitchListTile(
                 key: const ValueKey('read-meaning-switch'),
                 contentPadding: EdgeInsets.zero,
                 title: const Text('뜻도 읽기',
                     style: TextStyle(fontWeight: FontWeight.w700)),
                 value: readMeaning,
-                onChanged: (value) => setState(() => readMeaning = value)),
+                onChanged: (value) => _change(() => readMeaning = value)),
             if (ParrotAway.supported)
               SwitchListTile(
                   key: const ValueKey('keep-away-switch'),
@@ -1827,7 +1791,7 @@ class _SpeakingSettingsDialogState extends State<_SpeakingSettingsDialog> {
                   subtitle:
                       Text('다른 앱을 볼 때도 이어져요.', style: context.texts.bodySmall),
                   value: keepAway,
-                  onChanged: (value) => setState(() => keepAway = value)),
+                  onChanged: (value) => _change(() => keepAway = value)),
             const _SettingsGroup(Icons.record_voice_over_rounded, '따라 말하기'),
             SwitchListTile(
                 key: const ValueKey('auto-listen-switch'),
@@ -1838,7 +1802,7 @@ class _SpeakingSettingsDialogState extends State<_SpeakingSettingsDialog> {
                 subtitle: Text('잘 따라 하면 다음 문장으로 넘어가요.',
                     style: context.texts.bodySmall),
                 value: autoListen,
-                onChanged: (value) => setState(() => autoListen = value)),
+                onChanged: (value) => _change(() => autoListen = value)),
             const Divider(height: 24),
             SwitchListTile(
                 key: const ValueKey('count-listen-switch'),
@@ -1847,21 +1811,12 @@ class _SpeakingSettingsDialogState extends State<_SpeakingSettingsDialog> {
                     style: TextStyle(fontWeight: FontWeight.w700)),
                 subtitle: Text(countListenHint, style: context.texts.bodySmall),
                 value: countListen,
-                onChanged: (value) => setState(() => countListen = value)),
+                onChanged: (value) => _change(() => countListen = value)),
           ]),
+      // '취소'와 '저장'이 있었다. 바꾸는 즉시 쓰이므로 닫기 하나만 둔다.
       actions: [
         TextButton(
-            onPressed: () => Navigator.pop(context), child: const Text('취소')),
-        FilledButton(
-            onPressed: () => Navigator.pop<_SpeakingSettings>(context, (
-                  gap: gap,
-                  slow: slow,
-                  readMeaning: readMeaning,
-                  keepAway: keepAway,
-                  countListen: countListen,
-                  autoListen: autoListen
-                )),
-            child: const Text('저장')),
+            onPressed: () => Navigator.pop(context), child: const Text('닫기')),
       ],
     );
   }
@@ -1892,129 +1847,59 @@ class _SettingsGroup extends StatelessWidget {
   }
 }
 
-class _HomeHelpDialog extends StatelessWidget {
-  const _HomeHelpDialog({required this.level});
+class _LevelGuideDialog extends StatelessWidget {
+  const _LevelGuideDialog({required this.level, required this.xp});
 
   /// 지금 레벨. 레벨 표에서 그 구간에 '지금'을 붙인다.
   final int level;
 
-  // 4차에서 무대 버튼을 정리한 뒤의 모양에 맞춘다. 예전에는 지운 준비 중
-  // 버튼(캐릭터 정보, 꾸미기, 쇼츠 학습 등)까지 설명하고 있었다.
-  // 도움말 버튼이 레벨 옆에 있는데 레벨·XP 설명이 없었다(5차). 맨 위에 둔다.
-  //
-  // XP 설명은 옛 규칙을 그대로 적고 있었다(5차) - '점수만큼 XP', '10 XP마다
-  // 레벨'. 둘 다 566에서 바뀐 값이다. 지금 XP는 한 번만 생기는 일에만 붙고
-  // (parrot_xp_day.dart), 한 단계에 드는 XP는 15에서 10씩 늘어난다
-  // (speaking_xp.dart). 머리의 막대가 '6 / 25 XP'인데 도움말은 10이라고
-  // 했다. 숫자는 바뀌면 또 어긋나므로 적지 않고 규칙만 적는다.
-  //
-  // '막대 옆 숫자'라고 했는데 그 숫자는 12-02부터 막대를 눌러야 뜬다. 크래커는
-  // 홈에서 가장 많이 받는데 무엇인지 적은 곳이 없었다(손님 눈 목록 35 '치2').
-  static const _levelItem = 'XP와 레벨';
+  /// 지금 경험치('18 / 25 XP'). 전에는 '홈 맨 위 막대를 누르면 보여요'라고 글로
+  /// 알려 주기만 했다.
+  final String xp;
 
-  // 그림이 null이면 크래커다. 다른 화면과 같은 크래커 그림을 쓴다.
-  static final _sections = <(String, List<(IconData?, String, String)>)>[
-    (
-      '레벨',
-      [
-        (
-          Icons.trending_up_rounded,
-          _levelItem,
-          'XP는 오늘 첫 연습, 하루 목표 달성, 하루 첫 단어 복습, 문장 단계가 '
-              '오를 때 쌓여요. 홈 맨 위 막대를 누르면 지금 얼마인지 보여요. '
-              '레벨이 오르면 하루에 받을 수 있는 크래커가 늘어요.'
-        ),
-        (null, '크래커', '따라 말하거나 단어를 복습하면 받아요. 모은 크래커와 쓰는 곳은 더보기에 있어요.'),
-      ]
-    ),
-    (
-      '왼쪽 버튼',
-      [
-        (
-          Icons.volume_up_rounded,
-          '소리',
-          '앵무새 목소리를 켜고 꺼요. 듣기와 함께 켜져 있어야 문장을 읽어 줘요.'
-        ),
-        (Icons.add_comment_rounded, '문장 추가', '내가 연습할 문장을 직접 넣어요.'),
-        (Icons.tune_rounded, '문장 설정', '앵무새가 말할 문장을 골라요. 체크하면 바로 반영돼요.'),
-        // 창에 있는 것을 다 말한다. '마이크 자동으로 켜기'가 빠져 있었다(안드로이드 점검 146).
-        (
-          Icons.settings_rounded,
-          '말하기 설정',
-          '천천히 말하기, 문장 사이 쉬는 시간, 뜻도 읽기, '
-              '${ParrotAway.supported ? '화면 꺼도 듣기, ' : ''}'
-              '마이크 자동으로 켜기, 듣기 횟수 기록을 정해요.'
-        ),
-      ]
-    ),
-    (
-      '아래 줄',
-      [
-        (
-          Icons.record_voice_over_rounded,
-          '따라 말하기',
-          '앵무새가 말한 문장을 마이크로 따라 말하고 점수를 받아요.'
-        ),
-        (Icons.headphones_rounded, '듣기', '켜면 앵무새가 문장을 소리 내어 읽어 줘요.'),
-        (Icons.skip_next_rounded, '이전 · 다음', '앞뒤 문장으로 넘어가요.'),
-        (Icons.pause_rounded, '멈춤 · 재생', '앵무새 말하기를 잠시 멈추거나 다시 시작해요.'),
-        // 버튼에 적히는 말 그대로 적는다(5차). 190에서 '아무 순서'로 바꿨다가
-        // 화면 라벨('랜덤')과 어긋나 되돌렸다.
-        (Icons.repeat_rounded, '재생 순서', '순서대로, 하나 반복, 랜덤으로 바꿔요.'),
-        (Icons.queue_music_rounded, '목록', '문장 목록에서 바로 골라요.'),
-      ]
-    ),
-  ];
+  // XP 규칙만 적고 숫자는 적지 않는다. 한 단계에 드는 XP는 15에서 10씩 늘어서
+  // (speaking_xp.dart) 적어 두면 곡선을 바꿀 때 어긋난다(5차).
+  //
+  // 이 창은 '도움말'이었고 왼쪽 버튼 셋과 아래 줄 여섯을 한 줄씩 풀이했다.
+  // 단추마다 이름이 적혀 있어 뺐다(군더더기 덜기, 12-27). 레벨 표는 사용자가
+  // 넣어 달라고 한 것이다(2026-12-02).
+  static const _xpRule = 'XP는 오늘 첫 연습, 하루 목표 달성, 하루 첫 단어 복습, 문장 단계가 '
+      '오를 때 쌓여요. 레벨이 오르면 하루에 받을 수 있는 크래커가 늘어요.';
+  static const _crackerRule = '따라 말하거나 단어를 복습하면 받아요. 모은 크래커와 쓰는 곳은 더보기에 있어요.';
 
   @override
   Widget build(BuildContext context) {
     final palette = HomeTokens.of(context);
+    final small = context.texts.bodySmall.copyWith(color: palette.muted);
     return AlertDialog(
-      title: const Text('도움말'),
+      title: const Text('레벨'),
       content: SizedBox(
           width: double.maxFinite,
           child: SingleChildScrollView(
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                for (final (title, items) in _sections) ...[
-                  Padding(
-                      padding: const EdgeInsets.only(top: 8, bottom: 6),
-                      child: Text(title,
-                          style: context.texts.labelMedium
-                              .copyWith(color: palette.primary))),
-                  for (final (icon, name, desc) in items) ...[
-                    Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 5),
-                        child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              icon == null
-                                  ? const ExcludeSemantics(
-                                      child: CurrencyIcon(Currency.cracker,
-                                          size: 22))
-                                  : Icon(icon, size: 22, color: palette.muted),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                  child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                    Text(name,
-                                        style: const TextStyle(
-                                            fontWeight: FontWeight.w700)),
-                                    Text(desc,
-                                        style: context.texts.bodySmall
-                                            .copyWith(color: palette.muted)),
-                                  ])),
-                            ])),
-                    // 레벨 표는 레벨 설명 바로 아래(2026-12-02, level_tier_table.dart).
-                    if (name == _levelItem)
-                      Padding(
-                          padding: const EdgeInsets.only(top: 4, bottom: 6),
-                          child: LevelTierTable(level: level)),
-                  ],
-                ],
+                Text(xp,
+                    key: const ValueKey('level-guide-xp'),
+                    style: const TextStyle(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 4),
+                Text(_xpRule, style: small),
+                Padding(
+                    padding: const EdgeInsets.only(top: 10, bottom: 12),
+                    child: LevelTierTable(level: level)),
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const ExcludeSemantics(
+                      child: CurrencyIcon(Currency.cracker, size: 22)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                        const Text('크래커',
+                            style: TextStyle(fontWeight: FontWeight.w700)),
+                        Text(_crackerRule, style: small),
+                      ])),
+                ]),
               ]))),
       actions: [
         TextButton(
@@ -2030,8 +1915,6 @@ class _GameMenuButton extends StatelessWidget {
       required this.label,
       this.shortLabel,
       required this.icon,
-      this.selected = false,
-      this.badge = false,
       required this.onTap});
   final String label;
 
@@ -2039,8 +1922,6 @@ class _GameMenuButton extends StatelessWidget {
   /// 전에는 아이콘만 있어서 눌러 보기 전에는 무엇인지 알 수 없었다.
   final String? shortLabel;
   final IconData icon;
-  final bool selected;
-  final bool badge;
   // 아래 아이콘 줄(40pt)이 사라져 크기는 44pt 하나만 남았다. 이름을 아래
   // 붙이면서 네 칸이 조작 줄에 가려, 40pt로 줄였다(5차).
   static const double dimension = 40;
@@ -2071,7 +1952,7 @@ class _GameMenuButton extends StatelessWidget {
               maxLines: 1,
               style: context.texts.labelSmall.copyWith(
                 fontSize: 10,
-                color: selected ? palette.primary : palette.muted,
+                color: palette.muted,
                 height: 1.1,
               ),
             ),
@@ -2086,45 +1967,20 @@ class _GameMenuButton extends StatelessWidget {
       dimension: dimension,
       child: Semantics(
         label: label,
-        selected: selected,
         button: true,
         child: Tooltip(
           message: label,
           excludeFromSemantics: true,
           child: Material(
-            color: selected ? palette.primary : palette.surface,
+            color: palette.surface,
             shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(AppRadius.md),
-                side: BorderSide(
-                    color: selected ? palette.primary : palette.border)),
+                side: BorderSide(color: palette.border)),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
                 onTap: onTap,
-                child: Stack(alignment: Alignment.center, children: [
-                  Icon(icon,
-                      size: 23, color: selected ? Colors.white : palette.muted),
-                  if (badge)
-                    Positioned(
-                        key: const ValueKey('menu-badge'),
-                        top: 5,
-                        right: 5,
-                        child: Container(
-                            width: 7,
-                            height: 7,
-                            decoration: const BoxDecoration(
-                                color: Color(0xFFFF8E72),
-                                shape: BoxShape.circle))),
-                  if (selected)
-                    Positioned(
-                        bottom: 5,
-                        child: Container(
-                            width: 12,
-                            height: 2,
-                            decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.75),
-                                borderRadius:
-                                    BorderRadius.circular(AppRadius.track)))),
-                ])),
+                child:
+                    Center(child: Icon(icon, size: 23, color: palette.muted))),
           ),
         ),
       ),

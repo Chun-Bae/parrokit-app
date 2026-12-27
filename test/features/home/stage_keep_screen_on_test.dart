@@ -104,7 +104,7 @@ void main() {
     await close(tester);
   });
 
-  testWidgets("'듣기'를 켜면 켜 두고, 멈추거나 소리를 끄거나 나가면 놓는다", (tester) async {
+  testWidgets("'듣기'를 켜면 켜 두고, 멈추거나 듣기를 끄거나 나가면 놓는다", (tester) async {
     await show(tester);
     await press(tester, '듣기 모드 켜기');
     expect(sent, [true]);
@@ -115,9 +115,9 @@ void main() {
     expect(sent, [true, false]);
     await press(tester, '말하기 재개');
     expect(sent, [true, false, true]);
-    await press(tester, '소리 끄기');
+    await press(tester, '듣기 모드 끄기');
     expect(sent, [true, false, true, false]);
-    await press(tester, '소리 켜기');
+    await press(tester, '듣기 모드 켜기');
     expect(sent.last, isTrue);
 
     await tester.pumpWidget(const SizedBox.shrink());

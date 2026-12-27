@@ -33,8 +33,6 @@ const _deviceSettings = {
   // 끝나지 않은 자동 자막의 요청 id. 이 폰의 파일 경로에 묶여 있어 새 기기에서는
   // 쓸 데가 없다(손님 눈 목록 30 '주2').
   'parrokit.caption.pending_request.v1.',
-  // 한 번 본 안내 표시. 새 기기에서 다시 보여도 된다.
-  'parrokit.home.phrase_settings_seen.v1.',
   // 첫 문장 고르기를 띄웠는지. 새 기기에서는 문장이 있는지 서버에 물어 가린다.
   'parrokit.home.starter_offered.v1.',
   // 연습 알림 시각·문구. 끈 알림이 새 기기에서 되살아나면 안 된다.

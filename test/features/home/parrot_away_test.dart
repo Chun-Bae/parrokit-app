@@ -493,7 +493,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       await tester.tap(key('keep-away-switch'));
       await tester.pump();
-      await tester.tap(find.text('저장'));
+      await tester.tap(find.text('닫기'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(

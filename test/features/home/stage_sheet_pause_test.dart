@@ -14,18 +14,19 @@ void main() {
       'lib/features/home/dashboard/presentation/stage_preview_screen.dart',
     ).readAsStringSync();
 
-    // 선언 하나 + 문장 목록·말하기 설정·문장 설정·문장 추가 네 곳.
+    // 선언 하나 + 문장 목록·말하기 설정·문장 추가·문장 상세 네 곳.
     expect('whilePaused'.allMatches(code).length, greaterThanOrEqualTo(5));
-    expect(code, contains('showAppSheet<int>'));
     expect(
       code.contains('final picked = await whilePaused('),
       isTrue,
       reason: '문장 목록',
     );
+    // 말하기 설정은 돌려받는 값이 없다(12-27: '저장'을 뺐다). 문장 설정 창은
+    // 문장 목록과 하나가 됐다(12-28).
     expect(
-      code.contains('final action = await whilePaused('),
+      code.contains('await whilePaused<void>(() => showDialog<void>('),
       isTrue,
-      reason: '문장 설정',
+      reason: '말하기 설정',
     );
     expect(
       code.contains('result = await whilePaused('),

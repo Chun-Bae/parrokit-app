@@ -241,6 +241,30 @@ void main() {
     expect(find.byType(CheckboxListTile), findsOneWidget);
   });
 
+  // 켜고 끄는 '문장 설정'과 건너뛰는 '목록'이 한 창이 됐다(군더더기 덜기, 12-28).
+  testWidgets('켠 문장에만 ▶가 있고, 끄면 사라진다', (tester) async {
+    await open(tester, count: 4, enabled: const {'s2': false});
+    expect(find.text('문장 목록'), findsOneWidget);
+    expect(find.byKey(const ValueKey('routine-go-s1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('routine-go-s2')), findsNothing);
+    expect(find.byTooltip('이 문장으로 가기'), findsNWidgets(3));
+    // 화면 읽기에서 ▶는 체크 줄과 따로 눌린다. 줄 안에 넣었더니 체크와 한
+    // 덩이로 읽혀 ▶를 누를 길이 없었다(에뮬레이터에서 봄).
+    final handle = tester.ensureSemantics();
+    final go = tester.getSemantics(find.byKey(const ValueKey('routine-go-s1')));
+    expect(go, containsSemantics(isButton: true, hasTapAction: true));
+    expect(go.label, isNot(contains('Sentence number 1')),
+        reason: '체크 줄과 한 덩이가 아니다');
+    handle.dispose();
+
+    // 줄을 누르면 전처럼 켜고 끈다. 창은 닫히지 않는다.
+    await tester.tap(find.text('Sentence number 1'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('routine-go-s1')), findsNothing);
+    expect(find.byType(PhraseSettingsDialog), findsOneWidget);
+    expect(await savedOff(), contains('s1'));
+  });
+
   testWidgets('문장이 적으면 찾기와 한꺼번에 단추를 안 보인다', (tester) async {
     await open(tester, count: 3);
     expect(find.byType(CheckboxListTile), findsNWidgets(3));

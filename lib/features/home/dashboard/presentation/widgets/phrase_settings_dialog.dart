@@ -10,10 +10,11 @@ import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/core/shared/utils/short_screen.dart';
-import 'package:parrokit/core/shared/widgets/learning_language_picker.dart';
 import 'package:parrokit/core/shared/widgets/sheet_search_layout.dart';
 
-/// 홈 '문장 설정' 창. 앵무새가 말할 문장을 고른다.
+/// 홈 '문장 목록' 창. 앵무새가 말할 문장을 고르고, 줄 끝의 ▶로 그 문장으로 간다.
+/// ▶를 누르면 그 문장의 id를 돌려주며 닫힌다. 전에는 켜고 끄는 '문장 설정'과
+/// 건너뛰는 '목록'이 따로였다(군더더기 덜기, 12-28).
 ///
 /// 문장이 많으면 찾기, '켠 문장만', 한꺼번에 켜고 끄기가 붙는다. 전에는 체크뿐이라
 /// 358개 가운데 셋만 말하게 하려면 355번 눌러야 했다(손님 눈 목록 42 '어3', 12-27).
@@ -26,6 +27,7 @@ class PhraseSettingsDialog extends StatefulWidget {
     required this.mySentences,
     required this.initialEnabled,
     this.liked = const {},
+    this.currentId,
   });
 
   final String accountId;
@@ -38,8 +40,8 @@ class PhraseSettingsDialog extends StatefulWidget {
   /// 하트를 누른 문장의 id. 있으면 '좋아요만 켜기'로 그 문장만 말하게 한다.
   final Set<String> liked;
 
-  /// + 버튼으로 닫을 때 돌려주는 값.
-  static const addAction = 'add';
+  /// 앵무새가 지금 말하는 문장. 그 줄에는 ▶ 대신 소리 그림이 붙는다.
+  final String? currentId;
 
   /// 문장이 이만큼은 있어야 찾기와 한꺼번에 켜고 끄기를 보인다. 그 밑으로는 거의
   /// 한눈에 들어온다.
@@ -50,7 +52,9 @@ class PhraseSettingsDialog extends StatefulWidget {
 }
 
 class _PhraseSettingsDialogState extends State<PhraseSettingsDialog> {
-  late String language = widget.initialLanguage;
+  /// 홈에서 배우는 언어. 앵무새는 이 언어의 문장만 말한다. 창 안에 언어를 바꾸는
+  /// 고르개가 따로 있었는데 홈의 언어 줄과 겹쳐 뺐다(군더더기 덜기, 12-27).
+  String get language => widget.initialLanguage;
   late final Map<String, bool> enabled = {...widget.initialEnabled};
   final query = TextEditingController();
   final scroll = ScrollController();
@@ -262,9 +266,8 @@ class _PhraseSettingsDialogState extends State<PhraseSettingsDialog> {
             headGap: 8,
             head: Row(children: [
               Expanded(
-                  // 여는 버튼 이름과 맞춘다. 예전 제목 '말하기 설정'은 옆 버튼
-                  // (말하기 간격 설정) 이름과 같아 헷갈렸다.
-                  child: Text('문장 설정',
+                  // 여는 버튼('목록')의 풀이 이름과 맞춘다.
+                  child: Text('문장 목록',
                       style: context.texts.headlineSmall
                           .copyWith(color: palette.ink))),
               IconButton(
@@ -273,21 +276,6 @@ class _PhraseSettingsDialogState extends State<PhraseSettingsDialog> {
                   icon: Icon(Icons.close_rounded, color: palette.muted)),
             ]),
             field: Column(mainAxisSize: MainAxisSize.min, children: [
-              // 전에는 여기 자물쇠와 '그 외 언어는 준비 중'이 붙어 있었다.
-              // 고르개가 영어·일본어·중국어를 다 내주는데 그 밑에서 잠겼다고
-              // 하니 어긋나 보였다(5차 481).
-              if (!typing)
-                LearningLanguagePicker(
-                  value: language,
-                  onChanged: (value) => changeList(() {
-                    language = value;
-                    query.clear();
-                    onlyOn = null;
-                    topic = null;
-                    lastBulk = null;
-                  }),
-                ),
-              if (!typing && many) const SizedBox(height: 10),
               if (many)
                 TextField(
                   key: const ValueKey('routine-search'),
@@ -358,42 +346,56 @@ class _PhraseSettingsDialogState extends State<PhraseSettingsDialog> {
                     }
                     final sentence = shown[index - 1];
                     final selected = isOn(sentence);
+                    // ▶는 체크 줄 밖에 둔다. 줄 안(secondary)에 넣으면 화면 읽기가
+                    // 체크와 한 덩이로 읽어 ▶를 따로 누를 수 없다.
                     return Material(
                         color: selected
                             ? palette.primary.withValues(alpha: 0.12)
                             : palette.surfaceSoft,
                         borderRadius: BorderRadius.circular(AppRadius.md),
-                        child: CheckboxListTile(
-                            dense: true,
-                            value: selected,
-                            activeColor: palette.primary,
-                            checkColor: Colors.white,
-                            controlAffinity: ListTileControlAffinity.leading,
-                            contentPadding:
-                                const EdgeInsets.symmetric(horizontal: 8),
-                            title: Text(sentence.text,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: context.texts.bodyMedium
-                                    .copyWith(color: palette.ink)),
-                            onChanged: (value) =>
-                                toggle(sentence, value ?? false)));
+                        clipBehavior: Clip.antiAlias,
+                        child: Row(children: [
+                          Expanded(
+                              child: CheckboxListTile(
+                                  dense: true,
+                                  value: selected,
+                                  activeColor: palette.primary,
+                                  checkColor: Colors.white,
+                                  controlAffinity:
+                                      ListTileControlAffinity.leading,
+                                  contentPadding:
+                                      const EdgeInsets.symmetric(horizontal: 8),
+                                  title: Text(sentence.text,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: context.texts.bodyMedium
+                                          .copyWith(color: palette.ink)),
+                                  onChanged: (value) =>
+                                      toggle(sentence, value ?? false))),
+                          // 켠 문장만 갈 수 있다. 끈 문장은 앵무새가 말하지 않는다.
+                          if (sentence.id == widget.currentId)
+                            Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Icon(Icons.volume_up_rounded,
+                                    key: const ValueKey('routine-current'),
+                                    color: palette.primary,
+                                    semanticLabel: '지금 말하는 문장'))
+                          else if (selected)
+                            IconButton(
+                                key: ValueKey('routine-go-${sentence.id}'),
+                                tooltip: '이 문장으로 가기',
+                                onPressed: () =>
+                                    Navigator.pop(context, sentence.id),
+                                icon: Icon(Icons.play_arrow_rounded,
+                                    color: palette.muted)),
+                        ]));
                   },
                 ),
               ),
             ]),
             // '적용' 버튼은 없앴다. 체크가 바로 저장되고 닫기는 위 X로 한다.
-            // 문장 추가는 창을 닫고 무대의 '문장 추가' 흐름을 연다.
-            footer: typing
-                ? null
-                : OutlinedButton.icon(
-                    key: const ValueKey('phrase-settings-add'),
-                    style: OutlinedButton.styleFrom(
-                        minimumSize: const Size.fromHeight(48)),
-                    onPressed: () =>
-                        Navigator.pop(context, PhraseSettingsDialog.addAction),
-                    icon: const Icon(Icons.add_rounded),
-                    label: const Text('문장 추가')),
+            // 아래에 '문장 추가' 단추가 있었다. 이 창을 여는 단추 바로 위에 같은
+            // 단추가 있어 뺐다(군더더기 덜기, 12-27).
           ),
         ),
       ),
