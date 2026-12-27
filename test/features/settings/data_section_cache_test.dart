@@ -224,6 +224,8 @@ void main() {
     expect(find.text(cacheClearedMessage), findsOneWidget);
     // 알림이 창에 가려도 줄어든 숫자로 알 수 있다.
     expect(find.text('임시 파일 ${formatBytes(0)}'), findsOneWidget);
+    // 더 지울 것이 없으니 단추는 꺼진다.
+    expect(tester.widget<TextButton>(clearButton).onPressed, isNull);
   });
 
   // 다 못 지웠는데 '정리했어요'만 띄우면 용량이 그대로인 것을 보고 고장으로
@@ -240,9 +242,13 @@ void main() {
 
     expect(File('${temp.path}/a.wav').existsSync(), isFalse);
     expect(File('${temp.path}/busy/in-use.pcm').existsSync(), isTrue);
-    expect(find.text(cacheClearPartialMessage), findsOneWidget);
+    // 알림과 기기 칸의 설명 자리, 두 곳에 적는다. 알림은 진짜 화면에서는 이 창
+    // 뒤에 깔려 안 보인다(12-28).
+    expect(find.text(cacheClearPartialMessage), findsNWidgets(2));
     expect(find.text(cacheClearedMessage), findsNothing);
     expect(find.text('임시 파일 ${formatBytes(4096)}'), findsOneWidget);
+    expect(tester.widget<TextButton>(clearButton).onPressed, isNotNull,
+        reason: '남은 것이 있으니 다시 누를 수 있다');
   });
 
   testWidgets('정리하는 동안에는 "정리 중"이라 적고 다시 눌리지 않는다', (tester) async {
@@ -259,6 +265,13 @@ void main() {
 
     await finishClear(tester);
     expect(find.text('정리 중'), findsNothing);
-    expect(tester.widget<TextButton>(clearButton).onPressed, isNotNull);
+    expect(find.text('임시 파일 정리'), findsOneWidget);
+  });
+
+  // 전에는 지울 것이 없어도 눌리고 '정리할 용량: 0 B'라고 물었다(12-28).
+  testWidgets('임시 파일이 없으면 정리 단추가 꺼져 있다', (tester) async {
+    await open(tester);
+    expect(find.text('임시 파일 ${formatBytes(0)}'), findsOneWidget);
+    expect(tester.widget<TextButton>(clearButton).onPressed, isNull);
   });
 }

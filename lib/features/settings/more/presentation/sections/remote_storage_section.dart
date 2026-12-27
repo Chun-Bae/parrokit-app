@@ -58,6 +58,11 @@ class _RemoteStorageDetailsState extends State<RemoteStorageDetails> {
   /// 임시 파일을 지우는 중.
   bool _clearing = false;
 
+  /// 정리했는데 쓰는 중인 파일이 남았는지. 그때는 숫자가 0이 되지 않아 고장으로
+  /// 보인다. 알림은 이 창 뒤에 깔려 안 보이므로(에뮬레이터에서 봄, 12-28) 기기
+  /// 칸의 설명 자리에 적는다.
+  bool _leftSome = false;
+
   @override
   void initState() {
     super.initState();
@@ -124,7 +129,10 @@ class _RemoteStorageDetailsState extends State<RemoteStorageDetails> {
     // 지운 뒤 남은 양을 그대로 돌려준다. 안에서 이미 다시 쟀다.
     final left = await CacheService.instance.clearCache();
     if (!mounted) return;
-    setState(() => _clearing = false);
+    setState(() {
+      _clearing = false;
+      _leftSome = left > 0;
+    });
     // 다 못 지웠는데 '정리했어요'만 띄우면, 용량이 그대로인 것을 보고
     // 고장으로 여긴다(5차 566).
     showToast(left > 0 ? cacheClearPartialMessage : cacheClearedMessage);
@@ -287,7 +295,8 @@ class _RemoteStorageDetailsState extends State<RemoteStorageDetails> {
           // 셋을 더한 수라는 것만 말한다.
           // '임시 파일은 정리할 수 있어요.'가 뒤에 붙어 있었다. 이제 바로 아래
           // 단추가 그 일을 한다(군더더기 덜기, 12-28).
-          subtitle: '영상과 임시 파일이 쓰는 용량이에요.',
+          subtitle:
+              _leftSome ? cacheClearPartialMessage : '영상과 임시 파일이 쓰는 용량이에요.',
           // 전에는 보관한 영상만 세어서, 바로 옆 더보기 칸의 '임시 파일
           // 12.1 MB'와 숫자가 맞지 않았다(5차 450). 어느 쪽이 진짜 기기
           // 사용량인지 알 수 없었다. 이제 기기가 쓰는 것을 모두 더한다.
@@ -319,7 +328,10 @@ class _RemoteStorageDetailsState extends State<RemoteStorageDetails> {
             children: [
               TextButton(
                 key: const ValueKey('storage-clear-cache'),
-                onPressed: _clearing ? null : _clearCache,
+                // 지울 것이 없으면(0 B) 꺼 둔다. 전에는 눌리고 '정리할 용량:
+                // 0 B'라고 물었다. 아직 세는 중일 때도 꺼 둔다.
+                onPressed:
+                    _clearing || (_cacheBytes ?? 0) == 0 ? null : _clearCache,
                 child: Text(_clearing ? '정리 중' : '임시 파일 정리'),
               ),
               if (cachedCount > 0)
