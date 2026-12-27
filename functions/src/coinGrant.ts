@@ -36,8 +36,30 @@ export const COIN_PACKAGES: Record<string, number> = {
  * @return {number | null} 줄 패롯 수
  */
 export function coinsFor(productId: string): number | null {
-  const coins = COIN_PACKAGES[productId];
+  const coins = COIN_PACKAGES[storeProductKey(productId)];
   return typeof coins === "number" && coins > 0 ? coins : null;
+}
+
+/**
+ * App Store 상품 id 앞에 붙은 번들 id를 떼어 표의 열쇠로 만든다.
+ *
+ * App Store Connect의 패롯 상품 id는 `com.bull.parrokit.parrokit_coins_1`이고
+ * RevenueCat 웹훅은 그 id를 그대로 보낸다. 표는 `parrokit_coins_1`만 알아서
+ * 아이폰에서 산 패롯을 '모르는 상품'으로 보고 조용히 넘겼다(12-23, Play 상품을
+ * 만들다 RevenueCat 상품 목록에서 봄). Play 상품 id는 짧은 꼴 그대로다.
+ *
+ * Play 구독은 웹훅에 `sub_light:monthly`처럼 요금제가 붙어 온다. 일회성
+ * 상품에도 구매 옵션(`parrokit_coins_1:buy`)이 붙는지는 문서에 없어서,
+ * 붙어 와도 패롯이 들어가게 `:` 뒤를 뗀다.
+ * @param {string} productId 스토어 상품 id
+ * @return {string} 표에서 찾을 열쇠
+ */
+export function storeProductKey(productId: string): string {
+  const prefix = "com.bull.parrokit.";
+  const short = productId.startsWith(prefix) ?
+    productId.slice(prefix.length) :
+    productId;
+  return short.split(":")[0];
 }
 
 /** 충전 웹훅에서 뽑아 낸 값. 읽을 수 없으면 null. */

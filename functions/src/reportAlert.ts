@@ -10,6 +10,8 @@
 // - 댓글: 글에 commentId를 더한다
 // - 문장: {reporterId, targetType: "sentence", sentenceId, targetAuthorId,
 //   reason, createdAt} (postId 없음)
+// - 만들기 도우미 답: {reporterId, targetType: "ai", prompt, answer,
+//   targetAuthorId: "", reason, createdAt}. 물은 말과 답은 알림에 싣지 않는다
 
 /** 운영자에게 보내는 알림 하나. */
 export type ReportAlert = {
@@ -23,10 +25,12 @@ const TARGET_LABELS = new Map<string, string>([
   ["post", "글"],
   ["comment", "댓글"],
   ["sentence", "문장"],
+  ["ai", "만들기 도우미 답"],
 ]);
 
 // 앱의 ReportReason과 같은 말이다. 운영자가 앱에서 본 그 말로 읽게 한다.
 const REASON_LABELS = new Map<string, string>([
+  ["wrong", "틀린 내용"],
   ["spam", "스팸·홍보"],
   ["abuse", "욕설·비하·괴롭힘"],
   ["sexual", "음란하거나 불쾌한 내용"],

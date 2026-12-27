@@ -324,6 +324,30 @@ test("빈 닉네임을 내 것으로 선점할 수 있고, 내 것은 놓을 수
   await assertSucceeds(deleteDoc(doc(bob(), "nicknames/새이름")));
 });
 
+// 구글·카카오가 준 이름은 선점된 적이 없다. 2.0.0까지의 앱은 이름을 바꿀 때 옛
+// 이름을 확인 없이 지우므로, 여기서 거절하면 이름 바꾸기가 통째로 막힌다
+// (2026-12-26). 새 앱은 읽어서 내 것인지 본 뒤에만 지운다.
+test("선점된 적 없는 이름을 놓는 것은 막지 않는다(로그인한 사람만)", async () => {
+  await assertSucceeds(getDoc(doc(bob(), "nicknames/구글이름")));
+  await assertSucceeds(deleteDoc(doc(bob(), "nicknames/구글이름")));
+  await assertFails(deleteDoc(doc(stranger(), "nicknames/구글이름")));
+});
+
+test("구글 이름으로 들어온 사람도 이름을 바꿀 수 있다(2.0.0 앱의 차례 그대로)", async () => {
+  await seed(testEnv, (db) =>
+    setDoc(doc(db, "users/bob"), { email: "b@example.com", parrots: 0 })
+  );
+  const db = bob();
+  await assertSucceeds(
+    runTransaction(db, async (tx) => {
+      await tx.get(doc(db, "nicknames/새이름"));
+      tx.update(doc(db, "users/bob"), { displayName: "새이름" });
+      tx.set(doc(db, "nicknames/새이름"), { uid: "bob" });
+      tx.delete(doc(db, "nicknames/구글이름"));
+    })
+  );
+});
+
 test("남의 uid로 닉네임을 선점할 수 없다", async () => {
   await assertFails(
     setDoc(doc(bob(), "nicknames/사칭"), { uid: "alice", createdAt: new Date() })
@@ -556,6 +580,25 @@ test("주인은 자기 하위 컬렉션을 그대로 읽고 쓴다", async () =>
   await assertFails(getDoc(doc(alice(), "users/bob/likes/p1")));
 });
 
+test("패롯 장부는 주인이 읽기만 한다. 남은 못 읽고 아무도 못 쓴다", async () => {
+  await seed(testEnv, (db) =>
+    setDoc(doc(db, "users/bob/wallet_ledger/tts_1"), { parrots: -3, reason: "tts" })
+  );
+  await assertSucceeds(getDoc(doc(bob(), "users/bob/wallet_ledger/tts_1")));
+  await assertSucceeds(
+    getDocs(query(collection(bob(), "users/bob/wallet_ledger"),
+      where("reason", "!=", "practice_reward")))
+  );
+  await assertFails(getDoc(doc(alice(), "users/bob/wallet_ledger/tts_1")));
+  await assertFails(
+    setDoc(doc(bob(), "users/bob/wallet_ledger/tts_1"), { parrots: 3 })
+  );
+  await assertFails(
+    setDoc(doc(bob(), "users/bob/wallet_ledger/fake"), { parrots: 99, reason: "ad_reward" })
+  );
+  await assertFails(deleteDoc(doc(bob(), "users/bob/wallet_ledger/tts_1")));
+});
+
 // 커뮤니티 약속 동의는 주인이 자기 문서에 남긴다.
 test("주인은 커뮤니티 약속 동의 시각을 자기 문서에 쓸 수 있다", async () => {
   await seed(testEnv, (db) => setDoc(doc(db, "users/bob"), { displayName: "밥" }));
@@ -624,4 +667,48 @@ test("문장 신고는 sentenceId만 갖고, 글 신고는 sentenceId를 못 갖
   // 글 신고에서 postId를 빼면 안 된다(hasAll에서 postId가 빠졌어도).
   await assertFails(addDoc(collection(alice(), "reports"),
     (({ postId, ...rest }) => rest)(report())));
+});
+
+// ---------------------------------------------------------- 만들기 도우미 답 신고
+const aiReport = (over = {}) => ({
+  reporterId: "alice",
+  targetType: "ai",
+  targetAuthorId: "",
+  prompt: "물음",
+  answer: "답",
+  reason: "wrong",
+  createdAt: serverTimestamp(),
+  ...over,
+});
+
+test("도우미 답은 물은 말과 답을 함께 신고한다", async () => {
+  await assertSucceeds(addDoc(collection(alice(), "reports"), aiReport()));
+  for (const reason of ["abuse", "sexual", "other"]) {
+    await assertSucceeds(addDoc(collection(alice(), "reports"), aiReport({ reason })));
+  }
+  await assertSucceeds(addDoc(collection(alice(), "reports"),
+    aiReport({ prompt: "가".repeat(2000), answer: "나".repeat(4000) })));
+});
+
+test("도우미 답 신고는 정해진 칸과 길이만 받는다", async () => {
+  const bad = [
+    { prompt: "" }, { answer: "" }, { answer: 3 },
+    { prompt: "가".repeat(2001) }, { answer: "나".repeat(4001) },
+    { reason: "spam" }, { targetAuthorId: "bob" },
+    { postId: "p1" }, { commentId: "c1" }, { sentenceId: "s1" }, { extra: 1 },
+  ];
+  for (const over of bad) {
+    await assertFails(addDoc(collection(alice(), "reports"), aiReport(over)));
+  }
+  await assertFails(addDoc(collection(alice(), "reports"),
+    (({ answer, ...rest }) => rest)(aiReport())));
+  await assertFails(addDoc(collection(bob(), "reports"), aiReport()));
+  await assertFails(addDoc(collection(stranger(), "reports"), aiReport()));
+});
+
+test("글·문장 신고에는 도우미 답의 칸과 사유를 못 쓴다", async () => {
+  await assertFails(addDoc(collection(alice(), "reports"), report({ answer: "답" })));
+  await assertFails(addDoc(collection(alice(), "reports"), report({ prompt: "물음" })));
+  await assertFails(addDoc(collection(alice(), "reports"), report({ reason: "wrong" })));
+  await assertFails(addDoc(collection(alice(), "reports"), sentenceReport({ answer: "답" })));
 });

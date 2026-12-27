@@ -119,6 +119,13 @@ service cloud.firestore {
         allow read, write: if false;
       }
 
+      // 패롯·크래커가 오간 장부. 서버만 쓰고 주인은 읽기만 한다. 앱의 '패롯
+      // 기록' 화면이 읽는다(12-26).
+      match /wallet_ledger/{entryId} {
+        allow read: if isOwner(userId);
+        allow write: if false;
+      }
+
       match /likes/{postId} {
         allow read, write: if isOwner(userId);
       }
@@ -388,6 +395,8 @@ service cloud.firestore {
     // - comment: postId + commentId
     // - sentence: sentenceId(둘러보기 공유 문장, 2026-12-15). 글이 아니라서
     //   postId·commentId가 없다.
+    // - ai: prompt(물은 말) + answer(만들기 도우미의 답, 2026-12-26). 대화가 서버에
+    //   안 남아 내용을 함께 받는다. 글쓴이가 없어 targetAuthorId는 빈 글이다.
     match /reports/{reportId} {
       function reportIdField(field) {
         return request.resource.data.get(field, null) is string
@@ -395,27 +404,46 @@ service cloud.firestore {
           && request.resource.data.get(field, '').size() <= 128;
       }
 
+      function reportText(field, max) {
+        return request.resource.data.get(field, null) is string
+          && request.resource.data.get(field, '').size() > 0
+          && request.resource.data.get(field, '').size() <= max;
+      }
+
+      // 신고한 것이 무엇인지에 맞는 칸만 있는지.
+      function reportTargetOk(data) {
+        return data.targetType == 'ai'
+          ? (reportText('prompt', 2000)
+             && reportText('answer', 4000)
+             && data.targetAuthorId == ''
+             && data.reason in ['wrong', 'abuse', 'sexual', 'other']
+             && !data.keys().hasAny(['postId', 'commentId', 'sentenceId']))
+          : (data.reason in ['spam', 'abuse', 'sexual', 'other']
+             && !data.keys().hasAny(['prompt', 'answer'])
+             && (data.targetType == 'sentence'
+                 ? (reportIdField('sentenceId')
+                    && !data.keys().hasAny(['postId', 'commentId']))
+                 : (reportIdField('postId')
+                    && !('sentenceId' in data)
+                    && (data.targetType == 'post'
+                        ? !('commentId' in data)
+                        : reportIdField('commentId')))));
+      }
+
       allow create: if isSignedIn()
         && request.resource.data.keys().hasOnly(
              ['reporterId', 'targetType', 'postId', 'commentId',
-              'sentenceId', 'targetAuthorId', 'reason', 'createdAt'])
+              'sentenceId', 'prompt', 'answer', 'targetAuthorId',
+              'reason', 'createdAt'])
         && request.resource.data.keys().hasAll(
              ['reporterId', 'targetType', 'targetAuthorId',
               'reason', 'createdAt'])
         && request.resource.data.reporterId == request.auth.uid
-        && request.resource.data.targetType in ['post', 'comment', 'sentence']
-        && request.resource.data.reason in ['spam', 'abuse', 'sexual', 'other']
+        && request.resource.data.targetType in
+             ['post', 'comment', 'sentence', 'ai']
         && request.resource.data.targetAuthorId is string
         && request.resource.data.targetAuthorId.size() <= 128
-        && (request.resource.data.targetType == 'sentence'
-            ? (reportIdField('sentenceId')
-               && !('postId' in request.resource.data)
-               && !('commentId' in request.resource.data))
-            : (reportIdField('postId')
-               && !('sentenceId' in request.resource.data)
-               && (request.resource.data.targetType == 'post'
-                   ? !('commentId' in request.resource.data)
-                   : reportIdField('commentId'))))
+        && reportTargetOk(request.resource.data)
         && request.resource.data.createdAt == request.time;
       allow read, update, delete: if false;
     }
@@ -436,7 +464,11 @@ service cloud.firestore {
       allow update: if isSignedIn()
         && resource.data.uid == request.auth.uid
         && request.resource.data.uid == request.auth.uid;
-      allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
+      // 없는 문서를 지우는 것은 아무 일도 아니라서 허락한다(2026-12-26).
+      // 구글·카카오가 준 이름은 선점된 적이 없는데, 2.0.0까지의 앱은 이름을
+      // 바꿀 때 옛 이름을 확인 없이 지운다. 거절하면 이름 바꾸기가 통째로 막힌다.
+      allow delete: if isSignedIn()
+        && (resource == null || resource.data.uid == request.auth.uid);
     }
   }
 }

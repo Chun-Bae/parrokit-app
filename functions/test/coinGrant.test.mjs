@@ -33,6 +33,28 @@ test("아는 상품은 표대로 준다", () => {
   assert.equal(coinsFor("parrokit_coins_10"), 880);
 });
 
+// App Store 상품 id는 번들 id가 앞에 붙는다(com.bull.parrokit.parrokit_coins_1).
+// 웹훅은 그 id를 그대로 보내므로, 떼고 찾지 않으면 아이폰 구매가 지급되지 않는다.
+test("App Store의 긴 상품 id도 같은 표로 준다", () => {
+  assert.equal(coinsFor("com.bull.parrokit.parrokit_coins_1"), 88);
+  assert.equal(coinsFor("com.bull.parrokit.parrokit_coins_10"), 880);
+  assert.equal(coinsFor("com.bull.parrokit.parrokit_coins_999"), null);
+  assert.equal(coinsFor("com.other.app.parrokit_coins_1"), null);
+  const purchase = coinPurchaseFromEvent(
+    event({product_id: "com.bull.parrokit.parrokit_coins_5"}));
+  assert.equal(purchase.coins, 440);
+  assert.equal(purchase.productId, "com.bull.parrokit.parrokit_coins_5");
+});
+
+// Play 구독 id에는 요금제가 붙어 온다(sub_light:monthly). 일회성 상품에도
+// 구매 옵션이 붙어 오면 그대로는 '모르는 상품'이 되어 패롯이 안 들어간다.
+test("Play 구매 옵션이 붙은 id도 같은 표로 준다", () => {
+  assert.equal(coinsFor("parrokit_coins_3:buy"), 264);
+  assert.equal(coinsFor("parrokit_coins_999:buy"), null);
+  assert.equal(coinsFor("sub_light:monthly"), null);
+  assert.equal(coinsFor(":buy"), null);
+});
+
 // 앱은 못 찾으면 첫 상품 기준으로 줬다. 그러면 RevenueCat에만 상품을
 // 추가했을 때 낸 돈과 받는 패롯이 조용히 어긋난다.
 test("모르는 상품은 주지 않는다", () => {

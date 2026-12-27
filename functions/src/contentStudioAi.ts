@@ -1,5 +1,12 @@
+import {defaultGoogleVoice} from "./ttsVoice";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {applyLedger, requestIdOf} from "./wallet";
+import {
+  CHATBOT_MESSAGE_LIMIT,
+  chatbotDay,
+  chatbotFacts,
+} from "./chatbotFacts";
+import {answerWithoutSheet} from "./chatbotOldApp";
 import {
   resolveElevenLabsModel,
   resolveGeminiTtsModel,
@@ -665,8 +672,11 @@ function startTelemetry(): Promise<void> {
 }
 
 // 2. 통합 AI 플러그인 초기화 (Vertex AI 백엔드 사용)
+// 챗봇이 쓰는 Gemini 3.1 Flash-Lite는 us-central1에 없고 global에만 있다. 지역을
+// 그대로 둔 채 모델만 바꿔서, 물을 때마다 404가 났다(2026-12-26). 문장 도우미
+// (sentenceAssist.ts)는 처음부터 global이다.
 const ai = genkit({
-  plugins: [vertexAI({location: "us-central1"})],
+  plugins: [vertexAI({location: "global"})],
 });
 
 import {z} from "zod";
@@ -744,7 +754,7 @@ async function getChatbotUsageStatus(uid: string): Promise<ChatbotUsageResult> {
     return {usedToday: 0, remainingToday: CHATBOT_DAILY_LIMIT};
   }
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = chatbotDay();
   const snapshot = await admin
     .firestore()
     .collection(CHATBOT_USAGE_COLLECTION)
@@ -775,7 +785,7 @@ async function checkAndIncrementChatbotUsage(
     return {usedToday: 0, remainingToday: CHATBOT_DAILY_LIMIT};
   }
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = chatbotDay();
   const ref = admin
     .firestore()
     .collection(CHATBOT_USAGE_COLLECTION)
@@ -853,8 +863,12 @@ export const chatbotFlow = ai.defineFlow(
     const p = await ai.prompt(promptName);
     const response = await p(
       {
-        message: input.message,
-        history: recentHistory,
+        message: input.message.slice(0, CHATBOT_MESSAGE_LIMIT),
+        history: recentHistory.map(({role, text}) => ({
+          role,
+          text: text.slice(0, CHATBOT_MESSAGE_LIMIT),
+        })),
+        facts: chatbotFacts(),
       },
       {
         // 프론트엔드에서 모델 이름을 보냈다면 해당 모델로 덮어쓰기 (없으면 .prompt의 기본값 사용)
@@ -1013,17 +1027,7 @@ export const generateTtsFlow = ai.defineFlow(
         // language is guaranteed to exist
         const languageCode = input.language;
 
-        // If voiceId is not provided, pick a default based on language.
-        // Standard voices are used (not Journey/Neural2) because those
-        // families reject the pitch parameter entirely.
-        let defaultVoice = "en-US-Standard-A"; // Default English
-        if (languageCode.startsWith("ko")) {
-          defaultVoice = "ko-KR-Standard-A";
-        } else if (languageCode.startsWith("ja")) {
-          defaultVoice = "ja-JP-Standard-A";
-        }
-
-        const name = input.voiceId || defaultVoice;
+        const name = input.voiceId || defaultGoogleVoice(languageCode);
 
         const audioConfig: {
           audioEncoding: "MP3";
@@ -1099,7 +1103,11 @@ export const generateChatbotResponse = onCall(
       }
 
       await startTelemetry();
-      const result = await chatbotFlow(request.data);
+      const {opensSheets, ...input} = request.data ?? {};
+      const answer = await chatbotFlow(input);
+      const result = opensSheets === true ?
+        answer :
+        answerWithoutSheet(answer);
       const usage = await checkAndIncrementChatbotUsage(uid);
 
       return {
@@ -1113,9 +1121,11 @@ export const generateChatbotResponse = onCall(
         throw error;
       }
       console.error("Chatbot Wrapper Error:", error);
+      // 앱이 이 말을 말풍선에 그대로 적는다. 원문에는 서버 주소와 프로젝트
+      // 이름이 든 영어가 실려 나갔다(2026-12-26).
       throw new HttpsError(
         "aborted",
-        error.message || "Failed to generate response"
+        "답을 가져오지 못했어요. 다시 해 주세요."
       );
     }
   }

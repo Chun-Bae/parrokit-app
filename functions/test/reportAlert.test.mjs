@@ -48,6 +48,18 @@ test("글 신고", () => {
   });
 });
 
+test("만들기 도우미 답 신고는 대화 내용을 알림에 싣지 않는다", () => {
+  const alert = buildReportAlert("r9", {
+    targetType: "ai",
+    targetAuthorId: "",
+    prompt: "비밀 물음",
+    answer: "비밀 답",
+    reason: "wrong",
+  });
+  assert.equal(alert.body, "만들기 도우미 답 · 틀린 내용");
+  assert.ok(!JSON.stringify(alert).includes("비밀"));
+});
+
 test("댓글 신고", () => {
   const alert = buildReportAlert("r2", {
     targetType: "comment",
