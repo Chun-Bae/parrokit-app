@@ -3297,12 +3297,9 @@ class _WordReviewSheetState extends State<WordReviewSheet>
                                           color: colors.onSurfaceVariant)),
                                 ],
                               ])
-                            : Center(
-                                heightFactor: 1,
-                                child: Text('뜻을 떠올려 보세요',
-                                    style: context.texts.bodyMedium.copyWith(
-                                        color: colors.onSurfaceVariant)),
-                              ),
+                            // 뜻을 보기 전의 '뜻을 떠올려 보세요'는 뺐다. 아래 '뜻 보기'
+                            // 단추가 이미 그 말이다(군더더기 덜기, 12-28).
+                            : const SizedBox.shrink(),
                       ),
                       const SizedBox(height: 16),
                       // 뜻을 본 뒤에만 '다시/알아요'를 고른다(5차). 예전엔 처음부터 두 버튼이

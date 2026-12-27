@@ -439,12 +439,10 @@ class _SentenceReviewSheetState extends State<SentenceReviewSheet>
                                       ),
                                     ),
                                 ])
-                              : Center(
-                                  heightFactor: 1,
-                                  child: Text('뜻을 떠올려 보세요',
-                                      style: context.texts.bodyMedium.copyWith(
-                                          color: colors.onSurfaceVariant)),
-                                ),
+                              // 뜻을 보기 전에는 '뜻을 떠올려 보세요'라고 적혀 있었다.
+                              // 아래 '뜻 보기' 단추가 이미 그 말이라 자리만 둔다
+                              // (군더더기 덜기, 12-28).
+                              : const SizedBox.shrink(),
                         ),
                       const SizedBox(height: 16),
                       if (!revealed)
