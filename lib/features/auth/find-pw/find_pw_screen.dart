@@ -110,12 +110,8 @@ class _FindPwScreenState extends State<FindPwScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    '비밀번호 재설정',
-                    style: context.texts.headlineSmall
-                        .copyWith(letterSpacing: -0.5),
-                  ),
-                  const SizedBox(height: 8),
+                  // 위 제목과 같은 '비밀번호 재설정'이 여기에 한 번 더 있었다
+                  // (군더더기 덜기, 12-28).
                   Text(
                     findPasswordGuide,
                     style: context.texts.bodyMedium.copyWith(

@@ -59,6 +59,25 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     });
   }
 
+  /// 닉네임을 쓸 수 있는지 확인해 둔다. 아직 안 했으면 여기서 한다.
+  ///
+  /// 전에는 "'중복 확인'을 먼저 눌러 주세요."라고만 하고 멈춰, 그 단추를 누른
+  /// 뒤 이 단추를 또 눌러야 했다(군더더기 덜기, 12-28). 못 쓰는 이름이면 까닭을
+  /// 닉네임 칸 아래에 적고 알림으로도 띄운다.
+  Future<bool> _nicknameReady() async {
+    if (_hasCheckedNickname && _isNicknameAvailable) return true;
+    if (_isCheckingNickname) return false;
+    final asked = _nicknameController.text.trim();
+    await _checkNickname();
+    if (!mounted) return false;
+    // 묻는 사이 이름을 고쳤으면 그 이름은 아직 확인하지 않은 것이다.
+    if (_nicknameController.text.trim() != asked) return false;
+    if (_hasCheckedNickname && _isNicknameAvailable) return true;
+    final why = _nicknameCheckMessage;
+    if (why != null) showToast(why);
+    return false;
+  }
+
   Future<void> _onSubmit() async {
     final nickname = _nicknameController.text.trim();
 
@@ -67,10 +86,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       return;
     }
 
-    if (!_hasCheckedNickname || !_isNicknameAvailable) {
-      showToast(nicknameCheckNeededMessage);
-      return;
-    }
+    if (!await _nicknameReady()) return;
+    if (!mounted) return;
 
     try {
       await context.read<UserProvider>().updateDisplayName(nickname);
@@ -127,12 +144,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    '환영합니다! 🎉',
-                    style: context.texts.headlineMedium
-                        .copyWith(letterSpacing: -0.5),
-                  ),
-                  const SizedBox(height: 8),
+                  // 위에 '환영합니다! 🎉'라는 인사가 있었다. 할 일을 말하는 아래
+                  // 한 줄만 둔다(군더더기 덜기, 12-28).
                   Text(
                     '커뮤니티에서 사용할 멋진 닉네임을 설정해 주세요.',
                     style: context.texts.bodyMedium.copyWith(

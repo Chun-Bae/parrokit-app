@@ -107,7 +107,9 @@ void main() {
 
   testWidgets('무엇을 하는 화면인지 적혀 있다', (tester) async {
     await open(tester);
-    expect(find.text('비밀번호 재설정'), findsNWidgets(2));
+    // 제목에 한 번만 있다. 전에는 바로 아래에 같은 말이 또 있었다(군더더기
+    // 덜기, 12-28).
+    expect(find.text('비밀번호 재설정'), findsOneWidget);
     expect(find.text(findPasswordGuide), findsOneWidget);
     expect(find.widgetWithText(ElevatedButton, '메일 전송'), findsOneWidget);
   });

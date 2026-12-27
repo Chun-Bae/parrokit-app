@@ -55,12 +55,14 @@ void main() {
       'lib/features/settings/more/presentation/profile_edit_screen.dart',
     ]) {
       final code = File(path).readAsStringSync();
-      expect(code, contains('nicknameCheckNeededMessage'), reason: path);
+      // 가입과 첫 실행 화면은 이 말을 더 쓰지 않는다. 단추가 확인까지 해서
+      // 먼저 누르라고 할 일이 없다(군더더기 덜기, 12-28).
+      expect(code.contains('nicknameCheckNeededMessage'),
+          path.endsWith('profile_edit_screen.dart'),
+          reason: path);
       // 화면마다 따로 적던 말들.
-      expect(code, isNot(contains("'닉네임 중복 확인을 먼저 해 주세요.'")),
-          reason: path);
-      expect(code, isNot(contains("'닉네임 중복 확인을 먼저 완료해 주세요.'")),
-          reason: path);
+      expect(code, isNot(contains("'닉네임 중복 확인을 먼저 해 주세요.'")), reason: path);
+      expect(code, isNot(contains("'닉네임 중복 확인을 먼저 완료해 주세요.'")), reason: path);
     }
   });
 

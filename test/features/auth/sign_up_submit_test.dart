@@ -26,8 +26,14 @@ class _User extends ChangeNotifier implements UserProvider {
   @override
   bool get isLoading => false;
 
+  /// 쓸 수 있는지 물어본 이름들.
+  final asked = <String>[];
+
   @override
-  Future<bool> isNicknameAvailable(String nickname) async => available;
+  Future<bool> isNicknameAvailable(String nickname) async {
+    asked.add(nickname);
+    return available;
+  }
 
   @override
   Future<void> signUpWithEmail({
@@ -96,12 +102,28 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('닉네임 중복 확인 전이면 가입하지 않고 확인부터 하라고 알린다', (tester) async {
+  // 전에는 "'중복 확인'을 먼저 눌러 주세요."라고만 하고 멈춰, 단추 둘을 차례로
+  // 눌러야 했다(군더더기 덜기, 12-28). 이제 가입 단추가 확인까지 한다.
+  testWidgets('중복 확인을 안 눌렀어도 가입 단추가 확인하고 가입한다', (tester) async {
     await open(tester);
     await fill(tester, checkNickname: false);
     await submit(tester);
+    await tester.pump();
+    expect(user.asked, ['앵무']);
+    expect(user.signUps, ['me@x.com secret1 앵무']);
+    expect(find.text(nicknameCheckNeededMessage), findsNothing);
+  });
+
+  testWidgets('가입 단추가 확인해 보니 누가 쓰는 이름이면 가입하지 않고 까닭을 적는다', (tester) async {
+    user.available = false;
+    await open(tester);
+    await fill(tester, checkNickname: false);
+    await submit(tester);
+    await tester.pump();
+    expect(user.asked, ['앵무']);
     expect(user.signUps, isEmpty);
-    expect(find.text(nicknameCheckNeededMessage), findsOneWidget);
+    // 닉네임 칸 아래와 알림, 두 곳에 적힌다.
+    expect(find.text(nicknameTakenMessage), findsNWidgets(2));
   });
 
   // 확인은 했는데 이미 쓰는 이름이면 가입하지 않는다. `!checked || !available`의
@@ -112,8 +134,9 @@ void main() {
     await open(tester);
     await fill(tester);
     await submit(tester);
+    await tester.pump();
     expect(user.signUps, isEmpty);
-    expect(find.text(nicknameCheckNeededMessage), findsOneWidget);
+    expect(find.text(nicknameTakenMessage), findsNWidgets(2));
   });
 
   testWidgets('다 맞으면 앞뒤 공백을 뗀 메일·닉네임으로 가입하고 알린 뒤 닫는다', (tester) async {
