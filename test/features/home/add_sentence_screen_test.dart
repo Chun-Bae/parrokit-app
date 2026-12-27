@@ -104,6 +104,27 @@ class _CompleteAssist extends _UsageAssist {
 }
 
 void main() {
+  // 전에는 창이 떠도 원문 칸을 한 번 더 눌러야 적을 수 있었다. 단어 추가 창은
+  // 처음부터 자판이 올라왔다(군더더기 덜기, 12-28).
+  testWidgets('열면 바로 원문 칸에 적을 수 있다', (tester) async {
+    await open(tester, '영어');
+    await tester.pump();
+    final field =
+        tester.widget<TextField>(find.byKey(const ValueKey('sentence-text')));
+    expect(field.focusNode!.hasFocus, isTrue);
+    expect(tester.testTextInput.isVisible, isTrue);
+  });
+
+  // 공유로 받은 글은 이미 적혀 있다. 자판이 올라와 그 글을 가리면 안 된다.
+  testWidgets('공유로 받은 글이 있으면 자판을 올리지 않는다', (tester) async {
+    await tester.pumpWidget(withSubscription(const AddSentenceScreen(
+        language: '영어', initialText: 'See you at noon.')));
+    await tester.pump();
+    final field =
+        tester.widget<TextField>(find.byKey(const ValueKey('sentence-text')));
+    expect(field.focusNode!.hasFocus, isFalse);
+  });
+
   testWidgets('한글 소리 전용 칸은 없다', (tester) async {
     // 발음칸이 같은 일을 하므로 걷어냈다(5차 541, 사용자 요청).
     await open(tester, '일본어');

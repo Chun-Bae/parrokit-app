@@ -534,6 +534,10 @@ class _AddSentenceScreenState extends State<AddSentenceScreen> {
             key: const ValueKey('sentence-text'),
             controller: controller.text,
             focusNode: _textFocus,
+            // 창이 뜨면 바로 적을 수 있게 자판을 올린다. 전에는 이 칸을 한 번 더
+            // 눌러야 했다 - 단어 추가 창은 처음부터 그랬다(군더더기 덜기, 12-28).
+            // 공유로 받은 글은 이미 적혀 있으니 자판으로 가리지 않는다.
+            autofocus: widget.initialText.isEmpty,
             style: context.texts.titleMedium,
             maxLength: sentenceMaxLength,
             maxLines: null,
