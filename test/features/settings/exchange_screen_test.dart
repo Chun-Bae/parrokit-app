@@ -15,8 +15,8 @@ class _FakeUserProvider extends ChangeNotifier implements UserProvider {
   final int subParrots;
 
   @override
-  AppUser? get currentUser => AppUser(
-      id: 'u1', parrots: 4, crackers: 44900, subParrots: subParrots);
+  AppUser? get currentUser =>
+      AppUser(id: 'u1', parrots: 4, crackers: 44900, subParrots: subParrots);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -41,10 +41,27 @@ void main() {
     expect(find.text('환전할 패롯 수량'), findsOneWidget);
   });
 
-  testWidgets('수량을 넣기 전에는 무엇을 해야 하는지 알린다', (tester) async {
+  // 전에는 '바꿀 수량을 적어 주세요.'라고 적었다. 바로 위의 '환전할 패롯 수량'
+  // 칸과 같은 말이라 뺐다(군더더기 덜기, 12-28).
+  testWidgets('수량을 넣기 전에는 칸 아래에 아무것도 적지 않는다', (tester) async {
     await _open(tester);
-    expect(find.byKey(const ValueKey('exchange-hint')), findsOneWidget);
+    expect(find.text('바꿀 수량을 적어 주세요.'), findsNothing);
     expect(find.byKey(const ValueKey('exchange-preview')), findsNothing);
+    expect(
+        tester
+            .widget<ElevatedButton>(find.widgetWithText(ElevatedButton, '환전하기'))
+            .onPressed,
+        isNull);
+  });
+
+  // 가진 양 칸은 그림 옆에 이름이 글로 있다. 그림까지 읽으면 '패롯 패롯'이 된다.
+  testWidgets('가진 양 칸의 이름을 화면 읽기가 한 번만 읽는다', (tester) async {
+    final handle = tester.ensureSemantics();
+    await _open(tester);
+    expect(find.bySemanticsLabel('패롯'), findsNWidgets(2),
+        reason: '가진 양 칸의 글 하나와 비율 줄의 그림 하나');
+    expect(find.bySemanticsLabel('크래커'), findsNWidgets(2));
+    handle.dispose();
   });
 
   testWidgets('수량을 넣으면 받을 양을 미리 보여준다', (tester) async {
@@ -52,7 +69,6 @@ void main() {
     await tester.enterText(find.byType(TextField), '2');
     await tester.pump();
 
-    expect(find.byKey(const ValueKey('exchange-hint')), findsNothing);
     expect(find.text('받을 양: 2,000 크래커'), findsOneWidget);
   });
 
@@ -77,7 +93,8 @@ void main() {
   testWidgets('구독 패롯이 없으면 그 안내는 없다', (tester) async {
     await _open(tester);
 
-    expect(find.byKey(const ValueKey('exchange-sub-parrots-note')), findsNothing);
+    expect(
+        find.byKey(const ValueKey('exchange-sub-parrots-note')), findsNothing);
   });
 
   // 칩은 값을 갈아 끼우지 않고 더한다(5차 566, 사용자 요청).
@@ -87,8 +104,8 @@ void main() {
     // 이 가짜 지갑은 패롯이 4개다. +5는 막혀 있으니 +1을 쌓아 본다.
     await tester.tap(find.text('+1'));
     await tester.pump();
-    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,
-        '1');
+    expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text, '1');
 
     await tester.tap(find.text('+1'));
     await tester.pump();
@@ -122,14 +139,14 @@ void main() {
       expect(exchangeRate, int.parse(match!.group(1)!));
     });
 
-    testWidgets('크래커 칩은 비율의 1·5·10배이고, 전부는 비율 단위로 내린다',
-        (tester) async {
+    testWidgets('크래커 칩은 비율의 1·5·10배이고, 전부는 비율 단위로 내린다', (tester) async {
       await _open(tester);
       await tester.tap(find.text('크래커 → 패롯'));
       await tester.pump();
 
       for (final n in [1, 5, 10]) {
-        expect(find.text('+${n * exchangeRate}'.replaceAllMapped(
+        expect(
+            find.text('+${n * exchangeRate}'.replaceAllMapped(
                 RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]},')),
             findsOneWidget,
             reason: '$n배');
@@ -144,11 +161,12 @@ void main() {
 
     test('환전 화면은 비율 선언 말고 1000을 적지 않는다', () {
       // 값이 같아 화면으로는 안 보인다. 비율을 바꿀 때 한 곳만 바뀌는 것을 막는다.
-      final code = File('lib/features/settings/more/presentation/exchange_screen.dart')
-          .readAsLinesSync()
-          .where((l) => !l.trimLeft().startsWith('//'))
-          .where((l) => !l.startsWith('const exchangeRate ='))
-          .join('\n');
+      final code =
+          File('lib/features/settings/more/presentation/exchange_screen.dart')
+              .readAsLinesSync()
+              .where((l) => !l.trimLeft().startsWith('//'))
+              .where((l) => !l.startsWith('const exchangeRate ='))
+              .join('\n');
       expect(RegExp(r'\b1000\b').hasMatch(code), isFalse);
     });
 

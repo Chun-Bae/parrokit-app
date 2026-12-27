@@ -45,7 +45,13 @@ void main() {
   test('프로필 편집은 한 화면 안에서 갈리지 않는다', () {
     final code = _visible(File(
         'lib/features/settings/more/presentation/profile_edit_screen.dart'));
-    expect(code, contains("'사진을 눌러 바꾸기'"));
+    // 사진 아래의 '사진을 눌러 바꾸기'는 뺐다(군더더기 덜기, 12-28). 사진의
+    // 이름('프로필 사진 바꾸기')과 아래 안내가 같은 말을 쓰는지 본다.
+    expect(code, isNot(contains("'사진을 눌러 바꾸기'")));
+    expect(code, isNot(contains('변경할 수')));
     expect(code, contains('바꿀 수 있어요'));
+    final avatar = _visible(File(
+        'lib/features/settings/more/presentation/widgets/editable_avatar.dart'));
+    expect(avatar, contains('프로필 사진 바꾸기'));
   });
 }

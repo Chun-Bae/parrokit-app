@@ -292,16 +292,10 @@ class _ExchangeScreenState extends State<ExchangeScreen> {
               ),
               const SizedBox(height: 16),
 
-              // 예상 결과. 아직 아무것도 안 넣었으면 왜 버튼이 꺼져 있는지
-              // 알 수 있게 한 줄 띄운다(5차, 새 클립 화면과 같게).
-              if (inputAmount <= 0)
-                Text(
-                  '바꿀 수량을 적어 주세요.',
-                  key: const ValueKey('exchange-hint'),
-                  style: context.texts.bodySmall
-                      .copyWith(color: theme.colorScheme.onSurfaceVariant),
-                )
-              else
+              // 예상 결과. 아직 아무것도 안 넣었으면 비워 둔다. 전에는 '바꿀 수량을
+              // 적어 주세요.'라고 적었는데, 바로 위가 '환전할 … 수량' 칸이라 같은
+              // 말이었다(군더더기 덜기, 12-28).
+              if (inputAmount > 0)
                 Container(
                   padding:
                       const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
@@ -411,8 +405,13 @@ class _ExchangeScreenState extends State<ExchangeScreen> {
     return Column(
       children: [
         Row(mainAxisSize: MainAxisSize.min, children: [
-          CurrencyIcon(title == '패롯' ? Currency.parrot : Currency.cracker,
-              size: 16),
+          // 바로 옆에 이름이 글로 있다. 그림까지 읽으면 화면 읽기가 '패롯 패롯'
+          // 이라고 두 번 읽는다(에뮬레이터에서 봄, 12-28).
+          ExcludeSemantics(
+            child: CurrencyIcon(
+                title == '패롯' ? Currency.parrot : Currency.cracker,
+                size: 16),
+          ),
           const SizedBox(width: 4),
           Text(title,
               style: context.texts.labelMedium

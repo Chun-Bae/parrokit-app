@@ -244,16 +244,8 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                       },
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  Center(
-                    child: Text(
-                      // 바로 아래 안내가 '바꿀 수 있어요'·'바꾼 날'·'바꾸면'
-                      // 인데 여기만 '변경'이었다(5차 490).
-                      '사진을 눌러 바꾸기',
-                      style: context.texts.labelMedium
-                          .copyWith(color: cs.onSurface.withValues(alpha: 0.5)),
-                    ),
-                  ),
+                  // 사진 아래에 '사진을 눌러 바꾸기'라고 적혀 있었다. 사진에 연필
+                  // 표시가 있어 뺐다(군더더기 덜기, 12-28).
                   const SizedBox(height: 48),
 
                   // 2. 닉네임 입력 폼
