@@ -151,12 +151,19 @@ LibrarySearchResults _searchLibrary(
 ) {
   bool inSentence(DefaultConversationSentence s) =>
       has(s.text) || has(s.translation) || has(s.pronunciation);
-  final sentences = data.sentences.where(inSentence).take(limit + 1).toList();
+  // 보관함 탭과 같이 최근에 넣은 것이 먼저다. 저장된 차례(옛것부터)로 두면 방금
+  // 넣은 문장이 맨 끝에 나오고, 맞는 것이 limit개를 넘으면 아예 안 보였다
+  // (군더더기 덜기, 12-28). 문장이 맞은 것이 뜻·발음만 맞은 것보다 먼저다.
+  final newestSentences = data.sentences.reversed.toList();
+  final sentences = [
+    ...newestSentences.where((s) => has(s.text)),
+    ...newestSentences.where((s) => !has(s.text) && inSentence(s)),
+  ].take(limit + 1).toList();
   // 메모만 맞은 것은 뒤에 둔다. 찾는 문장이 메모에 밀리지 않는다.
   final memoLines = <String, String>{};
   for (final s in data.memos.isEmpty
       ? const <DefaultConversationSentence>[]
-      : data.sentences) {
+      : newestSentences) {
     if (sentences.length > limit) break;
     final memo = data.memos[s.id];
     if (memo == null || inSentence(s)) continue;
@@ -168,8 +175,11 @@ LibrarySearchResults _searchLibrary(
   // 단어가 맞은 것, 뜻이 맞은 것, 예문이 맞은 것 차례다. 섞어 두면 찾는 단어가
   // 예문에만 그 말이 든 단어들 뒤로 밀렸다(손님 눈 목록 41 '거3', 12-27). 단어가
   // 맞은 것끼리는 짧은 것(찾은 말에 가까운 것)이 먼저다 - go가 good·ago보다 앞.
+  // 길이가 같으면, 그리고 뜻·예문으로 맞은 것끼리는 최근에 넣은 것이 먼저다
+  // (문장과 같다, 12-28).
+  final newestWords = data.words.reversed.toList();
   final named = [
-    for (final (index, w) in data.words.indexed)
+    for (final (index, w) in newestWords.indexed)
       if (has(w.word)) (index, w),
   ]..sort((a, b) {
       final byLength = a.$2.word.length.compareTo(b.$2.word.length);
@@ -185,7 +195,7 @@ LibrarySearchResults _searchLibrary(
           !has(w.meaning) &&
           w.examples.any((e) => has(e.text) || has(e.translation)),
     ])
-      ...data.words.where(part).take(limit + 1),
+      ...newestWords.where(part).take(limit + 1),
   ].take(limit + 1).toList();
 
   final clips = <LibraryClipHit>[];

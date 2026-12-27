@@ -28,7 +28,9 @@ void main() {
       final data =
           LibrarySearchData(words: [for (var i = 0; i < 3; i++) _word(i)]);
       final result = searchLibrary('apple', data, limit: 2);
-      expect(result.words.map((w) => w.id), ['w0', 'w1']);
+      // 최근에 넣은 것(목록의 뒤쪽)이 먼저다. 전에는 저장된 차례라 옛것 둘이
+      // 남고 방금 넣은 단어가 잘렸다(군더더기 덜기, 12-28).
+      expect(result.words.map((w) => w.id), ['w2', 'w1']);
       expect(result.moreWords, isTrue);
     });
 

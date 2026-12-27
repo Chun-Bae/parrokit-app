@@ -84,6 +84,73 @@ void main() {
         ['go', 'good', 'leave', 'ticket']);
   });
 
+  // 저장된 차례(옛것부터)로 보여 줘서, 방금 넣은 문장이 맨 끝에 나오고 맞는 것이
+  // 한도를 넘으면 아예 안 보였다(에뮬레이터에서 봄, 12-28). 보관함 탭과 같이
+  // 최근에 넣은 것이 먼저다.
+  group('찾은 것의 차례', () {
+    DefaultConversationSentence sentence(String id, String text,
+            {String translation = '뜻'}) =>
+        DefaultConversationSentence(
+            id: id,
+            language: '영어',
+            text: text,
+            translation: translation,
+            pronunciation: '',
+            topic: '내 문장');
+
+    test('문장은 최근에 넣은 것이 먼저다', () {
+      final found = searchLibrary(
+          'coffee',
+          LibrarySearchData(sentences: [
+            sentence('old', 'Coffee first.'),
+            sentence('mid', 'More coffee, please.'),
+            sentence('new', 'Coffee to go.'),
+          ]));
+      expect([for (final s in found.sentences) s.id], ['new', 'mid', 'old']);
+    });
+
+    test('문장이 맞은 것이 뜻만 맞은 것보다 먼저다', () {
+      final found = searchLibrary(
+          'qa',
+          LibrarySearchData(sentences: [
+            sentence('text-old', 'QA sample one'),
+            sentence('meaning-mid', 'Good job', translation: 'qa meaning'),
+            sentence('text-new', 'QA sample two'),
+            sentence('meaning-new', 'See you', translation: 'qa later'),
+          ]));
+      expect([for (final s in found.sentences) s.id],
+          ['text-new', 'text-old', 'meaning-new', 'meaning-mid']);
+    });
+
+    test('한도를 넘으면 옛것이 잘리고 방금 넣은 것은 남는다', () {
+      final found = searchLibrary(
+          'line',
+          LibrarySearchData(sentences: [
+            for (var i = 0; i < 30; i++) sentence('s$i', 'Line $i'),
+          ]),
+          limit: 5);
+      expect(found.moreSentences, isTrue);
+      expect(found.sentences.take(5).map((s) => s.id),
+          ['s29', 's28', 's27', 's26', 's25']);
+    });
+
+    test('단어도 길이가 같으면 최근에 넣은 것이 먼저다', () {
+      MyWord word(String id, String text, {String meaning = '뜻'}) =>
+          MyWord(id: id, language: '영어', word: text, meaning: meaning);
+      final found = searchLibrary(
+          'ca',
+          LibrarySearchData(words: [
+            word('old', 'cat'),
+            word('long', 'cable'),
+            word('new', 'cap'),
+            word('meaning-old', 'dog', meaning: 'ca one'),
+            word('meaning-new', 'pig', meaning: 'ca two'),
+          ]));
+      expect([for (final w in found.words) w.id],
+          ['new', 'old', 'long', 'meaning-new', 'meaning-old']);
+    });
+  });
+
   group('searchLibrary', () {
     test('빈 검색어는 아무것도 찾지 않는다', () {
       expect(searchLibrary('  ', _data).isEmpty, isTrue);
