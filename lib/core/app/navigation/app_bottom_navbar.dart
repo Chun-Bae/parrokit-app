@@ -4,14 +4,13 @@
 //
 // [역할]
 // 앱 하단 네비게이션 바 위젯.
-// 반투명 캡슐 안에 쇼츠, 커뮤니티, 홈, 콜렉션, 더보기 탭으로 구성.
+// 쇼츠, 커뮤니티, 홈, 보관함, 더보기 탭. iOS 26은 시스템의 유리 막대를 쓰고,
+// 그 밖(iOS 26 아래 아이폰, 안드로이드, 태블릿)은 여기서 직접 그린다.
 //
 // [레이어]
 // Core Layer > Navigation
 // 앱 전체 네비게이션 쉘 컴포넌트.
 // ============================================================================
-
-import 'dart:ui';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -80,6 +79,8 @@ class AppBottomNavBar extends StatelessWidget {
   }
 }
 
+/// 직접 그리는 탭 막대. 불투명한 캡슐에 옅은 그림자를 두고, 고른 칸은 그림 뒤의
+/// 작은 알약과 채운 그림·굵은 글씨로 알린다(사용자 요청 2026-12-28).
 class _GlassFallbackNavBar extends StatelessWidget {
   const _GlassFallbackNavBar({
     required this.currentIndex, // 현재 선택된 탭 인덱스
@@ -89,112 +90,119 @@ class _GlassFallbackNavBar extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onTap;
 
+  // 안 고른 칸은 테두리 그림, 고른 칸은 채운 그림.
+  static const _destinations = [
+    (Icons.play_circle_outline_rounded, Icons.play_circle_rounded, '쇼츠'),
+    (Icons.people_outline_rounded, Icons.people_rounded, '커뮤니티'),
+    (Icons.home_outlined, Icons.home_rounded, '홈'),
+    (Icons.inventory_2_outlined, Icons.inventory_2_rounded, '보관함'),
+    (Icons.more_horiz_rounded, Icons.more_horiz_rounded, '더보기'),
+  ];
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    const destinations = [
-      (Icons.slow_motion_video, '쇼츠'),
-      (Icons.people, '커뮤니티'),
-      (Icons.home_rounded, '홈'),
-      (Icons.inventory_2_rounded, '보관함'),
-      (Icons.more_horiz, '더보기'),
-    ];
-
-    final reduceTransparency = MediaQuery.highContrastOf(context) ||
-        MediaQuery.disableAnimationsOf(context);
+    final dark = theme.brightness == Brightness.dark;
     final radius = BorderRadius.circular(AppTheme.bottomNavRadius);
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : AppTheme.bottomNavAnimation;
 
     return SafeArea(
       top: false,
       child: Padding(
         padding: AppTheme.bottomNavMargin,
-        child: ClipRRect(
-          borderRadius: radius,
-          child: BackdropFilter(
-            filter: ImageFilter.blur(
-              sigmaX: reduceTransparency ? 0 : AppTheme.bottomNavBlur,
-              sigmaY: reduceTransparency ? 0 : AppTheme.bottomNavBlur,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: colors.surface,
+            borderRadius: radius,
+            border: Border.all(
+              color: colors.outlineVariant
+                  .withValues(alpha: AppTheme.bottomNavBorderOpacity),
             ),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: colors.surface.withValues(
-                  alpha:
-                      reduceTransparency ? 1 : AppTheme.bottomNavSurfaceOpacity,
-                ),
-                borderRadius: radius,
-                border: Border.all(
-                  color: colors.outlineVariant.withValues(
-                    alpha: AppTheme.bottomNavBorderOpacity,
-                  ),
-                ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: dark ? 0.32 : 0.08),
+                blurRadius: 20,
+                offset: const Offset(0, 6),
               ),
-              child: Padding(
-                padding: AppTheme.bottomNavPadding,
-                child: SizedBox(
-                  height: AppTheme.bottomNavHeight,
-                  child: Row(
-                    children: List.generate(destinations.length, (index) {
-                      final (icon, label) = destinations[index];
-                      final selected = currentIndex == index;
-                      final color = selected
-                          ? context.tokens.primary
-                          : colors.onSurfaceVariant;
+            ],
+          ),
+          child: Padding(
+            padding: AppTheme.bottomNavPadding,
+            child: SizedBox(
+              height: AppTheme.bottomNavHeight,
+              // 폰 글씨를 아주 키워도 이름이 막대 밖으로 넘치지 않게 묶는다.
+              child: MediaQuery.withClampedTextScaling(
+                maxScaleFactor: 1.3,
+                child: Row(
+                  children: List.generate(_destinations.length, (index) {
+                    final (icon, filled, label) = _destinations[index];
+                    final selected = currentIndex == index;
+                    final color = selected
+                        ? context.tokens.primary
+                        : colors.onSurfaceVariant;
 
-                      return Expanded(
-                        child: Semantics(
-                          selected: selected,
-                          button: true,
-                          label: label,
-                          // 아래 것을 다 가리면 누르기까지 사라진다. 화면 읽기에
-                          // '단추'라고만 읽히고 눌리지 않았다(손님 눈 목록 3 '머').
-                          onTap: () => onTap(index),
-                          excludeSemantics: true,
-                          child: KeyboardFocusRing(
+                    return Expanded(
+                      child: Semantics(
+                        selected: selected,
+                        button: true,
+                        label: label,
+                        // 아래 것을 다 가리면 누르기까지 사라진다. 화면 읽기에
+                        // '단추'라고만 읽히고 눌리지 않았다(손님 눈 목록 3 '머').
+                        onTap: () => onTap(index),
+                        excludeSemantics: true,
+                        child: KeyboardFocusRing(
+                          borderRadius: radius,
+                          child: Material(
+                            type: MaterialType.transparency,
+                            child: InkWell(
                               borderRadius: radius,
-                              child: AnimatedContainer(
-                                duration:
-                                    MediaQuery.disableAnimationsOf(context)
-                                        ? Duration.zero
-                                        : AppTheme.bottomNavAnimation,
-                                decoration: BoxDecoration(
-                                  borderRadius: radius,
-                                  color: colors.primary.withValues(
-                                    alpha: selected
-                                        ? AppTheme.bottomNavSelectionOpacity
-                                        : 0,
-                                  ),
-                                ),
-                                child: Material(
-                                  type: MaterialType.transparency,
-                                  child: InkWell(
-                                    borderRadius: radius,
-                                    onTap: () => onTap(index),
-                                    child: Center(
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(icon,
-                                              size: AppTheme.bottomNavIconSize,
-                                              color: color),
-                                          const SizedBox(
-                                              height:
-                                                  AppTheme.bottomNavLabelGap),
-                                          Text(label,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: theme.textTheme.labelSmall
-                                                  ?.copyWith(color: color)),
-                                        ],
+                              onTap: () => onTap(index),
+                              child: Center(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    AnimatedContainer(
+                                      duration: duration,
+                                      width: AppTheme.bottomNavPillSize.width,
+                                      height: AppTheme.bottomNavPillSize.height,
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(
+                                            AppTheme.bottomNavPillSize.height /
+                                                2),
+                                        color: colors.primary.withValues(
+                                          alpha: selected
+                                              ? AppTheme
+                                                  .bottomNavSelectionOpacity
+                                              : 0,
+                                        ),
                                       ),
+                                      child: Icon(selected ? filled : icon,
+                                          size: AppTheme.bottomNavIconSize,
+                                          color: color),
                                     ),
-                                  ),
+                                    const SizedBox(
+                                        height: AppTheme.bottomNavLabelGap),
+                                    Text(label,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                                color: color,
+                                                fontWeight: selected
+                                                    ? FontWeight.w700
+                                                    : FontWeight.w500)),
+                                  ],
                                 ),
-                              )),
+                              ),
+                            ),
+                          ),
                         ),
-                      );
-                    }),
-                  ),
+                      ),
+                    );
+                  }),
                 ),
               ),
             ),

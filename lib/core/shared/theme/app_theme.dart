@@ -39,17 +39,24 @@ import 'components/feedback/app_progress_theme.dart';
 import 'package:parrokit/features/collection/shared/collection_tokens.dart';
 
 class AppTheme {
-  static const bottomNavHeight = 72.0;
-  static const bottomNavMargin = EdgeInsets.fromLTRB(12, 0, 12, 8);
-  static const bottomNavPadding = EdgeInsets.all(6);
-  static const bottomNavRadius = 36.0;
-  static const bottomNavBlur = 20.0;
-  static const bottomNavSurfaceOpacity = 0.72;
-  static const bottomNavBorderOpacity = 0.35;
-  static const bottomNavSelectionOpacity = 0.14;
-  static const bottomNavAnimation = Duration(milliseconds: 220);
+  // 직접 그리는 아래 탭 막대(iOS 26의 유리 막대를 못 쓰는 아이폰과 안드로이드,
+  // 태블릿). 사용자 요청 2026-12-28: "글래스모픽 아닌 버전의 네비게이터 디자인좀
+  // 이쁘고 심플하게". 전에는 뒤가 비치는 흐린 캡슐에, 고른 칸 전체를 덮는 큰 파란
+  // 덩이였다. 이제 불투명한 흰 캡슐에 옅은 그림자, 고른 칸은 그림 뒤의 작은 알약과
+  // 채운 그림·굵은 글씨다.
+  static const bottomNavHeight = 56.0;
+  static const bottomNavMargin = EdgeInsets.fromLTRB(16, 0, 16, 8);
+  static const bottomNavPadding =
+      EdgeInsets.symmetric(horizontal: 8, vertical: 4);
+  static const bottomNavRadius = 32.0;
+  static const bottomNavBorderOpacity = 0.5;
+  static const bottomNavSelectionOpacity = 0.12;
+  static const bottomNavAnimation = Duration(milliseconds: 180);
   static const bottomNavIconSize = 24.0;
-  static const bottomNavLabelGap = 4.0;
+  static const bottomNavLabelGap = 2.0;
+
+  /// 고른 칸의 그림 뒤에 깔리는 알약.
+  static const bottomNavPillSize = Size(52, 30);
 
   static ThemeData light = _buildTheme(Brightness.light);
   static ThemeData dark = _buildTheme(Brightness.dark);

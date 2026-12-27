@@ -54,12 +54,13 @@ void main() {
     testWidgets('아이패드에서는 아이콘과 이름이 다 보이고 폭이 520을 넘지 않는다', (tester) async {
       await pumpBar(tester, _pad13);
       expect(find.byType(NativeGlassNavBar), findsNothing);
+      // 고른 칸(홈)만 채운 그림이고 나머지는 테두리 그림이다(12-28).
       for (final icon in [
-        Icons.slow_motion_video,
-        Icons.people,
+        Icons.play_circle_outline_rounded,
+        Icons.people_outline_rounded,
         Icons.home_rounded,
-        Icons.inventory_2_rounded,
-        Icons.more_horiz,
+        Icons.inventory_2_outlined,
+        Icons.more_horiz_rounded,
       ]) {
         expect(find.byIcon(icon), findsOneWidget);
       }
