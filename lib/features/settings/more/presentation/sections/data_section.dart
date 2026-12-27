@@ -112,8 +112,10 @@ class _DataSectionState extends State<DataSection> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+              // 앞에 '내 문장과 단어를 파일 하나로 내보내고, 그 파일에서 다시
+              // 불러와요.'가 있었다. 제목과 아래 세 줄이 하는 말이라 뺐다(군더더기
+              // 덜기, 12-28). 백업과 무엇이 다른지만 남긴다.
               child: Text(
-                '내 문장과 단어를 파일 하나로 내보내고, 그 파일에서 다시 불러와요. '
                 '클립과 연습 기록은 백업으로 담아요.',
                 style: context.texts.bodyMedium,
               ),

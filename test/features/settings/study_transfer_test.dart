@@ -21,15 +21,15 @@ void main() {
   });
 
   test('더보기 데이터 칸에 주고받기 줄이 있다', () {
-    final code =
-        _code('lib/features/settings/more/presentation/sections/data_section.dart');
+    final code = _code(
+        'lib/features/settings/more/presentation/sections/data_section.dart');
     expect(code, contains("title: '문장·단어 주고받기'"));
     expect(code, contains('_openStudyTransferSheet'));
   });
 
   test('내보내기와 불러오기 둘 다 있다', () {
-    final code =
-        _code('lib/features/settings/more/presentation/sections/data_section.dart');
+    final code = _code(
+        'lib/features/settings/more/presentation/sections/data_section.dart');
     expect(code, contains("ValueKey('study-export')"));
     expect(code, contains("ValueKey('study-import')"));
     // 백업과 같은 글귀 모음을 쓴다(문장 N개 · 단어 N개).
@@ -39,9 +39,17 @@ void main() {
     expect(code, isNot(contains('이미 있는 문장·단어는 건너뛰어요\'')));
   });
 
+  // 창 맨 위 글이 제목과 아래 줄을 한 번 더 말했다(군더더기 덜기, 12-28).
+  test('창 머리 글은 백업과 다른 점만 말한다', () {
+    final code = _code(
+        'lib/features/settings/more/presentation/sections/data_section.dart');
+    expect(code, contains("'클립과 연습 기록은 백업으로 담아요.'"));
+    expect(code, isNot(contains('파일 하나로 내보내고')));
+  });
+
   test('고르지 않고 닫으면 아무 일도 하지 않는다', () {
-    final code =
-        _code('lib/features/settings/more/presentation/sections/data_section.dart');
+    final code = _code(
+        'lib/features/settings/more/presentation/sections/data_section.dart');
     expect(code, contains('if (path == null) return;'));
     expect(code, contains('if (choice == null || !mounted) return;'));
   });

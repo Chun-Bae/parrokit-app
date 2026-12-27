@@ -59,13 +59,16 @@ class _BackupPartsSheetState extends State<BackupPartsSheet> {
             Text(restoring ? '무엇을 불러올까요?' : '무엇을 백업할까요?',
                 style: context.texts.titleLarge
                     .copyWith(fontWeight: FontWeight.w900)),
-            const SizedBox(height: 4),
-            Text(
-                restoring
-                    ? '고른 것만 백업 파일에서 불러와요. 파일에 없는 것은 건너뛰어요.'
-                    : '고른 것만 한 파일에 담아요.',
-                style: context.texts.bodySmall
-                    .copyWith(color: colors.onSurfaceVariant)),
+            // 제목 아래에 '고른 것만 한 파일에 담아요.' / '고른 것만 백업 파일에서
+            // 불러와요.'가 있었다. 제목과 아래 체크 상자가 이미 하는 말이라 뺐다
+            // (군더더기 덜기, 12-28). 불러올 때의 한마디는 미리 알아야 하는
+            // 것이라 남긴다.
+            if (restoring) ...[
+              const SizedBox(height: 4),
+              Text('파일에 없는 것은 건너뛰어요.',
+                  style: context.texts.bodySmall
+                      .copyWith(color: colors.onSurfaceVariant)),
+            ],
             const SizedBox(height: 10),
             _Row(
               keyValue: const ValueKey('backup-part-sentences'),
