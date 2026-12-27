@@ -110,10 +110,16 @@ void main() {
 
   int count(String method) => plugin.where((m) => m == method).length;
 
-  testWidgets('꺼져 있으면 무엇을 하는 것인지 적고 스위치가 꺼져 있다', (tester) async {
+  // 전에는 이름 아래에 '정한 시각에 따라 말할 문장을 알려 줘요'라고 적었다.
+  // 이름만으로 읽혀서 뺐다(군더더기 덜기, 12-28).
+  testWidgets('꺼져 있으면 이름만 적고 스위치가 꺼져 있다', (tester) async {
     await open(tester);
     expect(find.text('연습 알림'), findsOneWidget);
-    expect(find.text('정한 시각에 따라 말할 문장을 알려 줘요'), findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byKey(const ValueKey('practice-reminder-tile')),
+            matching: find.byType(Text)),
+        findsOneWidget);
     expect(switchOn(tester), isFalse);
     expect(plugin, isEmpty, reason: '보기만 해서는 알림 쪽을 건드리지 않는다');
   });
@@ -134,7 +140,6 @@ void main() {
       final settings = await PracticeReminder.load();
       expect(find.text('${settings.whenLabel} ${settings.pick.hint}'),
           findsOneWidget);
-      expect(find.text('정한 시각에 따라 말할 문장을 알려 줘요'), findsNothing);
     });
 
     // 로그인 안 했으면 손님(`guest`) 문장을 알림에 싣는다. 계정을 잘못 고르면

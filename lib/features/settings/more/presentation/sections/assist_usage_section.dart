@@ -41,8 +41,14 @@ String assistUsageCount(int? used, int limit, String unit, [int credits = 0]) {
   return credits > 0 ? '$head +$credits' : head;
 }
 
-/// 내일 0시(KST)에 돌아온다는 안내. 두 한도가 같은 때에 돌아온다.
-const String assistUsageResetHint = '한도는 날마다 새로 채워져요.';
+/// 한도 아래 한 줄. 돌아오는 때(한국 밖에서만)와 구독 권유(무료 단계에서만)를
+/// 잇는다. 둘 다 없으면 빈 글이고, 그때는 줄을 두지 않는다.
+String assistUsageHintLine(Duration localOffset,
+        {required bool free, bool use24 = false}) =>
+    [
+      assistUsageResetHintFor(localOffset, use24: use24),
+      if (free) assistQuotaUpsellText,
+    ].where((part) => part.isNotEmpty).join(' ');
 
 /// 폰의 시간대([localOffset], UTC와의 차이)에 맞춘 안내.
 ///
@@ -50,9 +56,13 @@ const String assistUsageResetHint = '한도는 날마다 새로 채워져요.';
 /// '날마다'지만, 다른 나라에서는 자정이 아닌 때에 바뀐다 - 로스앤젤레스면 아침
 /// 7시다. 앱 어디에도 그 말이 없어 밤 12시가 지나도 그대로인 까닭을 알 길이
 /// 없었다(손님 눈 목록 9 '추', 12-24). 그곳 시각으로 언제인지 적는다.
+///
+/// 한국에서는 빈 글이다.
 String assistUsageResetHintFor(Duration localOffset, {bool use24 = false}) {
   final minutes = kstMidnightAsLocalMinutes(localOffset);
-  if (minutes == 0) return assistUsageResetHint;
+  // 한국에서는 적지 않는다. 칸 이름이 '오늘 쓴 자동 채우기'라 날마다
+  // 돌아오는 것은 이미 읽힌다(군더더기 덜기, 12-28).
+  if (minutes == 0) return '';
   final hour = minutes ~/ 60;
   final minute = minutes % 60;
   final String when;
@@ -272,16 +282,19 @@ class _AssistUsageSectionState extends State<AssistUsageSection>
                   ),
                 ))
           else ...[
-            Text(
-              tier == SubscriptionTier.free
-                  ? '${assistUsageResetHintFor(DateTime.now().timeZoneOffset, use24: MediaQuery.alwaysUse24HourFormatOf(context))} '
-                      '$assistQuotaUpsellText'
-                  : assistUsageResetHintFor(DateTime.now().timeZoneOffset,
-                      use24: MediaQuery.alwaysUse24HourFormatOf(context)),
-              key: const ValueKey('assist-usage-hint'),
-              style:
-                  context.texts.bodySmall.copyWith(color: cs.onSurfaceVariant),
-            ),
+            // 적을 것이 없으면(한국에서 구독 중) 줄을 두지 않는다.
+            if (assistUsageHintLine(DateTime.now().timeZoneOffset,
+                    free: tier == SubscriptionTier.free,
+                    use24: MediaQuery.alwaysUse24HourFormatOf(context))
+                .isNotEmpty)
+              Text(
+                assistUsageHintLine(DateTime.now().timeZoneOffset,
+                    free: tier == SubscriptionTier.free,
+                    use24: MediaQuery.alwaysUse24HourFormatOf(context)),
+                key: const ValueKey('assist-usage-hint'),
+                style: context.texts.bodySmall
+                    .copyWith(color: cs.onSurfaceVariant),
+              ),
             const SizedBox(height: 8),
             // 두 단추를 가로로 나란히 둔다(사용자 요청, 5차 536). 글이 길면
             // 안 들어가므로 값은 빼고 아래 안내 줄에 한 번만 적는다.

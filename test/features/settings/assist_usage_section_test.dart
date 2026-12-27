@@ -21,6 +21,7 @@ import 'package:parrokit/features/settings/subscription/domain/subscription_tier
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/data/models/user.dart';
 import 'package:parrokit/features/settings/subscription/presentation/providers/subscription_provider.dart';
+import 'package:parrokit/features/settings/subscription/presentation/subscription_texts.dart';
 
 class _FakeAssist implements SentenceAssist {
   _FakeAssist({
@@ -309,7 +310,14 @@ void main() {
       );
 
       expect(find.byKey(const ValueKey('assist-usage-retry')), findsNothing);
-      expect(find.byKey(const ValueKey('assist-usage-hint')), findsOneWidget);
+      // 구독 중이면 권유가 없다. 돌아오는 때는 한국 밖에서만 적으므로, 한국에서는
+      // 줄이 통째로 없다(군더더기 덜기, 12-28).
+      expect(
+          find.byKey(const ValueKey('assist-usage-hint')),
+          assistUsageHintLine(DateTime.now().timeZoneOffset, free: false)
+                  .isEmpty
+              ? findsNothing
+              : findsOneWidget);
     });
 
     // 다시 묻기는 둘 다 못 읽었을 때만 둔다. 한쪽이라도 읽었으면 그 숫자가
@@ -340,19 +348,34 @@ void main() {
       final hint = tester
           .widget<Text>(find.byKey(const ValueKey('assist-usage-hint')))
           .data!;
-      // 테스트를 돌리는 컴퓨터의 시간대에 맞는 말이 나온다(한국이면 '날마다').
+      // 테스트를 돌리는 컴퓨터의 시간대에 맞는 말이 나온다(한국이면 없다).
       expect(hint,
           contains(assistUsageResetHintFor(DateTime.now().timeZoneOffset)));
       expect(hint, contains('구독하면'));
+      expect(hint, hint.trim(), reason: '앞뒤에 빈칸이 남지 않는다');
     });
   });
 
   // 한도는 한국 자정에 돌아오는데 앱에 그 말이 없었다. 다른 나라에서는 밤 12시가
   // 지나도 그대로라 까닭을 알 길이 없었다(손님 눈 목록 9 '추', 12-24).
   group('한도가 돌아오는 때', () {
-    test('한국에서는 전처럼 날마다라고만 적는다', () {
-      expect(assistUsageResetHintFor(const Duration(hours: 9)),
-          '한도는 날마다 새로 채워져요.');
+    // 전에는 '한도는 날마다 새로 채워져요.'라고 적었다. 칸 이름이 '오늘 쓴 자동
+    // 채우기'라 이미 읽히는 말이어서 뺐다(군더더기 덜기, 12-28).
+    test('한국에서는 적지 않는다', () {
+      expect(assistUsageResetHintFor(const Duration(hours: 9)), isEmpty);
+      expect(assistUsageResetHintFor(const Duration(hours: 9), use24: true),
+          isEmpty);
+    });
+
+    test('한 줄은 돌아오는 때와 구독 권유 가운데 있는 것만 잇는다', () {
+      const korea = Duration(hours: 9);
+      const london = Duration.zero;
+      expect(assistUsageHintLine(korea, free: false), isEmpty);
+      expect(assistUsageHintLine(korea, free: true), assistQuotaUpsellText);
+      expect(
+          assistUsageHintLine(london, free: false), '한도는 매일 오후 3시에 새로 채워져요.');
+      expect(assistUsageHintLine(london, free: true),
+          '한도는 매일 오후 3시에 새로 채워져요. $assistQuotaUpsellText');
     });
 
     test('다른 나라에서는 그곳 시각으로 언제인지 적는다', () {
@@ -381,8 +404,8 @@ void main() {
       expect(at(const Duration(hours: -3)), '한도는 매일 12시에 새로 채워져요.');
       expect(
           at(const Duration(hours: 9, minutes: 30)), '한도는 매일 0시 30분에 새로 채워져요.');
-      // 한국은 전처럼 '날마다'다.
-      expect(at(const Duration(hours: 9)), '한도는 날마다 새로 채워져요.');
+      // 한국에서는 적지 않는다.
+      expect(at(const Duration(hours: 9)), isEmpty);
     });
   });
 

@@ -1,9 +1,10 @@
-// 더보기 '상품' 칸의 구독 줄과 패롯 충전 줄(정리 잡 반복 496).
+// 더보기 '상품' 칸의 구독 줄(정리 잡 반복 496).
 //
-// 둘 다 거의 안 돌았다(구독 20/21줄, 충전 14/15줄). 구독 줄은 지금 단계를
-// 적고, 구독 중이면 구독 상태 창을, 아니면 구독 화면을 연다. 가장 높은 단계면
-// 올리기 길이 없다. 충전 줄은 쓸 수 있는 패롯(받은 것 + 구독 패롯)을 적고
-// 누르면 사는 창을 연다.
+// 구독 줄은 지금 단계를 적고, 구독 중이면 구독 상태 창을, 아니면 구독 화면을
+// 연다. 가장 높은 단계면 올리기 길이 없다.
+//
+// '패롯 충전' 줄도 여기서 봤는데, 지갑 카드의 '충전'과 같은 창을 여는 길이라
+// 줄을 뺐다(군더더기 덜기, 12-28).
 //
 // 실행: flutter test test/features/settings/more_store_rows_test.dart
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
@@ -12,7 +13,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/data/models/user.dart';
-import 'package:parrokit/features/settings/more/presentation/sections/parrot_topup_section.dart';
 import 'package:parrokit/features/settings/more/presentation/sections/subscription_section.dart';
 import 'package:parrokit/features/settings/subscription/presentation/paywall_presenter.dart';
 import 'package:parrokit/features/settings/subscription/presentation/providers/subscription_provider.dart';
@@ -108,23 +108,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('status-tier-name')), findsOneWidget);
       expect(find.byKey(const ValueKey('status-upgrade')), findsNothing);
-    });
-  });
-
-  group('패롯 충전 줄', () {
-    testWidgets('쓸 수 있는 패롯(받은 것 + 구독 패롯)을 자릿수 쉼표로 적고, 누르면 사는 창',
-        (tester) async {
-      var bought = 0;
-      await pump(tester, ParrotTopupSection(onBuy: (_) async => bought++));
-      expect(
-          tester
-              .widget<Text>(find.byKey(const ValueKey('parrot-topup-balance')))
-              .data,
-          '1,234개');
-      expect(find.text(parrotTopupTitle), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('parrot-topup-row')));
-      await tester.pump();
-      expect(bought, 1);
     });
   });
 }

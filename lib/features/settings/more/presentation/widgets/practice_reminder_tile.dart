@@ -206,6 +206,17 @@ class _PracticeReminderTileState extends State<PracticeReminderTile>
     final settings = _settings;
     final cs = Theme.of(context).colorScheme;
     final blocked = _reminderOn && _phoneBlocked;
+    // 이름 아래 한 줄. 켜져 있을 때(언제 울리는지)와 막혔을 때(까닭)만 적는다.
+    // 꺼져 있을 때는 '정한 시각에 따라 말할 문장을 알려 줘요'라고 적었는데,
+    // 이름만으로 읽혀서 뺐다(군더더기 덜기, 12-28). 읽는 중에도 적지 않는다 -
+    // 꺼 둔 사람은 줄 높이가 잠깐 바뀌는 것을 보게 된다.
+    final String? sub = settings == null
+        ? null
+        : blocked
+            ? reminderBlockedHint
+            : settings.enabled
+                ? '${settings.whenLabelFor(use24: MediaQuery.alwaysUse24HourFormatOf(context))} ${_words ? reminderWordsHint : settings.pick.hint}'
+                : null;
     // 같은 '앱' 칸의 테마·새 클립 화면 줄과 똑같이 그린다. 예전에는 이 줄만
     // ListTile이라 아이콘과 글자가 오른쪽으로 더 들어가 있었다(5차).
     return Semantics(
@@ -226,22 +237,17 @@ class _PracticeReminderTileState extends State<PracticeReminderTile>
                       Text('연습 알림',
                           style: context.texts.bodyLarge
                               .copyWith(fontWeight: FontWeight.w700)),
-                      Padding(
-                        padding: const EdgeInsets.only(top: AppSpacing.xs),
-                        child: Text(
-                          settings == null
-                              ? '불러오는 중…'
-                              : blocked
-                                  ? reminderBlockedHint
-                                  : settings.enabled
-                                      ? '${settings.whenLabelFor(use24: MediaQuery.alwaysUse24HourFormatOf(context))} ${_words ? reminderWordsHint : settings.pick.hint}'
-                                      : '정한 시각에 따라 말할 문장을 알려 줘요',
-                          style: context.texts.bodySmall.copyWith(
-                              color: blocked
-                                  ? cs.error
-                                  : cs.onSurface.withValues(alpha: 0.6)),
+                      if (sub != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: AppSpacing.xs),
+                          child: Text(
+                            sub,
+                            style: context.texts.bodySmall.copyWith(
+                                color: blocked
+                                    ? cs.error
+                                    : cs.onSurface.withValues(alpha: 0.6)),
+                          ),
                         ),
-                      ),
                     ],
                   ),
                 ),
