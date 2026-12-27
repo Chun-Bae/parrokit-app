@@ -28,6 +28,9 @@ void main() {
       'lib/features/content-studio/tts/presentation/widgets/tts_audio_player_widget.dart',
     );
     expect(player.contains('확인합니다'), isFalse);
-    expect(player, contains('음성을 만들면 여기서'));
+    // 만들기 전에는 '아직 만든 음성이 없어요' 한 줄만 둔다. 그 아래의 '음성을
+    // 만들면 여기서 들어 볼 수 있어요.'는 뺐다(군더더기 덜기, 12-28).
+    expect(player, contains('아직 만든 음성이 없어요'));
+    expect(player.contains("'음성을 만들면 여기서"), isFalse);
   });
 }

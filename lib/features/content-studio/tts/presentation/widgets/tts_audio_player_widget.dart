@@ -388,11 +388,12 @@ class _TtsAudioPlayerWidgetState extends State<TtsAudioPlayerWidget> {
                       const SizedBox(width: AppSpacing.lg),
                     ],
                   )
-                else
+                // 만들기 전에는 위의 '아직 만든 음성이 없어요' 한 줄만 둔다. 그 아래에
+                // '음성을 만들면 여기서 들어 볼 수 있어요.'가 더 있었다(군더더기 덜기,
+                // 12-28).
+                else if (widget.provider.isGenerating)
                   Text(
-                    widget.provider.isGenerating
-                        ? '잠시만 기다려 주세요.'
-                        : '음성을 만들면 여기서 들어 볼 수 있어요.',
+                    '잠시만 기다려 주세요.',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: mutedText,
                     ),

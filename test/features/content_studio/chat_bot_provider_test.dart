@@ -113,7 +113,11 @@ void main() {
     // 그래서 'general' 모드에서 '무엇이든 물어보세요'라면서 적는 칸에는
     // '음성으로 만들 내용을 적어 보세요'라고 했다.
     test('아무 모드도 아닐 때는 음성·영상을 콕 집지 않는다', () {
-      expect(chatBotSubtitle(chatBotGeneralMode), '무엇이든 물어보세요');
+      // '무엇이든 물어보세요'는 적는 칸에만 있다. 전에는 부제와 인사에도 있어 세 번
+      // 적혀 있었다(군더더기 덜기, 12-28).
+      expect(chatBotSubtitle(chatBotGeneralMode), isEmpty);
+      expect(chatBotGreeting(chatBotGeneralMode).contains('무엇이든'), isFalse);
+      expect(chatBotInputHint(chatBotGeneralMode), contains('무엇이든 물어보세요'));
       final greeting = chatBotGreeting(chatBotGeneralMode);
       expect(greeting.contains('음성'), isFalse);
       expect(greeting.contains('영상'), isFalse);

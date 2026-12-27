@@ -321,32 +321,36 @@ class _ChatBotSheetState extends State<_ChatBotSheet> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
-                            const SizedBox(height: 2),
-                            Row(
-                              children: [
-                                Container(
-                                  width: 6,
-                                  height: 6,
-                                  decoration: BoxDecoration(
-                                    color: context.tokens.success,
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    chatBotSubtitle(provider.chatbotMode),
-                                    style: context.texts.labelSmall.copyWith(
-                                      color: isDark
-                                          ? context.tokens.textTertiary
-                                          : context.tokens.textSecondary,
+                            // 아무 모드도 아닐 때는 이름만 둔다.
+                            if (chatBotSubtitle(provider.chatbotMode)
+                                .isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Row(
+                                children: [
+                                  Container(
+                                    width: 6,
+                                    height: 6,
+                                    decoration: BoxDecoration(
+                                      color: context.tokens.success,
+                                      shape: BoxShape.circle,
                                     ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
                                   ),
-                                ),
-                              ],
-                            ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      chatBotSubtitle(provider.chatbotMode),
+                                      style: context.texts.labelSmall.copyWith(
+                                        color: isDark
+                                            ? context.tokens.textTertiary
+                                            : context.tokens.textSecondary,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
                           ],
                         ),
                       ),
