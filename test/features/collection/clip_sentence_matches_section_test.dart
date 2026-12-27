@@ -18,14 +18,16 @@ Widget app(ClipSentenceMatchesSection section) =>
     MaterialApp(home: Scaffold(body: section));
 
 void main() {
-  testWidgets('누르기 전에는 무엇을 하는 단추인지 적어 둔다', (tester) async {
+  testWidgets('누르기 전에는 제목과 단추만 있다', (tester) async {
     final finder = ClipSentenceFinder(_Source(const []));
     await tester.pumpWidget(
         app(ClipSentenceMatchesSection(sentence: 'Hello', finder: finder)));
 
-    // 예전에는 제목과 단추만 있고 아래가 비어 있었다(5차).
-    expect(find.byKey(const ValueKey('clip-search-idle-hint')), findsOneWidget);
-    expect(find.text(clipSearchIdleHint), findsOneWidget);
+    // 5차에 '눌러 보면 … 찾아 줘요.'를 붙였다가, 제목과 단추가 이미 그 말이라
+    // 뺐다(군더더기 덜기, 12-28).
+    expect(find.byKey(const ValueKey('clip-search-idle-hint')), findsNothing);
+    expect(find.textContaining('눌러 보면'), findsNothing);
+    expect(find.byKey(const ValueKey('search-clips')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('search-clips')));
     await tester.pump();

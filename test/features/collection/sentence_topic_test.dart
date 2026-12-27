@@ -212,7 +212,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Boarding pass'), findsOneWidget);
       expect(find.text('Plain'), findsNothing);
-      expect(find.textContaining('앵무새 1/1'), findsOneWidget);
+      // 다 켜져 있으면 '앵무새 1/1'은 옆의 수와 같아 적지 않는다(12-28).
+      expect(find.textContaining(RegExp(r'앵무새 \d+/\d+')), findsNothing);
 
       await tester.tap(chip('회사'));
       await tester.pumpAndSettle();

@@ -1153,7 +1153,10 @@ class _SentenceCollectionPreviewState extends State<SentenceCollectionPreview>
                     // 알 수 없었다(5차). 몇 개 중 몇 개인지 함께 적는다.
                     // 수가 네 자리면 좁은 폰에서 아랫줄에 내려가도 메뉴 단추를
                     // 화면 밖으로 밀었다(손님 눈 목록 26 고2, 12-25). 줄인다.
-                    if (mySentences.isNotEmpty)
+                    // 다 켜져 있으면 옆의 '내 문장 N'과 같은 수라 적지 않는다
+                    // (군더더기 덜기, 12-28). 하나라도 끄면 몇 개가 켜져 있는지 보인다.
+                    if (mySentences.isNotEmpty &&
+                        routineCount != mySentences.length)
                       Flexible(
                         child: Tooltip(
                           message: '홈 앵무새가 순서대로 말해줘요',
@@ -3568,14 +3571,12 @@ class _SentenceDetailSheetState extends State<_SentenceDetailSheet>
                         loading || changingRoutine ? null : changeRoutine,
                     contentPadding: const EdgeInsets.symmetric(horizontal: 4),
                     secondary: const Icon(Icons.repeat_rounded),
+                    // 전에는 '홈 말하기 루틴'이라는 이름 아래에 '앵무새가 홈에서 이
+                    // 문장을 말해요.'라고 풀이했다. 이름이 그 말을 하게 바꾼다. 문장
+                    // 목록의 '앵무새 끄기'와 같은 스위치다(군더더기 덜기, 12-28).
                     title: const Text(
-                      '홈 말하기 루틴',
+                      sentenceRoutineSwitchLabel,
                       style: TextStyle(fontWeight: FontWeight.w800),
-                    ),
-                    subtitle: Text(
-                      activity.routineEnabled
-                          ? '앵무새가 홈에서 이 문장을 말해요.'
-                          : '홈의 자동·따라 말하기 순환에서 제외돼요.',
                     ),
                   ),
                 if (widget.saved)
@@ -3749,13 +3750,11 @@ class _PrivateSectionLabel extends StatelessWidget {
         Icon(Icons.lock_outline_rounded,
             size: 15, color: colors.onSurfaceVariant),
         const SizedBox(width: 6),
-        Text('나만 보는 기록',
-            style: context.texts.labelMedium
-                .copyWith(color: colors.onSurfaceVariant)),
-        const SizedBox(width: 8),
+        // 옆에 '공유해도 공개되지 않아요'가 붙어 있었다. 제목이 이미 그 말이다
+        // (군더더기 덜기, 12-28).
         Expanded(
-          child: Text('공유해도 공개되지 않아요',
-              style: context.texts.labelSmall
+          child: Text('나만 보는 기록',
+              style: context.texts.labelMedium
                   .copyWith(color: colors.onSurfaceVariant)),
         ),
       ],
@@ -3817,3 +3816,6 @@ class _HistoryLine extends StatelessWidget {
     );
   }
 }
+
+/// 문장 상세의 스위치 이름. 켜 두면 홈 앵무새가 이 문장을 말한다.
+const String sentenceRoutineSwitchLabel = '앵무새가 말하기';

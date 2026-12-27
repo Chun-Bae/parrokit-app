@@ -9,9 +9,6 @@ import 'package:parrokit/data/local/app_database.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/features/collection/clip/player/presentation/clip_time_format.dart';
 
-/// 누르기 전에 무엇을 하는 단추인지 적어 둔다.
-const String clipSearchIdleHint = '눌러 보면 내 클립 자막에서 이 문장을 찾아 줘요.';
-
 /// 문장 상세에서 이 문장이 나오는 클립 자막을 찾아 보여주는 구역.
 class ClipSentenceMatchesSection extends StatefulWidget {
   const ClipSentenceMatchesSection({
@@ -111,12 +108,9 @@ class _ClipSentenceMatchesSectionState
           _SearchState.done => Column(children: [
               for (final match in matches) _ClipMatchTile(match: match),
             ]),
-          // 누르기 전에는 제목과 단추만 있어서, 무엇이 나올지 알 수 없었다(5차).
-          _SearchState.idle => Text(
-              clipSearchIdleHint,
-              key: const ValueKey('clip-search-idle-hint'),
-              style: muted,
-            ),
+          // 누르기 전에는 '눌러 보면 내 클립 자막에서 이 문장을 찾아 줘요.'라고
+          // 적었다(5차). 제목 '이 문장이 나오는 클립'과 단추 '클립에서 찾기'가 이미
+          // 그 말이라 뺐다(군더더기 덜기, 12-28).
           _ => const SizedBox.shrink(),
         },
       ],

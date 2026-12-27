@@ -458,7 +458,7 @@ void main() {
     expect(find.byKey(const ValueKey('sentence-author')), findsOneWidget);
     expect(find.text('Mina'), findsWidgets);
     expect(find.byKey(const ValueKey('like-sentence')), findsOneWidget);
-    expect(find.text('홈 말하기 루틴'), findsNothing);
+    expect(find.text(sentenceRoutineSwitchLabel), findsNothing);
     expect(find.byKey(const ValueKey('publish-sentence')), findsNothing);
     // 저장하지 않은 남의 문장에는 내 친밀도·들은 횟수·연습 기록이 보이지 않는다.
     expect(find.byKey(const ValueKey('private-section')), findsNothing);
@@ -712,7 +712,10 @@ void main() {
     await tester.tap(find.text('Hello there!'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('like-sentence')), findsOneWidget);
-    expect(find.text('홈 말하기 루틴'), findsOneWidget);
+    expect(find.text(sentenceRoutineSwitchLabel), findsOneWidget);
+    // 이름 아래의 풀이와 '공유해도 공개되지 않아요'는 뺐다(12-28).
+    expect(find.textContaining('앵무새가 홈에서'), findsNothing);
+    expect(find.textContaining('공개되지 않아요'), findsNothing);
     expect(find.byKey(const ValueKey('private-section')), findsOneWidget);
     expect(find.text('듣기'), findsOneWidget);
   });
@@ -1182,12 +1185,19 @@ void main() {
     await tester.scrollUntilVisible(find.text('Swipe me'), 300,
         scrollable: find.byType(Scrollable).first);
 
+    // 다 켜져 있을 때는 '앵무새 N/N'을 적지 않는다. 옆의 '내 문장 N'과 같은 수다
+    // (군더더기 덜기, 12-28).
+    final parrotCount = find.textContaining(RegExp(r'앵무새 \d+/\d+'));
+    expect(parrotCount, findsNothing);
+
     await tester.drag(find.text('Swipe me'), const Offset(-300, 0));
     await tester.pumpAndSettle();
     await tester.tap(rowAction('Swipe me', '앵무새 끄기'));
     await tester.pumpAndSettle();
     expect((await SentenceActivityStore.load('guest', id)).routineEnabled,
         isFalse);
+    // 하나라도 끄면 몇 개가 켜져 있는지 보인다.
+    expect(parrotCount, findsOneWidget);
 
     await tester.drag(find.text('Swipe me'), const Offset(-300, 0));
     await tester.pumpAndSettle();
