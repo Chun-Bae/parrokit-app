@@ -77,6 +77,31 @@ void main() {
       expect((left + right) / 2, closeTo(_pad13.width / 2, 12));
     });
 
+    // 흰 캡슐이 쇼츠의 검은 영상 위에서 혼자 떠 보였다(12-28).
+    testWidgets('쇼츠 탭에서는 밝은 화면이어도 어두운 막대로 그린다', (tester) async {
+      Color barColor() => (tester
+              .widgetList<DecoratedBox>(find.descendant(
+                  of: find.byType(AppBottomNavBar),
+                  matching: find.byType(DecoratedBox)))
+              .first
+              .decoration as BoxDecoration)
+          .color!;
+
+      await pumpBar(tester, _pad13);
+      expect(barColor(), AppTheme.light.colorScheme.surface);
+
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: Scaffold(
+          bottomNavigationBar: AppBottomNavBar(
+              currentIndex: AppBottomNavBar.shortsTab, onTap: (_) {}),
+        ),
+      ));
+      await tester.pump();
+      expect(barColor(), AppTheme.dark.colorScheme.surface);
+      expect(barColor(), isNot(AppTheme.light.colorScheme.surface));
+    });
+
     testWidgets('아이폰에서는 전처럼 기본 탭 바에 맡긴다', (tester) async {
       await pumpBar(tester, _phone);
       expect(find.byType(NativeGlassNavBar), findsOneWidget);

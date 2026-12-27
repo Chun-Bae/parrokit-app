@@ -41,6 +41,18 @@ class AppBottomNavBar extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onTap;
 
+  /// 쇼츠 탭. 화면이 검은 영상이라 직접 그리는 막대도 어두운 색으로 그린다.
+  static const shortsTab = 0;
+
+  /// 직접 그리는 막대. 쇼츠 탭에서는 앱이 밝은 화면이어도 어두운 막대다 - 흰
+  /// 캡슐이 검은 영상 위에서 혼자 떠 보였다(에뮬레이터에서 봄, 12-28).
+  Widget _drawn() {
+    final bar = _GlassFallbackNavBar(currentIndex: currentIndex, onTap: onTap);
+    return currentIndex == shortsTab
+        ? Theme(data: AppTheme.dark, child: bar)
+        : bar;
+  }
+
   @override
   Widget build(BuildContext context) {
     // 아이패드처럼 넓은 화면에서는 iOS 기본 탭 바가 이름만 그린다(시스템이
@@ -53,10 +65,7 @@ class AppBottomNavBar extends StatelessWidget {
         heightFactor: 1,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: tabletNavBarMaxWidth),
-          child: _GlassFallbackNavBar(
-            currentIndex: currentIndex,
-            onTap: onTap,
-          ),
+          child: _drawn(),
         ),
       );
     }
@@ -71,10 +80,7 @@ class AppBottomNavBar extends StatelessWidget {
         NativeGlassNavBarItem(label: '보관함', symbol: 'archivebox.fill'),
         NativeGlassNavBarItem(label: '더보기', symbol: 'ellipsis'),
       ],
-      fallback: _GlassFallbackNavBar(
-        currentIndex: currentIndex,
-        onTap: onTap,
-      ),
+      fallback: _drawn(),
     );
   }
 }
