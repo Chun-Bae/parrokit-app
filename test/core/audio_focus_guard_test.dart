@@ -37,6 +37,8 @@ const _viaOwner = {
   'lib/core/shared/utils/app_audio_session.dart',
   // 영상 길이·썸네일만 읽고 소리를 내지 않는다.
   'lib/features/content-studio/captioning/data/services/video_meta_service.dart',
+  // 받은 영상을 그리고, 멈춰 있을 때 그 자리를 다시 그리게만 한다.
+  'lib/core/shared/widgets/paused_video.dart',
   // 영상 만들기는 입구가 숨겨져 있다(kVideoStudioEnabled).
   'lib/features/content-studio/video/presentation/video_screen.dart',
   // 자막 만들기: 트는 곳은 file_section 하나뿐이고(거기서 claim한다),

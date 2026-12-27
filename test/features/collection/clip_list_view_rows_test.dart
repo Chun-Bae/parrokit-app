@@ -23,6 +23,7 @@ import 'package:provider/provider.dart';
 
 ClipItem _item(int id, String title,
         {String mode = ClipStorageConstants.storageModeLocal,
+        List<String> tags = const [],
         Uint8List? thumbnail}) =>
     ClipItem(
       clip: Clip(
@@ -34,7 +35,7 @@ ClipItem _item(int id, String title,
         storageBytes: 0,
         durationMs: 6000,
       ),
-      tags: const [],
+      tags: [for (final (i, name) in tags.indexed) Tag(id: i, name: name)],
       segments: const [],
       thumbnail: thumbnail,
     );
@@ -77,6 +78,20 @@ void main() {
     ));
     await tester.pump(const Duration(seconds: 1));
   }
+
+  // 네 개까지만 보이고 더 있다는 말이 없었다(손님 눈 목록 39 '라3').
+  testWidgets('태그가 넷을 넘으면 나머지 수를 적고, 긴 태그는 한 줄로 줄인다', (tester) async {
+    await pump(tester, [
+      _item(1, '많음', tags: ['긴 태그 ' * 20, '#b', 'c', 'd', 'e', 'f']),
+      _item(2, '넷', tags: ['a', 'x', 'y', 'z']),
+    ]);
+    expect(find.text('+2'), findsOneWidget);
+    expect(find.textContaining('+'), findsOneWidget);
+    expect(find.text('#b'), findsOneWidget);
+    expect(find.text('#e'), findsNothing);
+    expect(tester.getSize(find.textContaining('#긴 태그')).height, lessThan(24));
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('불러오는 동안은 빈 안내 대신 자리 표시만 보인다', (tester) async {
     await pump(tester, const [], loading: true);

@@ -85,8 +85,8 @@ InputDecoration filledInputDecoration(
     focusedErrorBorder: shape(BorderSide(color: cs.error, width: 1.6)),
     labelStyle:
         TextStyle(color: cs.onSurfaceVariant, fontWeight: FontWeight.w600),
-    floatingLabelStyle:
-        TextStyle(color: cs.primary, fontWeight: FontWeight.w700),
+    floatingLabelStyle: TextStyle(
+        color: context.tokens.primary, fontWeight: FontWeight.w700),
     helperStyle: TextStyle(color: cs.onSurfaceVariant),
     suffixIconColor: cs.onSurfaceVariant,
   );

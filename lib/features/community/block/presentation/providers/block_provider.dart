@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:parrokit/core/shared/utils/nickname_rule.dart';
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
 import 'package:flutter/foundation.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
+import 'package:parrokit/core/shared/utils/network_error.dart';
 import 'package:parrokit/core/shared/utils/user_error_message.dart';
 import 'package:parrokit/core/content/shared_sentence_repository.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
@@ -30,9 +33,24 @@ class BlockProvider extends ChangeNotifier {
   bool _isLoading = false;
   String? _errorMessage;
 
+  /// 차단 목록을 못 불러온 까닭. 차단·풀기의 [errorMessage]와 따로 둔다.
+  Object? _loadError;
+
   List<BlockedUser> get blockedUsers => List.unmodifiable(_blockedUsers);
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
+
+  /// 목록을 못 불러왔는지. 이때는 '차단한 사용자가 없어요'라고 하지 않는다.
+  /// 전에는 인터넷이 끊긴 채 열면 차단한 사람이 모두 풀린 것처럼 보였다
+  /// (손님 눈 목록 35 '지2', 12-26).
+  bool get loadFailed => _loadError != null && _blockedUsers.isEmpty;
+
+  /// 인터넷이 끊겨서 못 불러왔는지.
+  bool get loadFailedOffline => switch (_loadError) {
+        null => false,
+        TimeoutException() => true,
+        final error => looksOffline(error),
+      };
 
   List<String> get blockedUserIds =>
       _userProvider.currentUser?.blockedUserIds ?? const [];
@@ -41,12 +59,14 @@ class BlockProvider extends ChangeNotifier {
     final currentUser = _userProvider.currentUser;
     if (currentUser == null) {
       _blockedUsers.clear();
+      _loadError = null;
       notifyListeners();
       return;
     }
 
     _isLoading = true;
     _errorMessage = null;
+    _loadError = null;
     notifyListeners();
 
     try {
@@ -58,6 +78,7 @@ class BlockProvider extends ChangeNotifier {
     } catch (e, st) {
       AppLogger.e('차단 목록 불러오기 실패', error: e, stackTrace: st);
       _errorMessage = userErrorMessage(e, fallback: '차단 목록을 불러오지 못했어요.');
+      _loadError = e;
     } finally {
       _isLoading = false;
       notifyListeners();

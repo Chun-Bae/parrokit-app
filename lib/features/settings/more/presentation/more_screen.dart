@@ -124,9 +124,12 @@ class _MoreScreenState extends State<MoreScreen> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 const LogoutSection(),
-                Text('·',
-                    style: context.texts.labelMedium
-                        .copyWith(color: t.colorScheme.onSurfaceVariant)),
+                // 꾸밈 점이라 화면 읽기에는 읽히지 않게 한다.
+                ExcludeSemantics(
+                  child: Text('·',
+                      style: context.texts.labelMedium
+                          .copyWith(color: t.colorScheme.onSurfaceVariant)),
+                ),
                 const DeleteAccountSection(),
               ],
             ),

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:parrokit/core/infrastructure/services/firebase/firebase_user_service.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
+import 'package:parrokit/core/shared/utils/network_error.dart';
 import 'package:parrokit/data/models/post.dart';
 import 'package:parrokit/data/models/comment.dart';
 import 'package:parrokit/data/models/user.dart';
@@ -13,6 +14,7 @@ import 'package:parrokit/data/models/vote_option.dart';
 import 'package:parrokit/features/community/shell/data/debug_fake_community.dart';
 import 'package:parrokit/features/community/shell/data/repositories/community_repository.dart';
 import 'package:parrokit/features/community/shell/data/services/community_image_service.dart';
+import 'package:parrokit/features/community/shell/domain/community_deadline.dart';
 import 'package:parrokit/features/community/shell/domain/usecases/post/add_post_usecase.dart';
 import 'package:parrokit/features/community/shell/domain/usecases/post/edit_post_usecase.dart';
 import 'package:parrokit/features/community/shell/domain/usecases/post/delete_post_usecase.dart';
@@ -31,6 +33,22 @@ part '../../../vote/presentation/provider/community_provider_vote.dart';
 part 'community_provider_comment.dart';
 part 'community_provider_user_action.dart';
 part '../../../question/presentation/provider/community_provider_question.dart';
+
+/// 글 하나에 딸린 댓글과 답글 표시.
+///
+/// 글을 읽다가 알림을 눌러 다른 글을 열면 두 글이 함께 열려 있다. 전에는 한 자리를
+/// 같이 써서, 뒤로 돌아오면 댓글 여섯 개짜리 글이 '댓글 0'이었다(손님 눈 목록 28
+/// '호2').
+class _PostComments {
+  List<Comment> comments = [];
+
+  /// 못 불러왔는지.
+  bool failed = false;
+  Comment? replyingTo;
+
+  /// 부를 때마다 1씩 늘린다. 늦게 끝난 이전 요청이 목록을 채우지 않게 한다.
+  int request = 0;
+}
 
 class CommunityProvider with ChangeNotifier {
   /// 셋 다 안 주면 평소처럼 실제 Firebase에 붙는 것을 만든다.
@@ -79,6 +97,11 @@ class CommunityProvider with ChangeNotifier {
   late final IncrementViewCountUseCase incrementViewCountUseCase =
       IncrementViewCountUseCase(_repository);
 
+  /// 앱을 켠 뒤 내가 지운 글. 내 활동 목록이 돌아왔을 때 그 줄을 뺀다.
+  final Set<String> _deletedPostIds = {};
+
+  bool isPostDeleted(String postId) => _deletedPostIds.contains(postId);
+
   final Map<String, AppUser> _userCache = {};
   Set<String> _blockedUserIds = {};
 
@@ -90,12 +113,26 @@ class CommunityProvider with ChangeNotifier {
     }
 
     _blockedUserIds = nextBlockedUserIds;
+    for (final post in _posts) {
+      if (_isBlockedAuthor(post.authorId)) _noteBlockedPost(post);
+    }
     _posts = _posts.where((post) => !_isBlockedAuthor(post.authorId)).toList();
-    _currentPostComments = _currentPostComments
-        .where((comment) => !_isBlockedAuthor(comment.authorId))
-        .toList();
+    // 댓글은 빼지 않는다. 화면이 '차단한 사용자 / 차단한 사람의 댓글이에요.'로
+    // 가린다. 빼면 그 댓글에 달린 **남의 답글까지** 사라졌다가 글을 다시 열면
+    // 돌아왔다(손님 눈 목록 40 '차3').
     Future.microtask(notifyListeners);
   }
+
+  /// 차단한 사람이 쓴 글이라 안 보여 준 글(글 id → 글쓴이). 스크랩한 글이나 알림에서
+  /// 열었을 때 '지워졌거나 비공개'라고 하지 않으려고 적어 둔다.
+  final Map<String, String> _blockedPostAuthors = {};
+
+  void _noteBlockedPost(Post post) =>
+      _blockedPostAuthors[post.id] = post.authorId;
+
+  /// [postId]가 차단한 사람이 쓴 글이라 못 여는 것인지.
+  bool isPostByBlocked(String postId) =>
+      _blockedUserIds.contains(_blockedPostAuthors[postId]);
 
   bool isAuthorBlocked(String authorId) => _blockedUserIds.contains(authorId);
 
@@ -137,6 +174,21 @@ class CommunityProvider with ChangeNotifier {
   bool _isLoading = false;
   bool get isLoading => _isLoading;
 
+  /// 글 목록을 못 불러왔는지. 이때 빈 화면은 '없어요'가 아니라 못 불러온 것이다.
+  bool _listFailed = false;
+  bool get listFailed => _listFailed;
+
+  /// [postId] 글의 댓글을 못 불러왔는지.
+  bool commentsFailedIn(String postId) => _comments[postId]?.failed ?? false;
+
+  /// 연 글을 못 불러왔는지. 지워진 글과 다르다.
+  bool _postFailed = false;
+  bool get postFailed => _postFailed;
+
+  /// 목록이나 댓글을 못 불러온 까닭이 인터넷이 끊겨서였는지.
+  bool _failedOffline = false;
+  bool get failedOffline => _failedOffline;
+
   String? _errorMessage;
   String? get errorMessage => _errorMessage;
 
@@ -150,27 +202,27 @@ class CommunityProvider with ChangeNotifier {
   /// 다음 페이지가 남아 있는지. 마지막 페이지를 읽으면 false가 된다.
   bool get hasMorePosts => _hasMorePosts;
 
-  List<Comment> _currentPostComments = [];
-  List<Comment> get currentPostComments => _currentPostComments;
+  final Map<String, _PostComments> _comments = {};
+  _PostComments _commentsIn(String postId) =>
+      _comments.putIfAbsent(postId, _PostComments.new);
+
+  /// [postId] 글의 댓글.
+  List<Comment> commentsOf(String postId) =>
+      _comments[postId]?.comments ?? const [];
 
   Set<String> _likedCommentIds = {};
   Set<String> get likedCommentIds => _likedCommentIds;
 
   Map<String, int> myVotes = {};
 
-  Comment? _replyingTo;
-  Comment? get replyingTo => _replyingTo;
+  /// [postId] 글에서 답글을 다는 중인 댓글.
+  Comment? replyingToIn(String postId) => _comments[postId]?.replyingTo;
 
-  void setReplyingTo(Comment? comment) {
-    _replyingTo = comment;
+  void setReplyingTo(String postId, Comment? comment) {
+    _commentsIn(postId).replyingTo = comment;
     notifyListeners();
   }
 
-  bool _isCurrentPostLiked = false;
-  bool get isCurrentPostLiked => _isCurrentPostLiked;
-
-  bool _isCurrentPostScrapped = false;
-  bool get isCurrentPostScrapped => _isCurrentPostScrapped;
   final Map<String, bool> _postLikedStates = {};
   final Map<String, bool> _postScrappedStates = {};
 
@@ -183,14 +235,6 @@ class CommunityProvider with ChangeNotifier {
   /// 종류(게시판·질문·투표)를 정해 부른 fetchPosts마다 1씩 늘린다. 다른 종류를
   /// 읽는 중에 기다리던 요청이 그 사이 더 새 요청이 왔는지 보는 데 쓴다.
   int _postTypeRequest = 0;
-
-  /// fetchComments를 부를 때마다 1씩 늘린다. 늦게 끝난 이전 요청이 지금 글의
-  /// 댓글 목록에 섞이지 않게 한다.
-  int _commentsRequest = 0;
-
-  /// loadUserActions를 부를 때마다 1씩 늘린다. 늦게 끝난 앞 글의 공감·스크랩
-  /// 여부가 지금 글 표시를 덮지 않게 한다.
-  int _userActionsRequest = 0;
 
   /// 이름에 Safe가 붙어 있지만 여기서는 아무것도 막지 않는다. 그냥
   /// notifyListeners()다. 커뮤니티 기능 전체에서 쉰 곳 넘게 부른다.
@@ -212,11 +256,8 @@ class CommunityProvider with ChangeNotifier {
     _errorMessage = null;
     _lastDocument = null;
     _hasMorePosts = true;
-    _currentPostComments.clear();
+    _comments.clear();
     _likedCommentIds.clear();
-    _replyingTo = null;
-    _isCurrentPostLiked = false;
-    _isCurrentPostScrapped = false;
     _postLikedStates.clear();
     _postScrappedStates.clear();
     myVotes.clear();

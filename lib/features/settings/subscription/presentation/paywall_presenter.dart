@@ -8,6 +8,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
+import 'package:parrokit/features/settings/more/presentation/sections/store_paywall.dart';
 import 'package:parrokit/core/shared/utils/remote_call_timeout.dart';
 import 'package:purchases_ui_flutter/purchases_ui_flutter.dart';
 import 'package:parrokit/features/settings/subscription/domain/subscription_state.dart';
@@ -59,16 +60,16 @@ class RevenueCatPaywallPresenter implements PaywallPresenter {
           await Purchases.getOfferings().timeout(shortCallTimeout);
       final offering = offerings.all[subscriptionOfferingId];
       if (offering == null) {
-        showToast(subscriptionNotReadyToast);
+        await toastStoreFailure(subscriptionNotReadyToast);
         return;
       }
       result = await RevenueCatUI.presentPaywall(offering: offering);
     } catch (_) {
-      showToast(subscriptionOpenFailedToast);
+      await toastStoreFailure(subscriptionOpenFailedToast);
       return;
     }
     if (result != PaywallResult.notPresented) return;
-    showToast(subscriptionNotReadyToast);
+    await toastStoreFailure(subscriptionNotReadyToast);
   }
 }
 
@@ -103,4 +104,5 @@ class PreviewPaywallPresenter implements PaywallPresenter {
 /// 구독 화면을 여는 길. 출시·개발 빌드 모두 RevenueCat Paywall이다
 /// (2026-12-09 사용자 요청). 전에는 개발 빌드면 미리보기 시트였고
 /// `--dart-define=PK_REAL_PAYWALL=true`로만 진짜를 띄웠다.
-PaywallPresenter resolvePaywallPresenter() => const RevenueCatPaywallPresenter();
+PaywallPresenter resolvePaywallPresenter() =>
+    const RevenueCatPaywallPresenter();

@@ -20,6 +20,14 @@ import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme
   return palette[(level - 1).clamp(0, palette.length - 1)];
 }
 
+/// 목록 줄에 바탕 없이 적는 단계 이름의 색. 칩의 글자색은 밝은 바탕에 맞춘
+/// 진한 색이라, 어두운 화면에서는 거의 안 보였다(Lv.1 2.6, Lv.4 1.9). 그때는
+/// 칩의 옅은 바탕색으로 적는다.
+Color affinityTextColor(BuildContext context, int level) {
+  final (pale, deep) = affinityChipColors(level);
+  return Theme.of(context).brightness == Brightness.dark ? pale : deep;
+}
+
 /// 막대 아래 안내 한 줄.
 ///
 /// [activity]를 주면 **오늘 남은 몫**을 함께 말한다. 몫을 다 쓴 뒤에도
@@ -36,12 +44,28 @@ String affinityHint(
   if (activity == null) return '다음 단계까지 $remaining점 · $ways';
   final at = now ?? DateTime.now();
   if (sentenceRoomToday(activity, now: at) == 0) {
-    return '$sentenceDayFullMessage · 내일 다시 쌓여요';
+    return '$sentenceDayFullMessage · $sentenceTomorrowHint';
   }
   if (sentenceListenRoomToday(activity, now: at) == 0) {
     return '다음 단계까지 $remaining점 · 오늘 듣기 몫은 다 썼어요, 따라 말하면 1~3점';
   }
   return '다음 단계까지 $remaining점 · $ways';
+}
+
+/// 좁은 자리에 적는 한 마디. 오늘 몫을 다 썼으면 [affinityHint]의 뒷말만 적는다.
+///
+/// 홈에서 한 문장만 되풀이하면 '다음 단계까지 15점'이 아무리 말해도 안 줄어
+/// 고장 난 것처럼 보였다(손님 눈 목록 32 '스2', 12-26).
+String affinityShortHint(
+  SentenceAffinity affinity, {
+  SentenceActivity? activity,
+  DateTime? now,
+}) {
+  if (affinity.isMax) return '최고 단계';
+  if (activity != null && sentenceRoomToday(activity, now: now) == 0) {
+    return sentenceTomorrowHint;
+  }
+  return '다음 단계까지 ${affinity.next! - affinity.points}점';
 }
 
 /// 문장 친밀도 단계와 다음 단계까지 진행 막대. 상세 시트와 따라 말하기 화면에서 함께 쓴다.
@@ -65,7 +89,6 @@ class SentenceAffinityBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final remaining = affinity.isMax ? 0 : affinity.next! - affinity.points;
     final title = loading
         ? '친밀도'
         : compact
@@ -76,22 +99,23 @@ class SentenceAffinityBar extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(children: [
-          SvgPicture.asset(
-              'assets/badges/affinity_${affinity.badgeLevel}.svg',
-              width: compact ? 20 : 28,
-              height: compact ? 20 : 28),
+          SvgPicture.asset('assets/badges/affinity_${affinity.badgeLevel}.svg',
+              width: compact ? 20 : 28, height: compact ? 20 : 28),
           SizedBox(width: compact ? 6 : 8),
-          Text(title,
-              style: compact
-                  ? context.texts.bodySmall
-                      .copyWith(fontWeight: FontWeight.w800)
-                  : context.texts.bodyMedium
-                      .copyWith(fontWeight: FontWeight.w800)),
+          // 자리가 모자라면 줄을 바꾼다(작은 폰 + 큰 글씨, 손님 눈 목록 25 '퍼2').
+          Expanded(
+            child: Text(title,
+                style: compact
+                    ? context.texts.bodySmall
+                        .copyWith(fontWeight: FontWeight.w800)
+                    : context.texts.bodyMedium
+                        .copyWith(fontWeight: FontWeight.w800)),
+          ),
           if (compact && !loading) ...[
-            const Spacer(),
+            const SizedBox(width: 8),
             // 무엇이 몇 점 남았는지 말한다(5차). 예전 '3점 남음'·'MAX'로는
             // 무슨 점수인지 알 수 없었다(아래 설명 줄은 compact에서 숨는다).
-            Text(affinity.isMax ? '최고 단계' : '다음 단계까지 $remaining점',
+            Text(affinityShortHint(affinity, activity: activity),
                 style: context.texts.labelSmall
                     .copyWith(color: colors.onSurfaceVariant)),
           ],

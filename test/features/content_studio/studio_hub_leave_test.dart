@@ -10,6 +10,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:parrokit/features/content-studio/chat-bot/presentation/chat_bot_provider.dart';
 import 'package:parrokit/features/content-studio/chat-bot/presentation/widgets/chat_bot_fab.dart';
 import 'package:parrokit/core/state/provider/clip_provider.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
@@ -43,6 +44,7 @@ void main() {
 
   tearDown(() async {
     clips.dispose();
+    ChatBotProvider.forgetKept();
     await db.close();
   });
 
@@ -111,6 +113,53 @@ void main() {
     await frames(tester);
     expect(inStudio(), isFalse);
     expect(find.text('홈'), findsOneWidget);
+
+    // 버렸으니 다시 열어도 비어 있다(안드로이드 점검 221번).
+    await tester.tap(find.text('홈'));
+    await frames(tester);
+    expect(find.text('안녕하세요'), findsNothing);
+  });
+
+  testWidgets('앱이 뒤에서 닫혔으면 쓰던 글이 돌아온다', (tester) async {
+    await open(tester);
+    await tester.enterText(find.byType(TextField).first, '안녕하세요');
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox());
+    await frames(tester);
+
+    await open(tester);
+    expect(find.text('안녕하세요'), findsOneWidget);
+  });
+
+  // 자판을 따라 올라와 적는 칸을 덮었다(손님 눈 목록 34 '디2', 12-26).
+  testWidgets('글을 치는 동안에는 탭 바꾸개와 챗봇 단추가 없다', (tester) async {
+    await open(tester);
+    expect(find.byType(ChatBotFab), findsOneWidget);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(ChatBotFab), findsNothing);
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(ChatBotFab), findsOneWidget);
+  });
+
+  // 챗봇이 써 준 글이 적던 글을 말없이 지웠다(12-26).
+  testWidgets('챗봇 글이 적던 글을 덮으면 되돌릴 수 있다', (tester) async {
+    await open(tester);
+    await tester.enterText(find.byType(TextField).first, '적던 글');
+    await tester.pump();
+    tester.widget<ChatBotFab>(find.byType(ChatBotFab)).onTriggerAction!(
+        ContentStudioHubScreen.voiceTab, {'text': 'Hello.'});
+    await frames(tester);
+    expect(find.text('Hello.'), findsOneWidget);
+    expect(find.text('적던 글'), findsNothing);
+
+    await tester.tap(find.text('되돌리기'));
+    await frames(tester);
+    expect(find.text('적던 글'), findsOneWidget);
+    expect(find.text('Hello.'), findsNothing);
   });
 
   // 반복 740: 탭을 바꾸면 제목도 따라 바뀐다. 같은 탭이면 그만두는 두 자리
@@ -167,6 +216,23 @@ void main() {
   // 앱바의 옵션을 열고 'AI 챗봇 숨기기'를 누르면 챗봇 단추가 사라지고, 다시
   // 누르면 돌아온다(정리 잡 반복 775, 부정 빼기). 열기·숨기기 두 토글이
   // 뒤집히면 옵션이 안 열리거나 챗봇이 안 사라진다. 누르는 테스트가 없었다.
+  // 옵션만 닫으려고 폰의 뒤로를 누르면 스튜디오 밖으로 나갔다(손님 눈 목록 34 '리2').
+  testWidgets('옵션이 열려 있으면 폰의 뒤로는 옵션부터 닫는다', (tester) async {
+    await open(tester);
+    await tester.tap(find.byTooltip('옵션 열기'));
+    await frames(tester);
+    expect(find.byTooltip('옵션 닫기'), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await frames(tester);
+    expect(find.byTooltip('옵션 열기'), findsOneWidget);
+    expect(inStudio(), isTrue);
+
+    await tester.binding.handlePopRoute();
+    await frames(tester);
+    expect(inStudio(), isFalse);
+  });
+
   testWidgets('옵션을 열어 AI 챗봇을 숨기고 다시 켠다', (tester) async {
     await open(tester);
     expect(find.byType(ChatBotFab), findsOneWidget);

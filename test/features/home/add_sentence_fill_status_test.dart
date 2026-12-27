@@ -10,6 +10,7 @@
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/core/content/assist_error_note.dart';
 import 'package:parrokit/core/content/assist_usage_text.dart';
 import 'package:parrokit/core/content/sentence_assist.dart';
 import 'package:parrokit/features/home/dashboard/presentation/add_sentence_screen.dart';
@@ -18,9 +19,10 @@ import 'package:provider/provider.dart';
 
 /// 채우기를 부르면 넘어지는 도우미. 횟수는 [remaining]만큼 남았다.
 class _FailingAssist implements SentenceAssist {
-  _FailingAssist(this.remaining);
+  _FailingAssist(this.remaining, {this.error});
 
   final int remaining;
+  final Object? error;
 
   @override
   int? get dailyLimit => 3;
@@ -40,7 +42,7 @@ class _FailingAssist implements SentenceAssist {
     String pronunciation = '',
     bool word = false,
   }) async =>
-      throw StateError('넘어짐');
+      throw error ?? StateError('넘어짐');
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -63,6 +65,21 @@ void main() {
 
   ColorScheme scheme(WidgetTester tester) =>
       Theme.of(tester.element(find.byType(AddSentenceScreen))).colorScheme;
+
+  // 80자가 넘는 문장은 앞부분만 보고 뜻을 지어 왔다(손님 눈 목록 31 '그2').
+  testWidgets('글이 길면 까닭을 적고, 줄이면 그 말이 사라진다', (tester) async {
+    await open(
+        tester, _FailingAssist(3, error: const SentenceAssistTooLong(80)));
+    final field = find.byKey(const ValueKey('sentence-text'));
+    await tester.enterText(field, 'a' * 90);
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('auto-fill-now')));
+    await tester.pumpAndSettle();
+    expect(find.text(assistTooLongMessage(80)), findsOneWidget);
+    await tester.enterText(field, 'a' * 70);
+    await tester.pump();
+    expect(find.text(assistTooLongMessage(80)), findsNothing);
+  });
 
   testWidgets('채우기가 실패해야 단추가 다시 생성이 되고, 실패 안내는 흐린 색이다', (tester) async {
     await open(tester, _FailingAssist(3));

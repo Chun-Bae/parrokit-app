@@ -112,14 +112,17 @@ void main() {
       userService: FirebaseUserService(firestore: FakeFirebaseFirestore()),
     );
     repo.posts = [_post('p', type: 'question', comments: 2)];
-    repo.comments = [_comment('c1', likes: 3), _comment('gone', status: deletedCommentStatus)];
+    repo.comments = [
+      _comment('c1', likes: 3),
+      _comment('gone', status: deletedCommentStatus)
+    ];
     await provider.fetchPosts(refresh: true);
     await provider.fetchComments('p', currentUserId: 'me');
     repo.calls.clear();
   });
 
   List<String> contents() =>
-      [for (final c in provider.currentPostComments) c.content];
+      [for (final c in provider.commentsOf('p')) c.content];
 
   group('쓰기', () {
     test('목록 끝에 붙이고 글의 댓글 수를 1 올리고, 글 종류를 따라 보낸다', () async {
@@ -127,15 +130,15 @@ void main() {
           authorId: 'me', authorNickname: 'me');
       expect(ok, isTrue);
       expect(repo.calls, ['add p question null']);
-      expect(provider.currentPostComments.last.id, 'new');
+      expect(provider.commentsOf('p').last.id, 'new');
       expect(provider.posts.single.commentCount, 3);
     });
 
     test('답글이면 부모를 달고, 보낸 뒤 답글 대상을 비운다', () async {
-      provider.setReplyingTo(provider.currentPostComments.first);
+      provider.setReplyingTo('p', provider.commentsOf('p').first);
       await provider.addComment('p', '답', authorId: 'me', authorNickname: 'me');
       expect(repo.calls, ['add p question c1']);
-      expect(provider.replyingTo, isNull);
+      expect(provider.replyingToIn('p'), isNull);
     });
 
     test('실패하면 false, 목록·댓글 수 그대로, 올리지 못했다고 적는다', () async {
@@ -143,7 +146,7 @@ void main() {
       final ok = await provider.addComment('p', '안녕',
           authorId: 'me', authorNickname: 'me');
       expect(ok, isFalse);
-      expect(provider.currentPostComments, hasLength(2));
+      expect(provider.commentsOf('p'), hasLength(2));
       expect(provider.posts.single.commentCount, 2);
       expect(provider.errorMessage, '올리지 못했어요. 잠시 뒤 다시 해 주세요.');
     });
@@ -164,7 +167,7 @@ void main() {
     test('지운 댓글은 고치지 않는다(삭제 자리에 글이 되살아나지 않게)', () async {
       expect(await provider.updateComment('p', 'gone', '되살림'), isFalse);
       expect(repo.calls, isEmpty);
-      expect(provider.currentPostComments.last.isDeleted, isTrue);
+      expect(provider.commentsOf('p').last.isDeleted, isTrue);
     });
 
     test('실패하면 false, 글 그대로, 고치지 못했다고 적는다', () async {
@@ -179,15 +182,15 @@ void main() {
     test('목록에서 빼지 않고 삭제된 댓글로 바꾼다', () async {
       expect(await provider.deleteComment('p', 'c1'), isTrue);
       expect(repo.calls, ['delete p c1']);
-      expect(provider.currentPostComments, hasLength(2));
-      expect(provider.currentPostComments.first.isDeleted, isTrue);
+      expect(provider.commentsOf('p'), hasLength(2));
+      expect(provider.commentsOf('p').first.isDeleted, isTrue);
       expect(contents().first, deletedCommentContent);
     });
 
     test('실패하면 그대로 두고 false', () async {
       repo.failWith = Exception('boom');
       expect(await provider.deleteComment('p', 'c1'), isFalse);
-      expect(provider.currentPostComments.first.isDeleted, isFalse);
+      expect(provider.commentsOf('p').first.isDeleted, isFalse);
       expect(provider.errorMessage, deleteFailedShortMessage);
     });
   });
@@ -195,14 +198,14 @@ void main() {
   test('이미 누른 좋아요를 다시 누르면 취소하고 수를 1 내린다', () async {
     await provider.toggleCommentLike('p', 'c1', 'me');
     expect(repo.calls, ['like c1 false']);
-    expect(provider.currentPostComments.first.likeCount, 2);
+    expect(provider.commentsOf('p').first.likeCount, 2);
     expect(provider.likedCommentIds, isNot(contains('c1')));
   });
 
   test('불러오기 실패면 목록을 비우고 불러오지 못했다고 적는다', () async {
     repo.failWith = Exception('boom');
     await provider.fetchComments('p');
-    expect(provider.currentPostComments, isEmpty);
+    expect(provider.commentsOf('p'), isEmpty);
     expect(provider.errorMessage, '불러오지 못했어요. 잠시 뒤 다시 해 주세요.');
   });
 }

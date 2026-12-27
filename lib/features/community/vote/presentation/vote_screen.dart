@@ -1,3 +1,7 @@
+import 'package:parrokit/core/shared/utils/server_clock.dart';
+import 'package:parrokit/features/community/shared/presentation/comment_input_text.dart';
+import 'package:parrokit/core/shared/utils/nickname_rule.dart';
+import 'package:parrokit/core/shared/utils/refresh_after_away.dart';
 import 'package:parrokit/features/community/shared/presentation/widgets/post_action_taps.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:flutter/material.dart';
@@ -28,7 +32,7 @@ class VoteScreen extends StatefulWidget {
   State<VoteScreen> createState() => _VoteScreenState();
 }
 
-class _VoteScreenState extends State<VoteScreen> {
+class _VoteScreenState extends State<VoteScreen> with RefreshAfterAway {
   int _currentCardIndex = 0;
   final Map<String, bool> _showResultsByPostId = {};
 
@@ -129,9 +133,19 @@ class _VoteScreenState extends State<VoteScreen> {
     );
   }
 
-  Future<void> _refreshVotes() async {
+  @override
+  void refreshAfterAway() {
+    // 세 탭이 한 목록을 같이 쓴다. 지금 이 탭의 글일 때만 받는다.
+    if (context.read<CommunityProvider>().currentPostType != votePostType) {
+      return;
+    }
+    _refreshVotes(quiet: true);
+  }
+
+  Future<void> _refreshVotes({bool quiet = false}) async {
     final provider = context.read<CommunityProvider>();
-    await provider.fetchPosts(postType: votePostType, refresh: true);
+    await provider.fetchPosts(
+        postType: votePostType, refresh: true, quiet: quiet);
     if (!mounted) return;
     setState(() {
       _currentCardIndex = 0;
@@ -188,13 +202,6 @@ class _VoteScreenState extends State<VoteScreen> {
             Text('🎉', style: context.texts.displaySmall),
             const SizedBox(height: 16),
             Text('모든 투표를 확인했어요!', style: context.texts.titleLarge),
-            const SizedBox(height: 8),
-            Text('새 투표가 올라오면 알려드릴게요',
-                style: context.texts.bodyMedium.copyWith(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .onSurface
-                        .withValues(alpha: 0.45))),
             const SizedBox(height: 28),
             // 읽어 온 페이지를 다 넘겼을 뿐 더 오래된 투표가 남아 있을 수 있다.
             // 이어 읽으면 새 카드가 뒤에 붙으니 지금 자리에서 계속 넘기면 된다.
@@ -237,43 +244,45 @@ class _VoteScreenState extends State<VoteScreen> {
                       key: ValueKey(posts[_currentCardIndex].id),
                       enabled: widget.swipeEnabled,
                       onDismiss: () => setState(() => _currentCardIndex++),
-                      child: GestureDetector(
-                        onTap: () {
-                          context.push(AppRoutes.communityVoteViewPathOf(
-                              posts[_currentCardIndex].id));
-                        },
-                        child: VoteCard(
-                          item: posts[_currentCardIndex],
-                          selectedOption: context
-                              .watch<CommunityProvider>()
-                              .myVotes[posts[_currentCardIndex].id],
-                          showResult: _showResultsByPostId[
-                                  posts[_currentCardIndex].id] ??
-                              false,
-                          showToggleResultButton: false,
-                          enablePostActions: true,
-                          isPostLiked:
-                              provider.isPostLiked(posts[_currentCardIndex].id),
-                          isPostScrapped: provider
-                              .isPostScrapped(posts[_currentCardIndex].id),
-                          onTogglePostLike: () =>
-                              _toggleLike(posts[_currentCardIndex].id),
-                          onTogglePostScrap: () =>
-                              _toggleScrap(posts[_currentCardIndex].id),
-                          showMoreButton: false,
-                          onSelect: (idx) {
-                            _submitVote(
-                              postId: posts[_currentCardIndex].id,
-                              optionIndex: idx,
-                            );
-                          },
-                          onToggleResult: () => setState(() {
-                            final postId = posts[_currentCardIndex].id;
-                            _showResultsByPostId[postId] =
-                                !(_showResultsByPostId[postId] ?? false);
-                          }),
-                        ),
-                      ),
+                      child: Semantics(
+                          button: true,
+                          child: GestureDetector(
+                            onTap: () {
+                              context.push(AppRoutes.communityVoteViewPathOf(
+                                  posts[_currentCardIndex].id));
+                            },
+                            child: VoteCard(
+                              item: posts[_currentCardIndex],
+                              selectedOption: context
+                                  .watch<CommunityProvider>()
+                                  .myVotes[posts[_currentCardIndex].id],
+                              showResult: _showResultsByPostId[
+                                      posts[_currentCardIndex].id] ??
+                                  false,
+                              showToggleResultButton: false,
+                              enablePostActions: true,
+                              isPostLiked: provider
+                                  .isPostLiked(posts[_currentCardIndex].id),
+                              isPostScrapped: provider
+                                  .isPostScrapped(posts[_currentCardIndex].id),
+                              onTogglePostLike: () =>
+                                  _toggleLike(posts[_currentCardIndex].id),
+                              onTogglePostScrap: () =>
+                                  _toggleScrap(posts[_currentCardIndex].id),
+                              showMoreButton: false,
+                              onSelect: (idx) {
+                                _submitVote(
+                                  postId: posts[_currentCardIndex].id,
+                                  optionIndex: idx,
+                                );
+                              },
+                              onToggleResult: () => setState(() {
+                                final postId = posts[_currentCardIndex].id;
+                                _showResultsByPostId[postId] =
+                                    !(_showResultsByPostId[postId] ?? false);
+                              }),
+                            ),
+                          )),
                     ),
                   ),
                 ),
@@ -289,6 +298,7 @@ class _VoteScreenState extends State<VoteScreen> {
             mainAxisAlignment: MainAxisAlignment.start,
             children: [
               _NavButton(
+                label: '이전 투표',
                 icon: Icons.arrow_back_ios_new_rounded,
                 enabled: _currentCardIndex > 0,
                 onTap: _currentCardIndex > 0
@@ -297,6 +307,7 @@ class _VoteScreenState extends State<VoteScreen> {
               ),
               const SizedBox(width: 16),
               _NavButton(
+                label: '다음 투표',
                 icon: Icons.arrow_forward_ios_rounded,
                 enabled: _currentCardIndex < posts.length,
                 onTap: _currentCardIndex < posts.length
@@ -324,36 +335,39 @@ class _VoteScreenState extends State<VoteScreen> {
             ? PostListFooter(onLoadedMore: _syncAfterLoadMore)
             : Padding(
                 padding: const EdgeInsets.only(bottom: 12),
-                child: GestureDetector(
-                  onTap: () {
-                    context
-                        .push(AppRoutes.communityVoteViewPathOf(posts[i].id));
-                  },
-                  child: VoteCard(
-                    item: posts[i],
-                    selectedOption:
-                        context.watch<CommunityProvider>().myVotes[posts[i].id],
-                    showResult: _showResultsByPostId[posts[i].id] ?? false,
-                    showToggleResultButton: false,
-                    enablePostActions: true,
-                    isPostLiked: provider.isPostLiked(posts[i].id),
-                    isPostScrapped: provider.isPostScrapped(posts[i].id),
-                    onTogglePostLike: () => _toggleLike(posts[i].id),
-                    onTogglePostScrap: () => _toggleScrap(posts[i].id),
-                    showMoreButton: false,
-                    onSelect: (idx) {
-                      _submitVote(
-                        postId: posts[i].id,
-                        optionIndex: idx,
-                      );
-                    },
-                    onToggleResult: () => setState(() {
-                      final postId = posts[i].id;
-                      _showResultsByPostId[postId] =
-                          !(_showResultsByPostId[postId] ?? false);
-                    }),
-                  ),
-                ),
+                child: Semantics(
+                    button: true,
+                    child: GestureDetector(
+                      onTap: () {
+                        context.push(
+                            AppRoutes.communityVoteViewPathOf(posts[i].id));
+                      },
+                      child: VoteCard(
+                        item: posts[i],
+                        selectedOption: context
+                            .watch<CommunityProvider>()
+                            .myVotes[posts[i].id],
+                        showResult: _showResultsByPostId[posts[i].id] ?? false,
+                        showToggleResultButton: false,
+                        enablePostActions: true,
+                        isPostLiked: provider.isPostLiked(posts[i].id),
+                        isPostScrapped: provider.isPostScrapped(posts[i].id),
+                        onTogglePostLike: () => _toggleLike(posts[i].id),
+                        onTogglePostScrap: () => _toggleScrap(posts[i].id),
+                        showMoreButton: false,
+                        onSelect: (idx) {
+                          _submitVote(
+                            postId: posts[i].id,
+                            optionIndex: idx,
+                          );
+                        },
+                        onToggleResult: () => setState(() {
+                          final postId = posts[i].id;
+                          _showResultsByPostId[postId] =
+                              !(_showResultsByPostId[postId] ?? false);
+                        }),
+                      ),
+                    )),
               ),
       ),
     );
@@ -361,18 +375,14 @@ class _VoteScreenState extends State<VoteScreen> {
 
   /// 진행 중인 투표가 하나라도 있는지. 빈 화면에 무어라 적을지 가른다.
   bool _hasOngoingVote(CommunityProvider provider) {
-    final now = DateTime.now();
-    return provider.posts.any((post) =>
-        post.postType == votePostType &&
-        !(post.voteEndTime?.isBefore(now) ?? false));
+    return provider.posts
+        .any((post) => post.postType == votePostType && !isVoteClosed(post));
   }
 
   List<Post> _visibleVotePosts(CommunityProvider provider) {
-    final now = DateTime.now();
     return provider.posts.where((post) {
       if (post.postType != votePostType) return false;
-      final isExpired =
-          post.voteEndTime != null && post.voteEndTime!.isBefore(now);
+      final isExpired = isVoteClosed(post);
       if (widget.selectedFilter == CommunityFilters.vote[3]) {
         return isExpired;
       }
@@ -479,7 +489,11 @@ class _NavButton extends StatelessWidget {
   final bool enabled;
   final VoidCallback? onTap;
 
+  /// 화면 읽기가 읽는 이름.
+  final String label;
+
   const _NavButton({
+    required this.label,
     required this.icon,
     required this.enabled,
     required this.onTap,
@@ -487,28 +501,35 @@ class _NavButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedOpacity(
-        duration: const Duration(milliseconds: 200),
-        opacity: enabled ? 1.0 : 0.3,
-        child: Container(
-          width: 48,
-          height: 48,
-          decoration: BoxDecoration(
-            color:
-                enabled ? context.tokens.textPrimary : context.tokens.disabled,
-            shape: BoxShape.circle,
+    return Semantics(
+        container: true,
+        button: true,
+        enabled: enabled,
+        label: label,
+        child: GestureDetector(
+          onTap: onTap,
+          child: AnimatedOpacity(
+            duration: const Duration(milliseconds: 200),
+            opacity: enabled ? 1.0 : 0.3,
+            child: Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: enabled
+                    ? context.tokens.textPrimary
+                    : context.tokens.disabled,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                icon,
+                size: 18,
+                color: enabled
+                    ? context.tokens.surface
+                    : context.tokens.textDisabled,
+              ),
+            ),
           ),
-          child: Icon(
-            icon,
-            size: 18,
-            color:
-                enabled ? context.tokens.surface : context.tokens.textDisabled,
-          ),
-        ),
-      ),
-    );
+        ));
   }
 }
 
@@ -555,7 +576,11 @@ class VoteCard extends StatelessWidget {
     // 남은 시간 계산
     final expiresInText = item.voteEndTime == null
         ? ''
-        : voteRemainingLabel(item.voteEndTime!, DateTime.now());
+        : voteRemainingLabel(item.voteEndTime!, serverNow());
+    // 끝난 투표는 참여하지 않은 사람에게도 결과를 보여 준다. 전에는 '마감'에서도
+    // 고르는 단추가 그대로 떠서 결과를 볼 길이 없고, 누르면 끝난 뒤에도 표가
+    // 들어갔다(손님 눈 목록 40 '차3').
+    final closed = isVoteClosed(item);
 
     return Container(
       decoration: BoxDecoration(
@@ -586,6 +611,8 @@ class VoteCard extends StatelessWidget {
             // ── 타이머 + 메뉴 ──
             Row(
               children: [
+                // 오른쪽 단추만큼 비워 마감 글이 카드 가운데에 오게 한다.
+                if (showMoreButton) const SizedBox(width: 48),
                 const Spacer(),
                 Text(
                   expiresInText,
@@ -599,9 +626,7 @@ class VoteCard extends StatelessWidget {
                     icon: const Icon(Icons.more_vert_rounded, size: 22),
                     color: cs.onSurfaceVariant,
                     onPressed: onMorePressed,
-                  )
-                else
-                  const SizedBox(width: 8),
+                  ),
               ],
             ),
             const SizedBox(height: 14),
@@ -619,7 +644,11 @@ class VoteCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(item.authorNickname,
+                      Text(
+                          shownName(
+                              item.authorNickname, commentUnknownNickname),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: context.texts.bodyLarge
                               .copyWith(color: cs.onSurface)),
                       Text(
@@ -658,13 +687,15 @@ class VoteCard extends StatelessWidget {
             const SizedBox(height: 20),
 
             // ── 옵션 or 결과 ──
-            !(showResult || selectedOption != null)
+            !(showResult || closed || selectedOption != null)
                 ? _buildOptions(context, cs)
                 : _buildResults(context, cs, totalVotes),
             const SizedBox(height: 16),
 
             // ── 결과 보기 / 리셋 버튼 ──
-            if (showToggleResultButton && selectedOption == null) ...[
+            if (showToggleResultButton &&
+                !closed &&
+                selectedOption == null) ...[
               Center(
                 child: SizedBox(
                   width: 180,
@@ -693,31 +724,44 @@ class VoteCard extends StatelessWidget {
             // ── 좋아요 + 댓글 ──
             Row(
               children: [
-                GestureDetector(
-                  onTap: enablePostActions ? onTogglePostLike : null,
-                  // 글 공감은 엄지·파랑(게시판과 같게). 하트는 댓글 좋아요에 쓴다.
-                  child: Icon(
-                    isPostLiked ? Icons.thumb_up : Icons.thumb_up_outlined,
-                    size: 22,
-                    color: isPostLiked ? context.tokens.primary : cs.onSurface,
-                  ),
-                ),
+                Semantics(
+                    container: true,
+                    button: true,
+                    selected: isPostLiked,
+                    label: '공감',
+                    child: GestureDetector(
+                      onTap: enablePostActions ? onTogglePostLike : null,
+                      // 글 공감은 엄지·파랑(게시판과 같게). 하트는 댓글 좋아요에 쓴다.
+                      child: Icon(
+                        isPostLiked ? Icons.thumb_up : Icons.thumb_up_outlined,
+                        size: 22,
+                        color:
+                            isPostLiked ? context.tokens.primary : cs.onSurface,
+                      ),
+                    )),
                 const SizedBox(width: 6),
                 // 게시판·질문 상세처럼 이름을 붙인다. 아이콘만 있으면 엄지가
                 // '공감'인지 '좋아요'인지 알기 어려웠다(5차).
                 Text('공감 ${item.likeCount}', style: context.texts.bodyMedium),
                 if (enablePostActions) ...[
                   const SizedBox(width: 16),
-                  GestureDetector(
-                    onTap: onTogglePostScrap,
-                    child: Icon(
-                      isPostScrapped ? Icons.bookmark : Icons.bookmark_outline,
-                      size: 22,
-                      color: isPostScrapped
-                          ? context.tokens.primary
-                          : cs.onSurface,
-                    ),
-                  ),
+                  Semantics(
+                      container: true,
+                      button: true,
+                      selected: isPostScrapped,
+                      label: '스크랩',
+                      child: GestureDetector(
+                        onTap: onTogglePostScrap,
+                        child: Icon(
+                          isPostScrapped
+                              ? Icons.bookmark
+                              : Icons.bookmark_outline,
+                          size: 22,
+                          color: isPostScrapped
+                              ? context.tokens.primary
+                              : cs.onSurface,
+                        ),
+                      )),
                 ],
                 const SizedBox(width: 16),
                 // 공감은 옆에 '공감 N'으로 보이는데 댓글은 숫자뿐이라,
@@ -753,118 +797,169 @@ class VoteCard extends StatelessWidget {
         final isSelected = selectedOption == i;
         return Padding(
           padding: const EdgeInsets.only(bottom: 10),
-          child: GestureDetector(
-            onTap: () {
-              showDialog(
-                context: context,
-                builder: (ctx) => AlertDialog(
-                  // 다른 확인 창처럼 제목은 하는 일, 본문은 앱 말투로(5차).
-                  // 예전: '투표 확인' / '…투표하시겠습니까? 수정할 수 없습니다.'
-                  title:
-                      Text(voteConfirmTitle, style: context.texts.titleLarge),
-                  content: Text(voteConfirmMessage(options[i].text)),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(AppRadius.lg)),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      child: Text('취소',
-                          style: TextStyle(color: context.tokens.textTertiary)),
+          child: Semantics(
+              container: true,
+              button: true,
+              selected: isSelected,
+              child: GestureDetector(
+                onTap: () {
+                  showDialog(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      // 다른 확인 창처럼 제목은 하는 일, 본문은 앱 말투로(5차).
+                      // 예전: '투표 확인' / '…투표하시겠습니까? 수정할 수 없습니다.'
+                      title: Text(voteConfirmTitle,
+                          style: context.texts.titleLarge),
+                      content: Text(voteConfirmMessage(options[i].text)),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(AppRadius.lg)),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          child: Text('취소',
+                              style: TextStyle(
+                                  color: context.tokens.textTertiary)),
+                        ),
+                        TextButton(
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            onSelect(i);
+                          },
+                          child: Text('투표하기',
+                              style: TextStyle(
+                                  color: context.tokens.primary,
+                                  fontWeight: FontWeight.bold)),
+                        ),
+                      ],
                     ),
-                    TextButton(
-                      onPressed: () {
-                        Navigator.pop(ctx);
-                        onSelect(i);
-                      },
-                      child: Text('투표하기',
-                          style: TextStyle(
-                              color: cs.primary, fontWeight: FontWeight.bold)),
-                    ),
-                  ],
+                  );
+                },
+                child: Container(
+                  width: double.infinity,
+                  // 항목 글에는 길이 제한이 없다. 높이를 52로 묶어 두면 두 줄이 넘는
+                  // 글이 위아래로 잘렸다.
+                  constraints: const BoxConstraints(minHeight: 52),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? cs.primary
+                        : (isDark
+                            ? cs.surfaceContainer
+                            : cs.surfaceContainerHigh),
+                    borderRadius: BorderRadius.circular(AppRadius.md),
+                  ),
+                  child: Text(
+                    options[i].text,
+                    textAlign: TextAlign.center,
+                    style: context.texts.titleMedium.copyWith(
+                        color: isSelected ? Colors.white : cs.onSurface),
+                  ),
                 ),
-              );
-            },
-            child: Container(
-              width: double.infinity,
-              height: 52,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: isSelected
-                    ? cs.primary
-                    : (isDark ? cs.surfaceContainer : cs.surfaceContainerHigh),
-                borderRadius: BorderRadius.circular(AppRadius.md),
-              ),
-              child: Text(
-                options[i].text,
-                style: context.texts.titleMedium
-                    .copyWith(color: isSelected ? Colors.white : cs.onSurface),
-              ),
-            ),
-          ),
+              )),
         );
       }),
     );
   }
 
+  /// 막대 옆에 이름을 적을 때의 너비.
+  static const _nameWidth = 72.0;
+
   Widget _buildResults(BuildContext context, ColorScheme cs, int totalVotes) {
     final options = item.voteOptions ?? [];
+    // 이름이 한 줄에 안 들어가면 막대 위에 적는다. 전에는 늘 72칸 안에 넣어,
+    // 긴 항목은 'Listenin/g to pod/casts'처럼 낱말이 끊기며 다섯 줄이 됐다
+    // (손님 눈 목록 41 '더3', 12-27).
+    final scaler = MediaQuery.textScalerOf(context);
+    final nameStyle = DefaultTextStyle.of(context)
+        .style
+        .merge(AppTextScale.bodyMedium)
+        .copyWith(fontWeight: FontWeight.bold);
+    bool fits(String name) {
+      final painter = TextPainter(
+          text: TextSpan(text: name, style: nameStyle),
+          textScaler: scaler,
+          textDirection: TextDirection.ltr)
+        ..layout();
+      final width = painter.width;
+      painter.dispose();
+      return width <= _nameWidth;
+    }
+
+    final stacked = !options.every((option) => fits(option.text));
     return Column(
       children: List.generate(options.length, (i) {
         final pct = totalVotes == 0 ? 0.0 : options[i].count / totalVotes;
         final isSelected = selectedOption == i;
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 72,
-                child: Text(
-                  options[i].text,
-                  style: AppTextScale.bodyMedium.copyWith(
-                      fontWeight:
-                          isSelected ? FontWeight.bold : FontWeight.w500,
-                      color: isSelected ? cs.primary : cs.onSurface),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Container(
-                  height: 26,
-                  decoration: BoxDecoration(
-                    // 다크에서는 카드와 같은 색이라 빈 칸(트랙)이 안 보였다(5차).
-                    // 글자색을 옅게 깔아 두 테마 모두 막대 길이를 가늠하게 한다.
-                    color: cs.onSurface.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  clipBehavior: Clip.hardEdge,
-                  child: FractionallySizedBox(
-                    alignment: Alignment.centerLeft,
-                    widthFactor: pct,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: isSelected
-                            ? cs.primary
-                            : cs.primary.withValues(alpha: 0.45),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              SizedBox(
-                width: 40,
-                child: Text(
-                  '${(pct * 100).round()}%',
-                  textAlign: TextAlign.right,
-                  style: AppTextScale.bodyMedium.copyWith(
-                      color: isSelected
-                          ? cs.primary
-                          : cs.onSurface.withValues(alpha: 0.5)),
-                ),
-              ),
-            ],
+        final name = Text(
+          options[i].text,
+          style: AppTextScale.bodyMedium.copyWith(
+              fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+              color: isSelected ? context.tokens.primary : cs.onSurface),
+        );
+        final percent = SizedBox(
+          // 큰 글씨에서 '67'과 '%'가 두 줄로 갈라지지 않게 글씨만큼 넓힌다.
+          width: scaler.scale(40),
+          child: Text(
+            '${(pct * 100).round()}%',
+            textAlign: TextAlign.right,
+            softWrap: false,
+            style: AppTextScale.bodyMedium.copyWith(
+                color: isSelected
+                    ? context.tokens.primary
+                    : cs.onSurface.withValues(alpha: 0.5)),
           ),
+        );
+        final bar = Container(
+          height: stacked ? 14 : 26,
+          decoration: BoxDecoration(
+            // 다크에서는 카드와 같은 색이라 빈 칸(트랙)이 안 보였다(5차).
+            // 글자색을 옅게 깔아 두 테마 모두 막대 길이를 가늠하게 한다.
+            color: cs.onSurface.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          clipBehavior: Clip.hardEdge,
+          child: FractionallySizedBox(
+            alignment: Alignment.centerLeft,
+            widthFactor: pct,
+            child: Container(
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? cs.primary
+                    : cs.primary.withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(6),
+              ),
+            ),
+          ),
+        );
+        return Padding(
+          padding: EdgeInsets.only(bottom: stacked ? 14 : 10),
+          child: stacked
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(child: name),
+                        const SizedBox(width: 8),
+                        percent,
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    bar,
+                  ],
+                )
+              : Row(
+                  children: [
+                    SizedBox(width: _nameWidth, child: name),
+                    const SizedBox(width: 8),
+                    Expanded(child: bar),
+                    const SizedBox(width: 8),
+                    percent,
+                  ],
+                ),
         );
       }),
     );

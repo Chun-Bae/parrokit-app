@@ -1,11 +1,15 @@
+import 'dart:async';
 import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart'
     show
+        TargetPlatform,
+        defaultTargetPlatform,
         kReleaseMode,
         ValueNotifier,
         ValueListenable,
         VoidCallback,
         visibleForTesting;
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
@@ -134,6 +138,40 @@ class AdService {
     }
   }
 
+  /// 테스트는 macOS에서 돌아 광고 단위 ID가 늘 빈다. 불러오는 길을 보려면 넣는다.
+  @visibleForTesting
+  static String? adUnitIdForTest;
+
+  /// 로그인한 사람. 테스트에는 Firebase가 없어 바꿔 끼운다.
+  @visibleForTesting
+  static String? Function() currentUid =
+      () => FirebaseAuth.instance.currentUser?.uid;
+
+  static Future<void>? _prepared;
+
+  /// 광고 SDK를 한 번 준비한다. 첫 광고를 부르기 바로 전에 부른다.
+  ///
+  /// 앱을 켤 때 하지 않는다. SDK는 화면 줄기에서 WebView를 띄워서, 광고를 볼 일이
+  /// 없는 사람까지 켠 직후에 멈칫했다(안드로이드 점검 215번).
+  ///
+  /// SDK가 다 켜지기를 기다리지는 않는다. 중개(mediation)가 없어 첫 요청 때 알아서
+  /// 마저 켠다. 테스트 기기 등록은 첫 요청보다 먼저여야 한다 - 개발 기기에 진짜
+  /// 광고가 나오면 안 된다.
+  static Future<void> _prepare() => _prepared ??= () async {
+        try {
+          await MobileAds.instance.updateRequestConfiguration(
+            RequestConfiguration(testDeviceIds: const [
+              '49CD5924-A2F7-4DD9-9FD2-5545ACD55D6B',
+              '9DBB0D7B-2CDF-440E-A886-134E853705BB',
+              'B298412BB206519738CFD5AEFB066264',
+            ]),
+          );
+          unawaited(MobileAds.instance.initialize());
+        } catch (e) {
+          AppLogger.e('[Ads] SDK 준비 실패', error: e);
+        }
+      }();
+
   final _InterstitialAdController _interstitial = _InterstitialAdController();
   final _RewardedAdController _rewarded = _RewardedAdController();
 
@@ -143,7 +181,8 @@ class AdService {
   /// 전면 광고를 보여준다.
   /// 전면 광고를 보여 준다. [onClosed]는 광고가 닫히거나, 띄우지 못했거나,
   /// 준비된 광고가 없어 그냥 지나갈 때 불린다(5차 372).
-  void showInterstitialAd({VoidCallback? onClosed}) =>
+  /// 준비된 광고가 있어 띄웠으면 true.
+  bool showInterstitialAd({VoidCallback? onClosed}) =>
       _interstitial.show(onClosed: onClosed);
 
   /// 보상형 광고를 미리 로드한다.
@@ -152,6 +191,16 @@ class AdService {
   /// 보상형 광고를 보여준다.
   void showRewardedAd({required void Function(int? coins) onRewarded}) =>
       _rewarded.show(onRewarded: onRewarded);
+
+  /// 받아 둔 광고를 버리고 새로 받는다. 앱을 한참 떠났다 돌아왔을 때 부른다.
+  ///
+  /// AdMob 광고는 받은 지 한 시간이 지나면 안 뜬다. 앱을 끄지 않고 쓰는 사람은
+  /// 다음 날 '광고 보고 패롯'을 누를 때마다 '아직 준비 중이에요'만 봤다(손님 눈
+  /// 목록 39 '바3', 12-26). 받아 둔 것이 없으면 부르지 않는다.
+  void renewLoadedAds() {
+    _interstitial.renew();
+    _rewarded.renew();
+  }
 
   /// 보상형 광고가 시청 가능한 상태인지 여부. 준비 중일 때 로딩 UI를 보여줄 때 구독한다.
   ValueListenable<bool> get isRewardedAdReadyListenable =>
@@ -163,42 +212,68 @@ class AdService {
       _rewarded.failedNotifier;
 }
 
+/// 전체 화면 광고가 사라졌음을 **한 번** 알린다.
+///
+/// 안드로이드에서 광고가 떠 있을 때 알림을 눌러 앱으로 돌아오면, 시스템이 광고
+/// 화면을 그냥 걷어 내고 SDK는 닫혔다고 알리지 않는다. 그러면 쇼츠 영상이 멈춘
+/// 채로 남았다(안드로이드 점검 217번). 광고는 다른 화면이라 앱 화면이 다시 앞에
+/// 왔으면 광고는 이미 없다. 아이폰은 광고가 앱 안에 떠서 나갔다 와도 남아 있으니
+/// SDK가 알릴 때만 닫는다.
+///
+/// 보통은 SDK도 곧 알리므로 [_grace]만큼 기다려 본다. 이렇게 닫을 때는 광고를
+/// 버리지(dispose) 않는다 - 늦게 오는 보상 알림을 못 받게 된다.
+class _AdClosing {
+  _AdClosing(this._onClosed) {
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      _lifecycle = AppLifecycleListener(onResume: () {
+        _waiting?.cancel();
+        _waiting = Timer(_grace, call);
+      });
+    }
+  }
+
+  static const _grace = Duration(seconds: 1);
+
+  final VoidCallback _onClosed;
+  AppLifecycleListener? _lifecycle;
+  Timer? _waiting;
+  bool _done = false;
+
+  void call() {
+    if (_done) return;
+    _done = true;
+    _waiting?.cancel();
+    _lifecycle?.dispose();
+    _onClosed();
+  }
+}
+
 /// 전면 광고 (Interstitial)
 class _InterstitialAdController {
   InterstitialAd? _ad;
   bool _isLoading = false;
 
-  String get _adUnitId => resolveAdUnitId(
+  String get _adUnitId =>
+      AdService.adUnitIdForTest ??
+      resolveAdUnitId(
         androidProd: 'ADMOB_INTERSTITIAL_ANDROID_PROD',
         iosProd: 'ADMOB_INTERSTITIAL_IOS_PROD',
         androidTest: 'ADMOB_INTERSTITIAL_ANDROID_TEST',
         iosTest: 'ADMOB_INTERSTITIAL_IOS_TEST',
       );
 
-  void load() {
+  Future<void> load() async {
     if (_isLoading || _ad != null || _adUnitId.isEmpty) return;
     _isLoading = true;
+    await AdService._prepare();
 
-    InterstitialAd.load(
+    unawaited(InterstitialAd.load(
       adUnitId: _adUnitId,
       request: const AdRequest(),
       adLoadCallback: InterstitialAdLoadCallback(
         onAdLoaded: (ad) {
           _ad = ad;
           _isLoading = false;
-          ad.fullScreenContentCallback = FullScreenContentCallback(
-            onAdDismissedFullScreenContent: (ad) {
-              ad.dispose();
-              _ad = null;
-              load();
-            },
-            onAdFailedToShowFullScreenContent: (ad, error) {
-              ad.dispose();
-              _ad = null;
-              AppLogger.e('[Ads][Interstitial] show failed', error: error);
-              load();
-            },
-          );
         },
         onAdFailedToLoad: (error) {
           _isLoading = false;
@@ -206,38 +281,47 @@ class _InterstitialAdController {
           AppLogger.e('[Ads][Interstitial] load failed', error: error);
         },
       ),
-    );
+    ));
+  }
+
+  void renew() {
+    final old = _ad;
+    if (old == null) return;
+    _ad = null;
+    old.dispose();
+    load();
   }
 
   /// [onClosed]는 광고가 닫힌 뒤(또는 띄우지 못했을 때) 한 번 불린다.
   ///
   /// 전에는 부르는 쪽이 show() 바로 다음 줄에서 영상을 다시 틀었다. 광고는
   /// 그제야 올라오니, 광고를 보는 내내 뒤에서 소리가 났다(5차 372).
-  void show({VoidCallback? onClosed}) {
+  bool show({VoidCallback? onClosed}) {
     final ad = _ad;
     if (ad == null) {
       load();
       onClosed?.call();
-      return;
+      return false;
     }
 
+    _ad = null;
+    final closed = _AdClosing(() {
+      onClosed?.call();
+      load();
+    });
     ad.fullScreenContentCallback = FullScreenContentCallback(
-      onAdDismissedFullScreenContent: (ad) {
+      onAdDismissedFullScreenContent: (_) {
         ad.dispose();
-        _ad = null;
-        onClosed?.call();
-        load();
+        closed();
       },
-      onAdFailedToShowFullScreenContent: (ad, error) {
+      onAdFailedToShowFullScreenContent: (_, error) {
         ad.dispose();
-        _ad = null;
         AppLogger.e('[Ads][Interstitial] show failed', error: error);
-        onClosed?.call();
-        load();
+        closed();
       },
     );
     ad.show();
-    _ad = null;
+    return true;
   }
 }
 
@@ -258,14 +342,16 @@ class _RewardedAdController {
 
   bool _isLoading = false;
 
-  String get _adUnitId => resolveAdUnitId(
+  String get _adUnitId =>
+      AdService.adUnitIdForTest ??
+      resolveAdUnitId(
         androidProd: 'ADMOB_REWARDED_ANDROID_PROD',
         iosProd: 'ADMOB_REWARDED_IOS_PROD',
         androidTest: 'ADMOB_REWARDED_ANDROID_TEST',
         iosTest: 'ADMOB_REWARDED_IOS_TEST',
       );
 
-  void load() {
+  Future<void> load() async {
     if (_isLoading || _ad != null) return;
     if (_adUnitId.isEmpty) {
       failedNotifier.value = true;
@@ -273,27 +359,15 @@ class _RewardedAdController {
     }
     _isLoading = true;
     failedNotifier.value = false;
+    await AdService._prepare();
 
-    RewardedAd.load(
+    unawaited(RewardedAd.load(
       adUnitId: _adUnitId,
       request: const AdRequest(),
       rewardedAdLoadCallback: RewardedAdLoadCallback(
         onAdLoaded: (ad) {
           _ad = ad;
           _isLoading = false;
-          ad.fullScreenContentCallback = FullScreenContentCallback(
-            onAdDismissedFullScreenContent: (ad) {
-              ad.dispose();
-              _ad = null;
-              load();
-            },
-            onAdFailedToShowFullScreenContent: (ad, error) {
-              ad.dispose();
-              _ad = null;
-              AppLogger.e('[Ads][Rewarded] show failed', error: error);
-              load();
-            },
-          );
         },
         onAdFailedToLoad: (error) {
           _isLoading = false;
@@ -302,7 +376,15 @@ class _RewardedAdController {
           AppLogger.e('[Ads][Rewarded] load failed', error: error);
         },
       ),
-    );
+    ));
+  }
+
+  void renew() {
+    final old = _ad;
+    if (old == null) return;
+    _ad = null;
+    old.dispose();
+    load();
   }
 
   void show({required void Function(int? coins) onRewarded}) {
@@ -314,10 +396,23 @@ class _RewardedAdController {
 
     final ad = _ad!;
     _ad = null;
+    final closed = _AdClosing(load);
+    ad.fullScreenContentCallback = FullScreenContentCallback(
+      onAdDismissedFullScreenContent: (_) {
+        ad.dispose();
+        closed();
+      },
+      onAdFailedToShowFullScreenContent: (_, error) {
+        ad.dispose();
+        AppLogger.e('[Ads][Rewarded] show failed', error: error);
+        closed();
+        // 받아 둔 지 오래된 광고는 안 뜬다. 눌렀는데 아무 일이 없으면 안 된다.
+        onRewarded(null);
+      },
+    );
     // AdMob 서버 측 확인(SSV) 콜백에 누구의 광고인지 싣는다. 로그인하지 않았으면
     // 싣지 않는다(서버는 user_id 없는 콜백에 지급하지 않는다).
-    final options = AdService.rewardVerificationOptions(
-        FirebaseAuth.instance.currentUser?.uid);
+    final options = AdService.rewardVerificationOptions(AdService.currentUid());
     Future<void> showAd() => ad.show(
           onUserEarnedReward: (ad, reward) {
             onRewarded(AdService.rewardCoins);

@@ -14,6 +14,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:parrokit/core/shared/player/preview_video_controller.dart';
 import 'package:parrokit/core/shared/utils/audio_focus.dart';
 import 'dart:async';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
@@ -21,6 +22,7 @@ import 'package:parrokit/core/shared/utils/show_toast.dart';
 
 import 'package:video_player/video_player.dart';
 
+import 'package:parrokit/features/collection/clip/player/presentation/clip_time_format.dart';
 import '../widgets/file_hero_card.dart';
 import '../widgets/stt_confirm_dialog.dart';
 import '../providers/captioning_provider.dart';
@@ -99,7 +101,7 @@ class _FileSectionState extends State<FileSection> {
       if (mounted) setState(() {});
       await old.dispose();
     }
-    final c = VideoPlayerController.file(File(path));
+    final c = PreviewVideoController.file(File(path));
     try {
       await c.initialize();
       await c.seekTo(Duration.zero);
@@ -129,7 +131,28 @@ class _FileSectionState extends State<FileSection> {
       try {
         await c.dispose();
       } catch (_) {}
+      // 깨졌거나 이 폰이 못 여는 영상이다. 전에는 말없이 빈 화면만 남았다.
+      if (mounted && generation == _initGeneration) {
+        showToast('이 파일은 재생할 수 없어요. 다른 파일을 골라 주세요.');
+      }
     }
+  }
+
+  /// 자동 자막이 도는 동안에는 영상을 바꾸거나 지우지 않는다. 진행 창은 닫아 둘
+  /// 수 있어서, 그 사이 영상을 바꾸면 앞 영상의 자막이 새 영상에 들어갔다(손님 눈
+  /// 목록 36 '피2', 12-26).
+  VoidCallback _unlessCaptioning(VoidCallback change) => () {
+        if (widget.vm.isSttProcessing) {
+          showToast('자막을 만드는 중이에요. 끝나면 영상을 바꿀 수 있어요.');
+          return;
+        }
+        change();
+      };
+
+  /// 적어 둔 구간은 새 부분의 시각으로 따라 옮겨진다(`moveLinesToPart`).
+  void _pickPart() {
+    unawaited(_vp?.pause());
+    unawaited(widget.vm.pickPart());
   }
 
   @override
@@ -140,11 +163,11 @@ class _FileSectionState extends State<FileSection> {
       children: [
         FileHeroCard(
           picked: vm.picked,
-          onPick: vm.pickFromSandbox,
-          onRemove: () {
+          onPick: _unlessCaptioning(vm.pickFromSandbox),
+          onRemove: _unlessCaptioning(() {
             _stopInline();
             vm.removePicked();
-          },
+          }),
           onAddToSandbox: () async {
             final result = await FilePicker.platform.pickFiles(
               type: FileType.video,
@@ -154,7 +177,7 @@ class _FileSectionState extends State<FileSection> {
               vm.pickFromSandbox();
             }
           },
-          onPickFromPhotos: vm.pickFromPhotos,
+          onPickFromPhotos: _unlessCaptioning(vm.pickFromPhotos),
           thumb: vm.thumb,
           isPlayingInline: _vpReady,
           playerController: _vp,
@@ -162,9 +185,14 @@ class _FileSectionState extends State<FileSection> {
           onToggleInline: _toggleInline,
           onStopInline: _stopInline,
           onReopenLast: () {},
-          onReopenFile: vm.pickFromSandbox,
-          onReopenPhotos: vm.pickFromPhotos,
+          onReopenFile: _unlessCaptioning(vm.pickFromSandbox),
+          onReopenPhotos: _unlessCaptioning(vm.pickFromPhotos),
           onSttRequest: () => showSttConfirmDialog(context, vm: vm),
+          onPickPart: vm.canChoosePart ? _unlessCaptioning(_pickPart) : null,
+          usedPart: switch (vm.usedPart) {
+            final part? => segmentRangeLabel(part.startMs, part.endMs),
+            null => null,
+          },
           lastSourceLabel: '파일',
           waveformData: vm.waveformData,
           waveformLoading: vm.waveformLoading,
@@ -173,6 +201,8 @@ class _FileSectionState extends State<FileSection> {
             vm: vm,
             playerController: _vp,
           ),
+          segmentToShow: vm.segmentToShow,
+          keptLines: vm.writtenSegments,
           segmentForms: vm.segmentForms,
           onOverlayRangeChanged: (range) {
             vm.updateSegmentRange(

@@ -30,12 +30,6 @@ void main() {
     expect(said, ['추천 글을 복사했어요.']);
   });
 
-  test('갈 길이 없을 때 쓰는 말은 할 수 없다고 말한다', () {
-    // 전에는 '영상 만들기 화면으로 이동합니다'라고 해 놓고 아무 일도 없었다.
-    expect(chatbotNoRouteNotice, contains('갈 수 없어요'));
-    expect(chatbotNoRouteNotice.contains('이동합니다'), isFalse);
-  });
-
   test('도우미 시트와 말풍선은 토스트를 쓰지 않는다', () {
     for (final path in [
       'lib/features/content-studio/chat-bot/presentation/widgets/chat_bubble.dart',

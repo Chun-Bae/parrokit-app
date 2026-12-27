@@ -1,11 +1,13 @@
 import 'package:parrokit/features/auth/legal_consent_notice.dart';
 import 'package:parrokit/features/auth/nickname_check.dart';
 import 'package:parrokit/features/auth/auth_result_text.dart';
+import 'package:parrokit/features/auth/auth_fields.dart';
 import 'package:parrokit/features/auth/auth_input_text.dart';
 import 'package:parrokit/core/shared/utils/user_error_message.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:go_router/go_router.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
@@ -28,6 +30,10 @@ class _SignUpScreenState extends State<SignUpScreen> {
   final _passwordConfirmController = TextEditingController();
   final _nicknameController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
+
+  /// 한 번 막힌 뒤에는 고치는 대로 다시 본다. 전에는 칸을 채워도 빨간
+  /// '적어 주세요'가 단추를 다시 누를 때까지 남았다(안드로이드 점검 12-23).
+  var _autovalidate = AutovalidateMode.disabled;
 
   bool _isNicknameAvailable = false;
   bool _hasCheckedNickname = false;
@@ -71,7 +77,12 @@ class _SignUpScreenState extends State<SignUpScreen> {
   }
 
   Future<void> _onSubmit() async {
-    if (!_formKey.currentState!.validate()) return;
+    // 키보드의 '완료'로도 들어온다.
+    if (context.read<UserProvider>().isLoading) return;
+    if (!_formKey.currentState!.validate()) {
+      setState(() => _autovalidate = AutovalidateMode.onUserInteraction);
+      return;
+    }
 
     if (!_hasCheckedNickname || !_isNicknameAvailable) {
       showToast(nicknameCheckNeededMessage);
@@ -86,6 +97,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
     try {
       await userProvider.signUpWithEmail(
           email: email, password: password, nickname: nickname);
+      TextInput.finishAutofillContext();
       if (!mounted) return;
       showToast('가입했어요. 보낸 인증 메일을 확인해 주세요.');
       context.pop(); // Go back to sign in
@@ -93,7 +105,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
       if (!mounted) return;
       switch (e.code) {
         case 'email-already-in-use':
-          showToast('이미 사용 중인 이메일이에요.');
+          showToast(emailTakenMessage);
         case 'weak-password':
           showToast(passwordShortMessage);
         case 'invalid-email':
@@ -147,17 +159,14 @@ class _SignUpScreenState extends State<SignUpScreen> {
                     style: context.texts.headlineSmall
                         .copyWith(letterSpacing: -0.5),
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '패로킷 회원가입을 위해 이메일과 비밀번호 등록을 진행해 주세요.',
-                    style: context.texts.bodyMedium.copyWith(
-                        color: context.tokens.textSecondary,
-                        letterSpacing: -0.5),
-                  ),
                   const SizedBox(height: 32),
                   Form(
                     key: _formKey,
-                    child: _buildFormFields(),
+                    autovalidateMode: _autovalidate,
+                    child: AutofillGroup(
+                      onDisposeAction: AutofillContextAction.cancel,
+                      child: _buildFormFields(),
+                    ),
                   ),
                   const SizedBox(height: 48),
                   _buildSubmitButton(),
@@ -173,35 +182,14 @@ class _SignUpScreenState extends State<SignUpScreen> {
   }
 
   Widget _buildFormFields() {
-    final WidgetStateColor iconColor = WidgetStateColor.resolveWith((states) {
-      if (states.contains(WidgetState.focused)) {
-        return context.tokens.primary;
-      }
-      return context.tokens.textTertiary;
-    });
-
     return Column(
       children: [
-        // 이메일
-        TextFormField(
+        AuthEmailField(
           controller: _emailController,
-          keyboardType: TextInputType.emailAddress,
-          decoration: InputDecoration(
-            labelText: '이메일',
-            labelStyle: TextStyle(
-                color: context.tokens.textTertiary,
-                fontWeight: FontWeight.w500),
-            floatingLabelStyle: TextStyle(
-                color: context.tokens.primary, fontWeight: FontWeight.bold),
-            prefixIconColor: iconColor,
-            prefixIcon: const Icon(Icons.person),
-            enabledBorder: UnderlineInputBorder(
-              borderSide: BorderSide(color: context.tokens.borderStrong),
-            ),
-            focusedBorder: UnderlineInputBorder(
-              borderSide: BorderSide(color: context.tokens.primary, width: 2),
-            ),
-          ),
+          autofillHints: const [
+            AutofillHints.newUsername,
+            AutofillHints.email,
+          ],
           validator: emailFieldError,
         ),
         const SizedBox(height: 16),
@@ -219,24 +207,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
                     _nicknameCheckMessage = null;
                   });
                 },
-                decoration: InputDecoration(
-                  labelText: '닉네임',
-                  labelStyle: TextStyle(
-                      color: context.tokens.textTertiary,
-                      fontWeight: FontWeight.w500),
-                  floatingLabelStyle: TextStyle(
-                      color: context.tokens.primary,
-                      fontWeight: FontWeight.bold),
-                  prefixIconColor: iconColor,
-                  prefixIcon: const Icon(Icons.badge),
-                  enabledBorder: UnderlineInputBorder(
-                    borderSide: BorderSide(color: context.tokens.borderStrong),
-                  ),
-                  focusedBorder: UnderlineInputBorder(
-                    borderSide:
-                        BorderSide(color: context.tokens.primary, width: 2),
-                  ),
-                ),
+                textInputAction: TextInputAction.next,
+                decoration: authFieldDecoration(context,
+                    label: '닉네임', icon: Icons.badge),
                 validator: (value) {
                   if (value == null || value.trim().isEmpty) {
                     return nicknameNeededMessage;
@@ -280,49 +253,18 @@ class _SignUpScreenState extends State<SignUpScreen> {
             ),
           ),
         const SizedBox(height: 16),
-        // 비밀번호
-        TextFormField(
+        AuthPasswordField(
           controller: _passwordController,
-          obscureText: true,
-          decoration: InputDecoration(
-            labelText: '비밀번호',
-            labelStyle: TextStyle(
-                color: context.tokens.textTertiary,
-                fontWeight: FontWeight.w500),
-            floatingLabelStyle: TextStyle(
-                color: context.tokens.primary, fontWeight: FontWeight.bold),
-            prefixIconColor: iconColor,
-            prefixIcon: const Icon(Icons.lock),
-            enabledBorder: UnderlineInputBorder(
-              borderSide: BorderSide(color: context.tokens.borderStrong),
-            ),
-            focusedBorder: UnderlineInputBorder(
-              borderSide: BorderSide(color: context.tokens.primary, width: 2),
-            ),
-          ),
+          autofillHints: const [AutofillHints.newPassword],
           validator: passwordFieldError,
         ),
         const SizedBox(height: 16),
-        // 비밀번호 확인
-        TextFormField(
+        AuthPasswordField(
           controller: _passwordConfirmController,
-          obscureText: true,
-          decoration: InputDecoration(
-            labelText: '비밀번호 확인',
-            labelStyle: TextStyle(
-                color: context.tokens.textTertiary,
-                fontWeight: FontWeight.w500),
-            floatingLabelStyle: TextStyle(
-                color: context.tokens.primary, fontWeight: FontWeight.bold),
-            prefixIconColor: iconColor,
-            prefixIcon: const Icon(Icons.lock),
-            enabledBorder: UnderlineInputBorder(
-              borderSide: BorderSide(color: context.tokens.borderStrong),
-            ),
-            focusedBorder: UnderlineInputBorder(
-              borderSide: BorderSide(color: context.tokens.primary, width: 2),
-            ),
-          ),
+          label: '비밀번호 확인',
+          autofillHints: const [AutofillHints.newPassword],
+          textInputAction: TextInputAction.done,
+          onSubmitted: _onSubmit,
           validator: (value) {
             if (value == null || value.isEmpty) {
               return passwordAgainNeededMessage;

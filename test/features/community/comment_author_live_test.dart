@@ -42,28 +42,29 @@ void main() {
     late String body;
 
     setUp(() {
-      final source =
-          squish('lib/features/community/vote/presentation/vote_view_screen.dart');
+      final source = squish(
+          'lib/features/community/vote/presentation/vote_view_screen.dart');
       final at = source.indexOf('Widget _buildCommentItem(');
       expect(at, greaterThan(0));
       // 그 함수 안만 본다. 파일 전체에서 찾으면 글쓰기 줄의 내 프사가 걸린다
       // (6차 반복 70·71·75·77·78에서 다섯 번 겪었다).
-      final end = source.indexOf('CachedNetworkImageProvider(currentUser.photoUrl!)', at);
+      final end = source.indexOf('photoUrl: currentUser?.photoUrl', at);
       expect(end, greaterThan(at));
       body = source.substring(at, end);
     });
 
     test('지금 사진을 먼저 보고 박힌 주소는 폴백으로 쓴다', () {
-      expect(body, contains('cached?.photoUrl'));
-      expect(body, contains('?? comment.authorAvatarUrl'));
+      // 고르는 식은 공용 liveCommunityAuthor에 있다(live_community_author_test).
+      expect(body, contains('liveCommunityAuthor('));
+      expect(body, contains('cached: cached,'));
+      expect(body, contains('storedPhotoUrl: comment.authorAvatarUrl'));
       // 그림에 넘기는 값이 박힌 주소가 아니어야 한다.
-      expect(body, contains('CachedNetworkImageProvider(authorPhotoUrl)'));
-      expect(body, isNot(contains('CachedNetworkImageProvider(comment.authorAvatarUrl')));
+      expect(body, contains('photoUrl: isDeleted ? null : authorPhotoUrl'));
+      expect(body, isNot(contains('photoUrl: comment.authorAvatarUrl')));
     });
 
     test('지금 이름을 먼저 보고 박힌 이름은 폴백으로 쓴다', () {
-      expect(body, contains('cached?.displayName'));
-      expect(body, contains('?? comment.authorNickname'));
+      expect(body, contains('storedName: comment.authorNickname'));
       expect(body, contains('Text( authorNickname,'));
     });
 

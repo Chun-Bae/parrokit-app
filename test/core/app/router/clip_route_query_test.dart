@@ -14,6 +14,9 @@ void main() {
   test('재생 주소는 /clips/play?clipId=7 꼴이다', () {
     expect(AppRoutes.clipIdQuery, 'clipId');
     expect(AppRoutes.clipsPlayPathOf(7), '/clips/play?clipId=7');
+    // 첫 줄도 적는다. 안 적으면 보던 자리에서 열린다.
+    expect(AppRoutes.clipsPlayPathOf(7, segment: 0),
+        '/clips/play?clipId=7&segment=0');
   });
 
   test('만든 주소를 라우터가 읽는 키로 되읽으면 같은 id다', () {
@@ -25,7 +28,10 @@ void main() {
   // 반복 316: 보관함 셋이 재생 주소를 이 함수로 짓는다.
   test('보관함 홈은 재생 주소를 함수로 짓는다', () {
     for (final (path, n) in [
-      ('lib/features/collection/library/presentation/clip_library_home.dart', 1),
+      (
+        'lib/features/collection/library/presentation/clip_library_home.dart',
+        1
+      ),
     ]) {
       final code = File(path).readAsStringSync();
       expect('AppRoutes.clipsPlayPathOf('.allMatches(code).length, n,
@@ -38,6 +44,19 @@ void main() {
   group('고치기 주소(반복 317)', () {
     test('콜렉션 이름이 없으면 clipId만', () {
       expect(AppRoutes.clipsEditPathOf(7), '/clips/edit?clipId=7');
+    });
+
+    test('듣던 구간을 붙이고, 첫 구간이면 안 붙인다', () {
+      expect(AppRoutes.clipsEditPathOf(7, segment: 0), '/clips/edit?clipId=7');
+      final uri = Uri.parse(AppRoutes.clipsEditPathOf(7, segment: 23));
+      expect(uri.queryParameters[AppRoutes.clipIdQuery], '7');
+      expect(uri.queryParameters[AppRoutes.segmentQuery], '23');
+      expect(File('lib/core/app/router/app_router.dart').readAsStringSync(),
+          contains('AppRoutes.segmentQuery'));
+      expect(
+          File('lib/features/collection/clip/player/presentation/clip_player_screen.dart')
+              .readAsStringSync(),
+          contains('segment: vm.segIndex'));
     });
 
     test('콜렉션 이름은 인코딩해 붙이고, 라우터 키로 되읽으면 그대로', () {
@@ -62,7 +81,8 @@ void main() {
           File('lib/features/collection/library/presentation/widgets/clip_list_view.dart')
               .readAsStringSync()
               .replaceAll(RegExp(r'\s+'), ' '),
-          contains('AppRoutes.clipsEditPathOf(clip.id, collectionName: collectionName)'));
+          contains(
+              'AppRoutes.clipsEditPathOf(clip.id, collectionName: collectionName)'));
       final router =
           File('lib/core/app/router/app_router.dart').readAsStringSync();
       expect(router, isNot(contains("queryParameters['collectionName']")));
@@ -76,7 +96,10 @@ void main() {
 
   test('이름 붙인 이동은 키 상수를 쓴다(반복 318)', () {
     for (final (path, n) in [
-      ('lib/features/collection/clip/shorts/presentation/shorts_screen.dart', 1),
+      (
+        'lib/features/collection/clip/shorts/presentation/shorts_screen.dart',
+        1
+      ),
     ]) {
       final code =
           File(path).readAsStringSync().replaceAll(RegExp(r'\s+'), ' ');
@@ -93,11 +116,9 @@ void main() {
   });
 
   test('라우터는 키를 손으로 적지 않는다', () {
-    final code =
-        File('lib/core/app/router/app_router.dart').readAsStringSync();
+    final code = File('lib/core/app/router/app_router.dart').readAsStringSync();
     expect(code, isNot(contains("queryParameters['clipId']")));
-    expect(
-        'queryParameters[AppRoutes.clipIdQuery]'.allMatches(code).length, 2,
+    expect('queryParameters[AppRoutes.clipIdQuery]'.allMatches(code).length, 2,
         reason: '재생·고치기');
   });
 
@@ -114,11 +135,6 @@ void main() {
       final n = pattern.allMatches(file.readAsStringSync()).length;
       if (n > 0) left[file.path] = n;
     }
-    // 반복 318에서 이름 붙인 이동 넷까지 옮겨, 남은 것은 사용자 파일 하나다.
-    expect(left, {
-      // 사용자의 커밋 안 된 작업이 있는 파일이라 이 루프가 건드리지 않는다.
-      'lib/features/collection/shell/presentation/collection_shell_screen.dart':
-          1,
-    });
+    expect(left, isEmpty);
   });
 }

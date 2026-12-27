@@ -11,6 +11,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -38,6 +39,127 @@ bool webDocumentOpensOutside(Uri uri) => !const {
       'javascript',
     }.contains(uri.scheme.toLowerCase());
 
+/// 뒤로를 눌렀을 때 할 일. 웹 안에서 넘겨 온 쪽이 있으면 그 앞쪽으로 돌아가고,
+/// 없으면 화면을 닫는다.
+///
+/// 전에는 언제나 화면을 닫았다. 자주 묻는 질문에서 '도움말'로 넘어가 글을 읽다가
+/// 뒤로를 누르면 앞쪽이 아니라 더보기로 나가 버려, 보던 자리를 잃었다(손님 눈
+/// 목록 7 '오', 12-24 에뮬레이터). 사전(단어 웹 검색)도 같은 화면이라 결과에서
+/// 낱말을 눌렀다가 뒤로 가면 검색이 통째로 닫혔다.
+Future<void> webDocumentBack({
+  required Future<bool> Function() canGoBack,
+  required Future<void> Function() goBack,
+  required VoidCallback close,
+}) async {
+  var hasPrevious = false;
+  try {
+    hasPrevious = await canGoBack();
+  } catch (_) {/* 웹뷰가 답하지 못하면 닫는다. */}
+  if (hasPrevious) {
+    try {
+      await goBack();
+      return;
+    } catch (_) {/* 못 돌아가면 닫는다. */}
+  }
+  close();
+}
+
+/// 뒤로 갔는데 사이트가 곧바로 다른 쪽으로 넘겨 보내는지 본다.
+///
+/// 다음 사전은 검색 주소를 낱말 쪽 주소로 넘겨 준다. 뒤로 가면 검색 주소로
+/// 갔다가 다시 낱말 쪽으로 넘어와, 뒤로를 몇 번 눌러도 화면에서 나갈 수 없었다
+/// (손님 눈 목록 8 '두', 12-24 에뮬레이터 — 웹 안에서 뒤로 가게 고친 뒤 생긴
+/// 일). 구글은 넘겨 보내는 주소가 매번 달라서, 보던 주소와 같은지로는 못 잡는다.
+/// 그래서 **뒤로 간 직후에 주소가 두 번 넘게 바뀌면**(뒤로 간 곳, 그리고 넘겨
+/// 보낸 곳) 넘겨 보낸 것으로 보고 다음 뒤로는 화면을 닫는다.
+class WebBackTrap {
+  WebBackTrap({this.window = const Duration(seconds: 3)});
+
+  /// 뒤로 간 뒤 이 시간 안에 일어난 주소 바뀜만 센다. 그 뒤는 사람이 누른 것이다.
+  final Duration window;
+
+  DateTime? _wentBackAt;
+  final Set<String> _seen = {};
+  bool _bounced = false;
+
+  /// 방금 뒤로 간 것을 사이트가 넘겨 보냈다. 다음 뒤로는 화면을 닫아야 한다.
+  bool get bounced => _bounced;
+
+  /// 방금 뒤로 갔다.
+  void wentBack(DateTime at) {
+    _wentBackAt = at;
+    _seen.clear();
+    _bounced = false;
+  }
+
+  /// 보는 주소가 [url]로 바뀌었다(같은 주소로 여러 번 불려도 된다).
+  void urlChanged(String? url, DateTime at) {
+    final wentBackAt = _wentBackAt;
+    if (wentBackAt == null || url == null) return;
+    if (at.difference(wentBackAt) > window) {
+      // 한참 뒤에 바뀐 것은 사람이 누른 것이다. 더 세지 않는다.
+      _wentBackAt = null;
+      _seen.clear();
+      _bounced = false;
+      return;
+    }
+    _seen.add(url);
+    if (_seen.length >= 2) _bounced = true;
+  }
+}
+
+/// 위 줄에 '이전 페이지' 단추를 둘지.
+///
+/// 안드로이드는 뒤로 단추가 웹 안의 앞쪽으로 데려다준다. 아이폰에는 그 단추가
+/// 없어서, 자주 묻는 질문에서 '도움말'로 넘어가면 돌아갈 길이 없었다 — 닫기도,
+/// 왼쪽 끝에서 미는 것도 화면을 통째로 닫았다(손님 눈 목록 13 '니', 12-24
+/// 아이폰 시뮬레이터). 그래서 안드로이드가 아니면 돌아갈 앞쪽이 있을 때 닫기
+/// 옆에 단추를 둔다. 사이트가 뒤로 가기를 되돌려 보내는 것을 알아챘으면
+/// 숨긴다 — 눌러도 제자리라서다.
+bool webDocumentShowsBackButton({
+  required TargetPlatform platform,
+  required bool canGoBack,
+  required bool bounced,
+}) =>
+    platform != TargetPlatform.android && canGoBack && !bounced;
+
+/// 웹 문서 화면 위 줄의 왼쪽 단추들: 닫기, 그리고 [onBack]이 있으면 '이전 페이지'.
+class WebDocumentLeading extends StatelessWidget {
+  const WebDocumentLeading({super.key, required this.onClose, this.onBack});
+
+  /// 언제나 화면을 닫는다. 웹 안에서 어디에 있든, 사이트가 뒤로 가기를 되돌려
+  /// 보내든 나갈 길이 하나는 있어야 한다.
+  final VoidCallback onClose;
+
+  /// 웹 안의 앞쪽으로 간다. 없으면 단추를 그리지 않는다.
+  final VoidCallback? onBack;
+
+  /// 단추 수에 맞는 너비. `AppBar.leadingWidth`에 넘긴다.
+  static double widthFor({required bool showsBack}) => showsBack ? 104 : 56;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        const SizedBox(width: 4),
+        IconButton(
+          key: const ValueKey('web-document-close'),
+          tooltip: '닫기',
+          icon: const Icon(Icons.close_rounded),
+          onPressed: onClose,
+        ),
+        if (onBack != null)
+          IconButton(
+            key: const ValueKey('web-document-back'),
+            tooltip: '이전 페이지',
+            icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+            onPressed: onBack,
+          ),
+      ],
+    );
+  }
+}
+
 /// 웹 문서 표시 화면.
 class WebDocumentScreen extends StatefulWidget {
   const WebDocumentScreen({
@@ -56,6 +178,47 @@ class WebDocumentScreen extends StatefulWidget {
 class _WebDocumentScreenState extends State<WebDocumentScreen> {
   late final WebViewController _controller;
   bool _isLoading = true;
+
+  /// 웹 안에서 돌아갈 앞쪽이 있는지. 있으면 뒤로가 화면을 닫지 않고 그리로 간다.
+  bool _canGoBack = false;
+
+  /// 사이트가 방금 뒤로 가기를 되돌려 보냈는지([WebBackTrap.bounced]를 화면에 비춘 것).
+  bool _bounced = false;
+
+  final _backTrap = WebBackTrap();
+
+  void _close() {
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  /// 안드로이드 뒤로 단추, 그리고 아이폰의 '이전 페이지' 단추. 웹 안에 앞쪽이
+  /// 있으면 그리로, 없으면 화면을 닫는다.
+  Future<void> _onSystemBack() async {
+    if (_backTrap.bounced) {
+      _close();
+      return;
+    }
+    _backTrap.wentBack(DateTime.now());
+    await webDocumentBack(
+      canGoBack: _controller.canGoBack,
+      goBack: _controller.goBack,
+      close: _close,
+    );
+    unawaited(_refreshCanGoBack());
+  }
+
+  Future<void> _refreshCanGoBack() async {
+    try {
+      final value = await _controller.canGoBack();
+      final bounced = _backTrap.bounced;
+      if (mounted && (value != _canGoBack || bounced != _bounced)) {
+        setState(() {
+          _canGoBack = value;
+          _bounced = bounced;
+        });
+      }
+    } catch (_) {/* 모르면 그대로 둔다. */}
+  }
 
   @override
   void initState() {
@@ -77,11 +240,19 @@ class _WebDocumentScreenState extends State<WebDocumentScreen> {
                 .catchError((Object _) => false));
             return NavigationDecision.prevent;
           },
-          onPageFinished: (_) async {
+          onPageFinished: (url) async {
+            _backTrap.urlChanged(url, DateTime.now());
             await _hideHostChrome();
             if (mounted) {
               setState(() => _isLoading = false);
             }
+            unawaited(_refreshCanGoBack());
+          },
+          // 지원 사이트는 쪽을 새로 받지 않고 주소만 바꾼다. 그때도 돌아갈 곳이
+          // 생긴다.
+          onUrlChange: (change) {
+            _backTrap.urlChanged(change.url, DateTime.now());
+            unawaited(_refreshCanGoBack());
           },
         ),
       )
@@ -138,25 +309,48 @@ class _WebDocumentScreenState extends State<WebDocumentScreen> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.title),
-      ),
-      // 웹 페이지는 아래 시스템 줄(세 단추 48dp·홈 막대 34pt)을 모른다. 그 밑에
-      // 깔린 페이지 끝(바닥 글·사전의 고정 단추)은 끝까지 내려도 가린 채였다
-      // (안드로이드 점검 174).
-      body: SafeArea(
-        top: false,
-        child: Stack(
-          children: [
-            WebViewWidget(controller: _controller),
-            if (_isLoading)
-              LinearProgressIndicator(
-                minHeight: 2,
-                color: cs.primary,
-                backgroundColor: cs.surfaceContainerHighest,
-              ),
-          ],
+    // 뒤로 단추를 가로채는 것은 안드로이드뿐이다. 아이폰에는 뒤로 단추가 없고,
+    // 가로채면 밀어서 닫기만 막힌다.
+    final interceptBack =
+        defaultTargetPlatform == TargetPlatform.android && _canGoBack;
+    final showsBack = webDocumentShowsBackButton(
+      platform: defaultTargetPlatform,
+      canGoBack: _canGoBack,
+      bounced: _bounced,
+    );
+    return PopScope(
+      canPop: !interceptBack,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        unawaited(_onSystemBack());
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          // 닫기는 언제나 화면을 닫는다. 아이폰에서는 웹 안에 돌아갈 앞쪽이
+          // 있을 때 그 옆에 '이전 페이지'가 붙는다.
+          leadingWidth: WebDocumentLeading.widthFor(showsBack: showsBack),
+          leading: WebDocumentLeading(
+            onClose: _close,
+            onBack: showsBack ? () => unawaited(_onSystemBack()) : null,
+          ),
+          title: Text(widget.title),
+        ),
+        // 웹 페이지는 아래 시스템 줄(세 단추 48dp·홈 막대 34pt)을 모른다. 그 밑에
+        // 깔린 페이지 끝(바닥 글·사전의 고정 단추)은 끝까지 내려도 가린 채였다
+        // (안드로이드 점검 174).
+        body: SafeArea(
+          top: false,
+          child: Stack(
+            children: [
+              WebViewWidget(controller: _controller),
+              if (_isLoading)
+                LinearProgressIndicator(
+                  minHeight: 2,
+                  color: cs.primary,
+                  backgroundColor: cs.surfaceContainerHighest,
+                ),
+            ],
+          ),
         ),
       ),
     );

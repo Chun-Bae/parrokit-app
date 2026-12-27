@@ -9,6 +9,7 @@
 // 실행: flutter test test/core/state/reward_grant_test.dart
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/core/content/my_sentence_store.dart';
 import 'package:parrokit/core/content/practice_reminder.dart';
 import 'package:parrokit/core/content/practice_reward.dart';
 import 'package:parrokit/core/content/reward_service.dart';
@@ -105,6 +106,14 @@ void main() {
       expect(service.practiceLevels, isEmpty);
     });
 
+    testWidgets('서버에 닿지 못했으면 그렇다고 넘긴다', (tester) async {
+      service.practice = const RewardGrant(crackers: 0, failed: true);
+      final context = await open(tester, user: signedIn);
+      final grant = await tester
+          .runAsync(() => grantPracticeReward(context, me, service: service));
+      expect(grant!.failed, isTrue);
+    });
+
     testWidgets('기기에 쌓인 XP의 레벨을 보내고, 받은 것에 그 레벨의 하루 상한을 붙인다', (tester) async {
       service.practice =
           const RewardGrant(crackers: 40, rolled: 55, cap: RewardCap.week);
@@ -167,6 +176,8 @@ void main() {
       service.practice = from;
       final context = await open(tester, user: signedIn);
       return tester.runAsync<List<String>?>(() async {
+        // 문장이 하나도 없는 사람의 알림은 적어 둔 문장을 지운다.
+        await MySentenceStore.add(me, language: '영어', text: '적어 둔 문장');
         await PracticeReminder.saveLines(['적어 둔 문장']);
         await grantPracticeReward(context, me, service: service);
         return PracticeReminder.loadLines();

@@ -20,13 +20,16 @@
 //   ),
 // ============================================================================
 
+import 'package:parrokit/core/shared/utils/user_error_message.dart';
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
+import 'package:parrokit/core/shared/utils/keep_screen_on.dart';
 import 'package:parrokit/core/shared/utils/korean_josa.dart';
 import 'package:flutter/material.dart';
 import 'package:parrokit/core/infrastructure/services/backup_cancelled.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
 import 'package:parrokit/core/content/study_data_transfer.dart';
+import 'package:parrokit/core/shared/theme/app_tokens.dart';
 
 enum BackupDialogType {
   backup,
@@ -42,6 +45,8 @@ enum BackupDialogType {
 /// 큰 글이 이미 '백업하지 못했어요.'라고 말하므로 여기서는 되풀이하지 않고
 /// 다음에 할 것만 적는다(5차 362). 전에는 같은 말이 두 번 보였다.
 String backupFailureMessage(Object error, {required BackupDialogType type}) {
+  // 불러오다 폰이 꽉 찼는데 백업 파일을 의심하게 했다('마3', 12-26).
+  if (isDiskFullError(error)) return diskFullMessage;
   final raw = error.toString().replaceFirst('Exception: ', '').trim();
   if (_isUserFacingMessage(raw)) return raw;
   return type == BackupDialogType.backup
@@ -60,8 +65,8 @@ bool _isUserFacingMessage(String message) {
   return true;
 }
 
-/// 되돌리기가 진도를 덮어쓴다는 안내. 고른 갈래에 맞춰 적는다.
-String backupProgressOverwriteNotice(BackupParts parts) {
+/// 되돌리기가 진도를 지금 것과 합친다는 안내. 고른 갈래에 맞춰 적는다.
+String backupProgressMergeNotice(BackupParts parts) {
   final what = <String>[
     if (parts.sentences) '친밀도와 연습 기록',
     if (parts.words) '복습 진도',
@@ -69,7 +74,7 @@ String backupProgressOverwriteNotice(BackupParts parts) {
   // eunNeun은 조사만이 아니라 말과 조사를 함께 돌려준다. 앞에 말을 또
   // 붙이면 두 번 적힌다(기기에서 봤다, 5차 566).
   final subject = eunNeun(what.join(', '));
-  return '$subject 백업 때의 것으로 바뀌어요. 그 뒤에 쌓은 것은 사라져요.';
+  return '$subject 지금 것과 합쳐요.';
 }
 
 /// 확인 창에 적을 안내. 고른 것만 말한다(5차 521).
@@ -91,10 +96,9 @@ String backupDialogDescription({
   lines.add('백업해 둔 파일(.zip)에서 앞에서 고른 것만 불러와요.');
   if (parts.needsStudyFile) {
     lines.add('문장과 단어는 없는 것만 더해요(같은 것은 건너뛰어요).');
-    // 문장·단어는 더하지만 진도는 **덮어쓴다**. 둘이 다르게 움직이는데
-    // 한 줄로 뭉뚱그리면, 오늘 쌓은 기록이 백업 때로 되돌아간 것을
-    // 뒤늦게 알게 된다(5차 566).
-    lines.add(backupProgressOverwriteNotice(parts));
+    // 전에는 진도를 백업 때의 것으로 덮어썼다. 지금은 둘 중 더 나아간 쪽을
+    // 남긴다(`importProgress`).
+    lines.add(backupProgressMergeNotice(parts));
   }
   if (parts.clips) {
     lines.add('클립과 자막은 지금 기기의 것이 모두 지워지고 백업 때의 것으로 바뀌어요. '
@@ -228,6 +232,8 @@ class _BackupProgressDialogState extends State<BackupProgressDialog> {
       _sizeLabel = null;
     });
 
+    // 영상까지 담으면 몇 분 걸린다. 그동안 화면이 꺼지지 않게 한다('주2').
+    KeepScreenOn.set(this, true);
     try {
       await widget.onStart((progress) {
         if (mounted) {
@@ -269,7 +275,15 @@ class _BackupProgressDialogState extends State<BackupProgressDialog> {
           _currentState = BackupProgressState.done;
         });
       }
+    } finally {
+      KeepScreenOn.set(this, false);
     }
+  }
+
+  @override
+  void dispose() {
+    KeepScreenOn.set(this, false);
+    super.dispose();
   }
 
   // ─────────────────────────────────────────────────────────────────
@@ -364,7 +378,7 @@ class _BackupProgressDialogState extends State<BackupProgressDialog> {
                 _headerLabel,
                 style: theme.textTheme.labelLarge?.copyWith(
                   fontWeight: FontWeight.bold,
-                  color: cs.primary,
+                  color: context.tokens.primary,
                 ),
               ),
             ),
@@ -372,7 +386,7 @@ class _BackupProgressDialogState extends State<BackupProgressDialog> {
               Text(
                 _sizeLabel!,
                 style: theme.textTheme.labelSmall?.copyWith(
-                  color: cs.primary,
+                  color: context.tokens.primary,
                 ),
               ),
           ],

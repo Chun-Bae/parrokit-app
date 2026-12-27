@@ -11,23 +11,20 @@
 //
 // ============================================================================
 
-import 'dart:io';
-
 import 'package:drift/drift.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb;
+import 'package:parrokit/core/shared/utils/has_internet.dart';
 import 'package:parrokit/core/domain/collection_clip/data/constants/clip_storage_constants.dart';
 import 'package:parrokit/core/domain/collection_clip/data/utils/clip_cache_lookup.dart';
+import 'package:parrokit/core/domain/collection_clip/data/utils/clip_path_utils.dart';
 import 'package:parrokit/core/domain/collection_clip/data/utils/clip_tagging.dart';
 import 'package:parrokit/data/local/app_database.dart'; // Import AppDatabase and Tag
 import 'package:parrokit/data/models/clip_item.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:video_thumbnail/video_thumbnail.dart';
 
 /// [역할]
 /// 쇼츠(Shorts) 데이터 관리 및 접근 담당.
 ///
 /// 랜덤 클립을 가져오고, 관련된 태그 및 세그먼트 정보를 로드하여 [ClipItem]으로 조립합니다.
-/// 썸네일 생성도 이곳에서 처리합니다.
 class ShortsRepository {
   final AppDatabase pdb;
 
@@ -35,23 +32,41 @@ class ShortsRepository {
   /// 안 주면 전처럼 Firebase 인증에서 읽는다.
   final String? Function() _currentUid;
 
-  ShortsRepository(this.pdb, {String? Function()? currentUid})
-      : _currentUid =
-            currentUid ?? (() => fb.FirebaseAuth.instance.currentUser?.uid);
+  /// 저장해 둔 경로에 영상이 정말 있는지. 테스트가 끼울 수 있게 받는다.
+  final Future<bool> Function(String storedPath) _hasVideo;
+
+  /// 인터넷이 되는지. 테스트가 끼울 수 있게 받는다.
+  final Future<bool> Function() _online;
+
+  ShortsRepository(
+    this.pdb, {
+    String? Function()? currentUid,
+    Future<bool> Function(String storedPath)? hasVideo,
+    Future<bool> Function() online = hasInternet,
+  })  : _currentUid =
+            currentUid ?? (() => fb.FirebaseAuth.instance.currentUser?.uid),
+        _hasVideo = hasVideo ?? ClipPathUtils.hasContentAt,
+        _online = online;
 
   /// 무작위 클립 목록을 로드하여 무한 스크롤 피드를 구성합니다.
   ///
-  /// [limit] 개수만큼의 클립을 랜덤하게 선택하여 반환합니다.
+  /// [limit] 개수만큼의 클립을 랜덤하게 선택하여 반환합니다. [seen]에 든 클립은
+  /// 아직 안 나온 클립이 모자랄 때만 뒤에 채웁니다.
   /// 다음과 같은 단계로 데이터를 조립합니다:
   /// 1. **클립 조회**: `RANDOM()` SQL 함수를 사용하여 무작위 [Clip] 데이터를 조회합니다.
   /// 2. **태그 매핑**: 조회된 클립 ID 리스트를 기반으로 관련 태그([Tag])들을 일괄 조회(Batch)하여 매핑합니다.
   /// 3. **세그먼트 로드**: 각 클립의 자막 구간([Segment]) 데이터를 로드합니다.
-  /// 4. **썸네일 생성**: 비디오 파일 경로를 확인하고, 미리보기용 썸네일 이미지를 생성합니다.
-  Future<List<ClipItem>> getRandomClips({required int limit}) async {
+  ///
+  /// 표지는 읽지 않는다. 쇼츠 화면은 표지를 쓰지 않는데 열 개씩 읽고, 없으면
+  /// 영상을 열어 만들기까지 해서 첫 화면이 늦었다(손님 눈 목록 31 '드2').
+  Future<List<ClipItem>> getRandomClips({
+    required int limit,
+    Set<int> seen = const {},
+  }) async {
     final currentAccountId = _currentUid();
 
     // 1. 랜덤 클립 조회
-    final clips = await (pdb.select(pdb.clips)
+    final shuffled = await (pdb.select(pdb.clips)
           ..where((c) =>
               c.ownerScope.equals(ClipStorageConstants.ownerScopeDevice) |
               (currentAccountId == null
@@ -61,21 +76,45 @@ class ShortsRepository {
                       c.ownerKey.equals(currentAccountId))))
           ..orderBy([
             (c) => OrderingTerm(expression: const CustomExpression('RANDOM()'))
-          ])
-          ..limit(limit))
+          ]))
         .get();
 
+    // 이 기기에 둔 클립인데 영상 파일이 없으면(새 폰에 구글 백업으로 옮긴 때)
+    // 쇼츠에 섞지 않는다. 넘길 때마다 '다시 불러오지 못했어요'만 떴다
+    // (손님 눈 목록 29 '부2', 12-26).
+    //
+    // 서버에만 있고 안 받은 클립은 인터넷이 있을 때만 섞는다. 비행기에서 넘길
+    // 때마다 못 연다는 말만 떴다(목록 37 '베2'). 볼 것이 그것뿐이면 그대로 둔다.
+    final clips = <Clip>[];
+    final needInternet = <Clip>[];
+    bool? online;
+    for (final c in [
+      ...shuffled.where((c) => !seen.contains(c.id)),
+      ...shuffled.where((c) => seen.contains(c.id)),
+    ]) {
+      if (clips.length >= limit) break;
+      if (c.storageMode == ClipStorageConstants.storageModeLocal &&
+          !await _hasVideo(c.sourceFilePath ?? c.filePath)) {
+        continue;
+      }
+      if (c.storageMode != ClipStorageConstants.storageModeLocal &&
+          currentAccountId != null) {
+        final entry = await clipCacheEntryForAccount(pdb, c, currentAccountId);
+        if ((entry == null || !await _hasVideo(entry.filePath)) &&
+            !(online ??= await _online())) {
+          needInternet.add(c);
+          continue;
+        }
+      }
+      clips.add(c);
+    }
+    if (clips.isEmpty) clips.addAll(needInternet.take(limit));
     if (clips.isEmpty) return [];
 
     // 2. 태그 정보 로드 (효율적인 Batch 조회)
     final tagsByClip = await tagsByClipId(pdb, clips.map((c) => c.id));
 
     final result = <ClipItem>[];
-
-    // 3. ClipItem 조립 (썸네일 생성 포함)
-    // 최적화: 문서 디렉토리는 루프 밖에서 한 번만 조회
-    final docsDir = await getApplicationDocumentsDirectory();
-    final docsPath = docsDir.path;
 
     for (final c in clips) {
       String previewPath = c.filePath;
@@ -93,12 +132,6 @@ class ShortsRepository {
         previewPath = '';
       }
 
-      final absPath = previewPath.isEmpty
-          ? ''
-          : (previewPath.startsWith('/')
-              ? previewPath
-              : '$docsPath/$previewPath');
-
       final clipWithAbs = c.copyWith(filePath: previewPath);
 
       final segments = await (pdb.select(pdb.segments)
@@ -106,39 +139,10 @@ class ShortsRepository {
             ..orderBy([(s) => OrderingTerm.asc(s.startMs)]))
           .get();
 
-      Uint8List? thumbBytes;
-      final thumbnailPath = c.thumbnailFilePath;
-      if (thumbnailPath != null && thumbnailPath.isNotEmpty) {
-        final thumbnailAbsPath = thumbnailPath.startsWith('/')
-            ? thumbnailPath
-            : '$docsPath/$thumbnailPath';
-        try {
-          final thumbnailFile = File(thumbnailAbsPath);
-          if (await thumbnailFile.exists()) {
-            thumbBytes = await thumbnailFile.readAsBytes();
-          }
-        } catch (_) {
-          thumbBytes = null;
-        }
-      }
-      if (thumbBytes == null && absPath.isNotEmpty) {
-        try {
-          thumbBytes = await VideoThumbnail.thumbnailData(
-            video: absPath,
-            imageFormat: ImageFormat.JPEG,
-            quality: 70,
-            timeMs: 500,
-          );
-        } catch (_) {
-          // 썸네일 생성 실패 시 무시 (기본 아이콘 등 처리)
-        }
-      }
-
       result.add(ClipItem(
         clip: clipWithAbs,
         tags: tagsByClip[c.id] ?? const [],
         segments: segments,
-        thumbnail: thumbBytes,
       ));
     }
 

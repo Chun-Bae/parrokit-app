@@ -44,6 +44,14 @@ abstract class ClipMigrationRepository {
   /// 로그아웃 시 호출합니다.
   Future<void> clearCachedFilesForCurrentAccount();
 
+  /// 탈퇴한 계정([uid])이 서버에 두었던 클립을 이 기기에서 치웁니다.
+  /// 서버 것은 이미 지워졌으므로 원격은 부르지 않습니다.
+  Future<void> forgetAccountClips(String uid);
+
+  /// 탈퇴 창에 알릴 클립 개수. [device]는 이 기기에만 있어 남는 것(계정과
+  /// 상관없이 이 폰의 것), [server]는 지금 계정이 서버에 백업해 지워지는 것입니다.
+  Future<({int device, int server})> countClipsBeforeLeaving();
+
   /// 다른 기기에서 서버로 옮긴 클립 중 이 기기에 없는 것을 받아옵니다.
   /// 새로 반영된 클립 개수를 반환합니다.
   Future<int> pullServerClipsForCurrentAccount();

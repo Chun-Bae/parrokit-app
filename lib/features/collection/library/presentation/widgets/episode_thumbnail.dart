@@ -41,7 +41,13 @@ class EpisodeThumbnail extends StatelessWidget {
         : ClipRRect(
             borderRadius: BorderRadius.circular(AppRadius.sm),
             child: Image(
-              image: imageProvider!,
+              // 표지는 영상 크기 그대로라, 작은 칸에 원본을 풀면 한 장에 8MB씩
+              // 든다. 칸을 다 채울 만큼만 푼다.
+              image: ResizeImage.resizeIfNeeded(
+                (width * 2 * MediaQuery.devicePixelRatioOf(context)).round(),
+                null,
+                imageProvider!,
+              ),
               width: width,
               height: height,
               fit: BoxFit.cover,

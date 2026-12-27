@@ -5,6 +5,7 @@ import 'package:archive/archive.dart';
 import 'package:xml/xml.dart';
 
 import 'default_conversation_sentences.dart';
+import 'sentence_topic_label.dart';
 
 /// 가져오기 파일에서 읽은 문장 한 줄. 원문만 있으면 되고 뜻·발음·언어는 비어 있어도 된다.
 class ImportedSentence {
@@ -13,6 +14,8 @@ class ImportedSentence {
     this.translation = '',
     this.pronunciation = '',
     this.language = '',
+    this.topic = '',
+    this.id = '',
   });
 
   final String text;
@@ -21,26 +24,43 @@ class ImportedSentence {
 
   /// 비어 있으면 가져오는 쪽에서 고른 언어를 쓴다.
   final String language;
+
+  final String topic;
+
+  /// 내보낼 때 적어 둔 문장 id. 엑셀에서 문장을 고쳐도 같은 문장인지 안다.
+  final String id;
 }
 
 /// 내 문장을 CSV·엑셀(xlsx)로 내보내고 가져오는 형식.
 ///
-/// 열 순서는 `언어, 문장, 뜻, 발음`이다. 가져올 때는 첫 줄이 머리글이면 열 이름으로 찾고,
+/// 열 순서는 `언어, 문장, 뜻, 발음, 주제, 관리 번호`이다. 가져올 때는 첫 줄이 머리글이면 열 이름으로 찾고,
 /// 머리글이 없으면 `문장, 뜻, 발음` 순서로 읽는다.
 class SentenceTransfer {
   const SentenceTransfer._();
 
-  static const _header = ['언어', '문장', '뜻', '발음'];
+  static const _header = ['언어', '문장', '뜻', '발음', '주제', '관리 번호'];
+
+  /// 엑셀에서 열었을 때의 열 너비(글자 수). 안 정하면 문장이 다 잘려 보인다.
+  static const _columnWidths = [8, 48, 40, 40, 8, 24];
 
   static const _languageNames = {'언어', 'language'};
   static const _textNames = {'문장', '원문', 'text', 'sentence'};
   static const _translationNames = {'뜻', '번역', 'translation', 'meaning'};
   static const _pronunciationNames = {'발음', 'pronunciation'};
+  static const _topicNames = {'주제', 'topic'};
+  static const _idNames = {'관리 번호', '관리번호'};
 
   static List<List<String>> _rowsOf(List<DefaultConversationSentence> list) => [
         _header,
         for (final s in list)
-          [s.language, s.text, s.translation, s.pronunciation],
+          [
+            s.language,
+            s.text,
+            s.translation,
+            s.pronunciation,
+            s.topic == myOwnSentenceTopic ? '' : s.topic,
+            s.id,
+          ],
       ];
 
   /// 엑셀에서 한글이 깨지지 않도록 UTF-8 BOM을 붙인 CSV.
@@ -61,7 +81,14 @@ class SentenceTransfer {
     final sheet = StringBuffer(
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-        '<sheetData>');
+        '<cols>');
+    for (final (i, width) in _columnWidths.indexed) {
+      // 관리 번호는 사람이 볼 것이 아니라 숨긴다. 줄을 옮기거나 지우면 같이 간다.
+      final hidden = i == _columnWidths.length - 1 ? ' hidden="1"' : '';
+      sheet.write('<col min="${i + 1}" max="${i + 1}" width="$width"'
+          ' customWidth="1"$hidden/>');
+    }
+    sheet.write('</cols><sheetData>');
     final rows = _rowsOf(sentences);
     for (var r = 0; r < rows.length; r++) {
       sheet.write('<row r="${r + 1}">');
@@ -143,6 +170,7 @@ class SentenceTransfer {
         header.indexWhere((cell) => names.contains(cell.trim().toLowerCase()));
 
     var languageAt = -1, textAt = 0, translationAt = 1, pronunciationAt = 2;
+    var topicAt = -1, idAt = -1;
     var start = 0;
     final header = table.first;
     final headerTextAt = indexOf(header, _textNames);
@@ -152,6 +180,8 @@ class SentenceTransfer {
       languageAt = indexOf(header, _languageNames);
       translationAt = indexOf(header, _translationNames);
       pronunciationAt = indexOf(header, _pronunciationNames);
+      topicAt = indexOf(header, _topicNames);
+      idAt = indexOf(header, _idNames);
     }
 
     String cell(List<String> row, int index) =>
@@ -165,6 +195,8 @@ class SentenceTransfer {
             translation: cell(row, translationAt),
             pronunciation: cell(row, pronunciationAt),
             language: cell(row, languageAt),
+            topic: cell(row, topicAt),
+            id: cell(row, idAt),
           ),
     ];
   }
@@ -247,7 +279,7 @@ class SentenceTransfer {
         ? const <String>[]
         : [
             for (final si in XmlDocument.parse(sharedXml).findAllElements('si'))
-              si.findAllElements('t').map((t) => t.innerText).join(),
+              _textIn(si),
           ];
 
     final rows = <List<String>>[];
@@ -267,7 +299,7 @@ class SentenceTransfer {
         final value = c.getElement('v')?.innerText ?? '';
         final text = switch (type) {
           's' => shared.elementAtOrNull(int.tryParse(value) ?? -1) ?? '',
-          'inlineStr' => c.findAllElements('t').map((t) => t.innerText).join(),
+          'inlineStr' => _textIn(c),
           _ => value,
         };
         if (at < row.length) {
@@ -280,6 +312,14 @@ class SentenceTransfer {
     }
     return rows;
   }
+
+  /// 칸에 적힌 글. 엑셀은 일본어를 자판으로 적으면 읽는 법(rPh)을 같이 적어 두는데,
+  /// 그것까지 이으면 '東京トウキョウ'가 됐다(손님 눈 목록 44 '모3', 12-27).
+  static String _textIn(XmlElement cell) => cell
+      .findAllElements('t')
+      .where((t) => t.parentElement?.localName != 'rPh')
+      .map((t) => t.innerText)
+      .join();
 
   static String _columnName(int index) {
     var n = index + 1;

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
 import 'package:parrokit/features/settings/more/domain/exchange_request_id.dart';
 import 'package:flutter/material.dart';
@@ -148,10 +150,12 @@ class _ExchangeScreenState extends State<ExchangeScreen> {
         title: const Text('환전소', style: TextStyle(fontWeight: FontWeight.bold)),
         centerTitle: true,
       ),
+      // 자리가 남으면 '환전하기'가 맨 아래에 붙고, 모자라면 밀린다. 전에는 밀리지
+      // 않아서 폰을 눕히면 단추가 화면 밖에 있었다(12-25 에뮬레이터).
       body: SafeArea(
-        child: Padding(
+        child: _FillOrScroll(
           padding: const EdgeInsets.all(24.0),
-          child: Column(
+          form: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // 내 잔액 표시 카드
@@ -249,8 +253,8 @@ class _ExchangeScreenState extends State<ExchangeScreen> {
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 onChanged: (_) => setState(() {}),
                 decoration: InputDecoration(
-                  // 아래 안내는 '적어 주세요'인데 여기만 '입력'이라 말이 섞였다(5차).
-                  hintText: '수량을 적어 주세요',
+                  // '수량을 적어 주세요'가 칸 안과 바로 아래에 두 번 보였다(점검 12-23).
+                  hintText: '0',
                   filled: true,
                   fillColor: theme.colorScheme.surface,
                   border: OutlineInputBorder(
@@ -334,36 +338,32 @@ class _ExchangeScreenState extends State<ExchangeScreen> {
                     ],
                   ),
                 ),
-
-              const Spacer(),
-
-              // 환전 버튼
-              ElevatedButton(
-                onPressed: _isExchanging || !canExchange ? null : _onExchange,
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(AppRadius.md)),
-                  backgroundColor: theme.colorScheme.primary,
-                  foregroundColor: theme.colorScheme.onPrimary,
-                ),
-                child: _isExchanging
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.white),
-                      )
-                    : Text(
-                        '환전하기',
-                        // 테마 글자색이 버튼의 흰 글자를 덮어 파란 바탕에 검은 글자가 됐다
-                        style: context.texts.titleMedium.copyWith(
-                          color:
-                              canExchange ? theme.colorScheme.onPrimary : null,
-                        ),
-                      ),
-              ),
             ],
+          ),
+          // 환전 버튼
+          bottom: ElevatedButton(
+            onPressed: _isExchanging || !canExchange ? null : _onExchange,
+            style: ElevatedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppRadius.md)),
+              backgroundColor: theme.colorScheme.primary,
+              foregroundColor: theme.colorScheme.onPrimary,
+            ),
+            child: _isExchanging
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: Colors.white),
+                  )
+                : Text(
+                    '환전하기',
+                    // 테마 글자색이 버튼의 흰 글자를 덮어 파란 바탕에 검은 글자가 됐다
+                    style: context.texts.titleMedium.copyWith(
+                      color: canExchange ? theme.colorScheme.onPrimary : null,
+                    ),
+                  ),
           ),
         ),
       ),
@@ -377,8 +377,9 @@ class _ExchangeScreenState extends State<ExchangeScreen> {
 
   List<(String, int, String?)> _quickAmounts(int balance) {
     final format = NumberFormat.decimalPattern('ko');
-    final steps =
-        _isParrotsToCrackers ? const [1, 5, 10] : const [1, 5, 10].map((n) => n * exchangeRate);
+    final steps = _isParrotsToCrackers
+        ? const [1, 5, 10]
+        : const [1, 5, 10].map((n) => n * exchangeRate);
     final unit = _isParrotsToCrackers ? '패롯' : '크래커';
     final unitSize = _isParrotsToCrackers ? 1 : exchangeRate;
     final all = (balance ~/ unitSize) * unitSize;
@@ -425,4 +426,37 @@ class _ExchangeScreenState extends State<ExchangeScreen> {
       ],
     );
   }
+}
+
+/// 자리가 남으면 [bottom]이 맨 아래에 붙고, 모자라면 다 함께 밀린다.
+class _FillOrScroll extends StatelessWidget {
+  const _FillOrScroll({
+    required this.padding,
+    required this.form,
+    required this.bottom,
+  });
+
+  final EdgeInsets padding;
+  final Widget form;
+  final Widget bottom;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, constraints) => SingleChildScrollView(
+          padding: padding,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+                minHeight:
+                    math.max(0, constraints.maxHeight - padding.vertical)),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                form,
+                Padding(padding: const EdgeInsets.only(top: 16), child: bottom),
+              ],
+            ),
+          ),
+        ),
+      );
 }

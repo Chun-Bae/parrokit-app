@@ -1,4 +1,5 @@
 // lib/data/models/post.dart
+import 'package:parrokit/core/content/kst_day.dart';
 import 'package:parrokit/data/models/vote_option.dart';
 
 /// 글과 댓글이 **어느 게시판 것인지** 적는 칸(정리 잡 반복 144).
@@ -82,7 +83,8 @@ class Post {
   final DateTime? voteEndTime;
 
   // --- Q&A 전용 필드 ---
-  final String questionStatus; // [questionWaiting]·[questionResolved]·[questionExpired]
+  final String
+      questionStatus; // [questionWaiting]·[questionResolved]·[questionExpired]
   final String? acceptedCommentId;
   final int rewardCrackers;
   final DateTime? expireAt;
@@ -255,9 +257,9 @@ class Post {
       'scrapCount': scrapCount,
       'status': status,
       'reportCount': reportCount,
-      'createdAt': createdAt?.toIso8601String(),
-      'updatedAt': updatedAt?.toIso8601String(),
-      'editHistory': editHistory.map((e) => e.toIso8601String()).toList(),
+      'createdAt': createdAt == null ? null : kstStamp(createdAt!),
+      'updatedAt': updatedAt == null ? null : kstStamp(updatedAt!),
+      'editHistory': editHistory.map(kstStamp).toList(),
       if (voteOptions != null)
         'voteOptions': voteOptions!.map((e) => e.toJson()).toList(),
       if (voteEndTime != null)
@@ -272,9 +274,7 @@ class Post {
   static DateTime? _parseDateTime(dynamic value) {
     if (value == null) return null;
     if (value is DateTime) return value;
-    // 서버 함수가 쓴 시각은 UTC(끝에 Z)다. 앱이 쓴 시각은 시간대 없는 현지
-    // 시각이다. 둘 다 현지 시각으로 맞춰 둔다.
-    if (value is String) return DateTime.tryParse(value)?.toLocal();
+    if (value is String) return parseKstStamp(value);
     if (value is num) return DateTime.fromMillisecondsSinceEpoch(value.toInt());
     return null;
   }

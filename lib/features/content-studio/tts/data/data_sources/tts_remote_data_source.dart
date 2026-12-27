@@ -1,3 +1,5 @@
+import 'package:parrokit/core/shared/utils/write_whole_file.dart';
+import 'package:parrokit/core/infrastructure/services/work_files.dart';
 import 'package:parrokit/features/content-studio/shared/server_charge.dart';
 import 'package:parrokit/core/shared/utils/remote_call_timeout.dart';
 import 'dart:convert';
@@ -6,7 +8,6 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:cloud_functions/cloud_functions.dart';
-import 'package:path_provider/path_provider.dart';
 
 import 'package:parrokit/core/shared/utils/app_logger.dart';
 import 'package:parrokit/core/shared/utils/file_has_content.dart';
@@ -58,7 +59,8 @@ class TtsRemoteDataSource {
     final cacheKey =
         sha256.convert(utf8.encode(cacheKeyData)).toString().substring(0, 32);
 
-    final tempDir = await getTemporaryDirectory();
+    // 패롯을 내고 만든 것이라 시스템이 비우지 않는 곳에 둔다.
+    final tempDir = await workDirectory();
     final ext = provider == TtsProviderType.google ? 'mp3' : 'wav';
     final file = File('${tempDir.path}/tts_$cacheKey.$ext');
 
@@ -92,14 +94,17 @@ class TtsRemoteDataSource {
         if (serverCharge) serverChargeField: true,
         if (serverCharge) requestIdField: requestId,
       }).timeout(generateCallTimeout);
-      onCharged?.call((response.data[chargedParrotsField] as num?)?.toInt() ?? 0);
+      onCharged
+          ?.call((response.data[chargedParrotsField] as num?)?.toInt() ?? 0);
       AppLogger.i('[TTS][Repository] generateTts success');
 
       // 4. 결과 저장
       final String base64Audio = response.data['audioBase64'];
       final bytes = base64Decode(base64Audio);
 
-      await file.writeAsBytes(bytes);
+      // 반쯤 적힌 파일이 남으면 다음에 '이미 만든 음성'으로 읽혀, 패롯을 낸 소리가
+      // 잘린 채 나온다('마3', 12-26). 다 적은 뒤에만 그 이름으로 둔다.
+      await writeWholeFile(file, (part) => part.writeAsBytes(bytes));
       final size = await file.length();
       AppLogger.i(
           '[TTS][Repository] File saved to ${file.path} (size: $size bytes)');
@@ -126,7 +131,7 @@ class TtsRemoteDataSource {
 
   Future<List<Map<String, dynamic>>> listElevenLabsVoices() async {
     final callable = _callables.httpsCallable('listElevenLabsVoices');
-    final response = await callable.call().timeout(shortCallTimeout);
+    final response = await callable.call().timeout(relayedCallTimeout);
 
     final List<dynamic> voices = response.data['voices'];
     return voices.map((e) => Map<String, dynamic>.from(e)).toList();

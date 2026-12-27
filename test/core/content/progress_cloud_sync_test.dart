@@ -4,15 +4,73 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/core/app/app.dart' show refreshStudyAfterAway;
+import 'package:parrokit/core/content/my_word_store.dart';
+import 'package:parrokit/core/content/practice_log.dart';
 import 'package:parrokit/core/content/progress_cloud_sync.dart';
 import 'package:parrokit/core/content/progress_transfer.dart';
+import 'package:parrokit/core/content/sentence_activity_store.dart';
+import 'package:parrokit/core/content/sentence_review_store.dart';
 import 'package:parrokit/core/content/speaking_xp.dart';
 import 'package:parrokit/core/content/word_review_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+/// 첫 올리기만 실패하는 서버.
+class _FailOnce extends Fake implements FirebaseFirestore {
+  _FailOnce(this.inner);
+  final FirebaseFirestore inner;
+  bool failed = false;
+
+  Never _fail() {
+    failed = true;
+    throw StateError('망이 끊겼다');
+  }
+
+  @override
+  CollectionReference<Map<String, dynamic>> collection(String path) =>
+      inner.collection(path);
+  @override
+  WriteBatch batch() => failed ? inner.batch() : _FailingBatch(_fail);
+  @override
+  Future<T> runTransaction<T>(TransactionHandler<T> handler,
+          {Duration timeout = const Duration(seconds: 30),
+          int maxAttempts = 5}) async =>
+      failed ? inner.runTransaction(handler) : _fail();
+}
+
+class _FailingBatch extends Fake implements WriteBatch {
+  _FailingBatch(this.fail);
+  final Never Function() fail;
+  @override
+  void set<T>(DocumentReference<T> document, T data, [SetOptions? options]) {}
+  @override
+  Future<void> commit() async => fail();
+}
+
+/// 올리는 동안 이 기기에서 [meanwhile]이 일어난다.
+class _WhilePushing extends Fake implements FirebaseFirestore {
+  _WhilePushing(this.inner, this.meanwhile);
+  final FirebaseFirestore inner;
+  final Future<void> Function() meanwhile;
+  @override
+  CollectionReference<Map<String, dynamic>> collection(String path) =>
+      inner.collection(path);
+  @override
+  WriteBatch batch() => inner.batch();
+  @override
+  Future<T> runTransaction<T>(TransactionHandler<T> handler,
+      {Duration timeout = const Duration(seconds: 30),
+      int maxAttempts = 5}) async {
+    final result = await inner.runTransaction(handler);
+    await meanwhile();
+    return result;
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -131,6 +189,42 @@ void main() {
             'games': {'matchCards': 2},
           },
         );
+      });
+
+      // 복습에서 빼고 넣는 것도 `lastReviewedAt`을 안 바꾼다(손님 눈 목록 46
+      // '무3', 12-27).
+      test('복습에서 뺐는지는 나중에 바꾼 쪽을 따른다', () {
+        const out = {'step': 1, 'lastReviewedAt': 100, 'resting': true};
+        const back = {'step': 1, 'lastReviewedAt': 100};
+        for (final (local, server) in [
+          ({...out, 'restChangedAt': 5}, back),
+          (back, {...out, 'restChangedAt': 5}),
+          ({...back, 'restChangedAt': 3}, {...out, 'restChangedAt': 5}),
+          // 복습은 이쪽이 나중이어도 뺀 것은 저쪽 것이다.
+          ({...back, 'lastReviewedAt': 900}, {...out, 'restChangedAt': 5}),
+        ]) {
+          expect(mergedWord(local, server)['resting'], isTrue,
+              reason: '$local / $server');
+        }
+        final put = mergedWord(
+            {...out, 'restChangedAt': 5}, {...back, 'restChangedAt': 9});
+        expect(put, {...back, 'restChangedAt': 9});
+      });
+
+      test('다른 기기의 게임에서 틀린 단어는 이쪽이 나중에 복습했어도 틀린 단어다', () {
+        final merged = mergedWord(
+          {'step': 5, 'dueAt': 9000, 'lastReviewedAt': 200},
+          {
+            'step': 4,
+            'dueAt': 5000,
+            'lastReviewedAt': 100,
+            'games': {'typeSpelling': 1, 'missed': 1},
+            'rightsSinceMiss': 0,
+          },
+        );
+        expect(merged['step'], 5);
+        expect(merged['games'], {'typeSpelling': 1, 'missed': 1});
+        expect(merged['rightsSinceMiss'], 0);
       });
 
       test('두 쪽 다 했으면 게임마다 큰 쪽, 한쪽에만 있는 게임도 남는다', () {
@@ -543,6 +637,114 @@ void main() {
       await s.attach(null);
     });
 
+    // 새 폰에서 로그인한 순간 망이 흔들려 서버 기록을 못 받으면, 그 뒤 연습 한
+    // 번이 거의 빈 기록으로 서버의 옛 기록을 덮었다(안드로이드 점검 208번).
+    group('서버 기록을 아직 못 받았으면', () {
+      late bool offline;
+      ProgressCloudSync newPhone() => ProgressCloudSync(
+            firestore: firestore,
+            prefs: () async {
+              if (offline) throw StateError('못 받음');
+              return SharedPreferences.getInstance();
+            },
+          );
+
+      setUp(() async {
+        offline = true;
+        final docs = firestore
+            .collection('users')
+            .doc(uid)
+            .collection(ProgressCloudSync.collection);
+        await docs
+            .doc('parrot.xp.v2')
+            .set({ProgressCloudSync.valueField: encodeProgressValue(5000)});
+        await docs.doc('practice.history.v1').set({
+          ProgressCloudSync.valueField:
+              encodeProgressValue(jsonEncode({'2026-12-01': 7})),
+        });
+      });
+
+      Future<void> practiceOnce() async {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setInt(xpKey, 15);
+        await prefs.setString(historyKey, jsonEncode({'2026-12-23': 1}));
+      }
+
+      test('올리기 전에 먼저 받아 합친다', () async {
+        final s = newPhone();
+        await s.attach(uid);
+        offline = false;
+        await practiceOnce();
+        await s.flush();
+
+        final server = await serverDocs(uid);
+        expect(server['parrot.xp.v2'], 5000);
+        expect(jsonDecode(server['practice.history.v1']! as String),
+            {'2026-12-01': 7, '2026-12-23': 1});
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getInt(xpKey), 5000);
+        await s.attach(null);
+      });
+
+      test('여전히 못 받으면 아무것도 올리지 않는다', () async {
+        final s = newPhone();
+        await s.attach(uid);
+        await practiceOnce();
+        await s.flush();
+        expect((await serverDocs(uid))['parrot.xp.v2'], 5000);
+        offline = false;
+        await s.attach(null);
+      });
+
+      test('앱으로 돌아오면 다시 받는다', () async {
+        final s = newPhone();
+        await s.attach(uid);
+        offline = false;
+        s.didChangeAppLifecycleState(AppLifecycleState.resumed);
+        await pumpEventQueue();
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getInt(xpKey), 5000);
+        await s.attach(null);
+      });
+    });
+
+    test('받은 문장 복습·연습 로그도 화면에 알린다', () async {
+      await firestore
+          .collection('users')
+          .doc(uid)
+          .collection(ProgressCloudSync.collection)
+          .doc('parrot.xp.v2')
+          .set({ProgressCloudSync.valueField: encodeProgressValue(90)});
+      final before = (
+        SentenceReviewStore.revision.value,
+        PracticeLogStore.revision.value,
+      );
+      final s = sync();
+      await s.attach(uid);
+      expect(SentenceReviewStore.revision.value, greaterThan(before.$1));
+      expect(PracticeLogStore.revision.value, greaterThan(before.$2));
+      await s.attach(null);
+    });
+
+    test('문장 복습을 적어도 5초 뒤 올린다', () {
+      fakeAsync((async) {
+        SharedPreferences.setMockInitialValues({xpKey: 10});
+        final s = sync();
+        s.attach(uid);
+        async.flushMicrotasks();
+        SharedPreferences.getInstance().then((p) => p.setInt(xpKey, 11));
+        async.flushMicrotasks();
+        SentenceReviewStore.revision.value++;
+        async.elapse(const Duration(seconds: 6));
+        Object? after;
+        serverDocs(uid).then((d) => after = d['parrot.xp.v2']);
+        async.flushMicrotasks();
+        expect(after, 11);
+        s.attach(null);
+        async.flushMicrotasks();
+      });
+    });
+
     test('같은 계정으로 다시 붙으면 아무 일도 안 한다', () async {
       SharedPreferences.setMockInitialValues({xpKey: 10});
       final s = sync();
@@ -556,6 +758,298 @@ void main() {
       await s.attach(uid);
       expect((await serverDocs(uid)).containsKey('parrot.xp.v2'), isFalse);
       await s.attach(null);
+    });
+  });
+
+  // 같은 계정을 두 기기에서 켜 둔 채 쓰면, 뒤에 올린 쪽이 앞 기기가 올린 것을
+  // 통째로 덮었다(안드로이드 점검 211번).
+  group('두 기기를 함께 쓸 때', () {
+    const activityKey = 'parrokit.sentence_activity.v1.$uid';
+    const xpDayKey = 'parrokit.parrot.xp_day.v1.$uid';
+
+    late SharedPreferences phonePrefs, tabletPrefs;
+    late ProgressCloudSync phone, tablet;
+
+    Future<SharedPreferences> device(Map<String, Object> values) async {
+      SharedPreferences.resetStatic();
+      SharedPreferences.setMockInitialValues(values);
+      return SharedPreferences.getInstance();
+    }
+
+    /// 둘 다 [values]를 갖고, 서버와 맞춘 채 켜져 있다.
+    Future<void> bothOn(Map<String, Object> values) async {
+      phonePrefs = await device(values);
+      tabletPrefs = await device(values);
+      phone = ProgressCloudSync(
+          firestore: firestore, prefs: () async => phonePrefs);
+      tablet = ProgressCloudSync(
+          firestore: firestore, prefs: () async => tabletPrefs);
+      await phone.pull(uid);
+      await phone.push(uid);
+      await tablet.pull(uid);
+      expect(await tablet.push(uid), 0);
+    }
+
+    Future<Object?> onServer(String prefix) async =>
+        decodeProgressValue((await firestore
+                .collection('users')
+                .doc(uid)
+                .collection(ProgressCloudSync.collection)
+                .doc(ProgressCloudSync.docIdFor(prefix))
+                .get())
+            .data()?[ProgressCloudSync.valueField]);
+
+    Map decoded(Object? raw) => jsonDecode(raw! as String) as Map;
+
+    test('뒤에 올린 기기가 앞 기기의 기록을 덮지 않고, 받아서 제 것도 고친다', () async {
+      await bothOn({
+        xpKey: 100,
+        historyKey: jsonEncode({'2026-12-01': 3}),
+      });
+      await phonePrefs.setInt(xpKey, 160);
+      await phonePrefs.setString(
+          historyKey, jsonEncode({'2026-12-01': 3, '2026-12-22': 9}));
+      await phone.push(uid);
+
+      await tabletPrefs.setInt(xpKey, 102);
+      await tabletPrefs.setString(
+          historyKey, jsonEncode({'2026-12-01': 3, '2026-12-23': 1}));
+      final heard = parrotXpRevision.value;
+      await tablet.push(uid);
+
+      const all = {'2026-12-01': 3, '2026-12-22': 9, '2026-12-23': 1};
+      expect(await onServer('parrokit.parrot.xp.v2.'), 160);
+      expect(decoded(await onServer('parrokit.practice.history.v1.')), all);
+      expect(tabletPrefs.getInt(xpKey), 160);
+      expect(decoded(tabletPrefs.getString(historyKey)), all);
+      expect(parrotXpRevision.value, greaterThan(heard), reason: '화면에 알린다');
+      expect(await tablet.push(uid), 0, reason: '맞춘 뒤에는 더 올릴 것이 없다');
+    });
+
+    test('다른 문장만 바뀌었으면 이 기기에서 끈 좋아요가 되살아나지 않는다', () async {
+      final both = {
+        's1': {'liked': true, 'lastPracticedAt': 100},
+        's2': {'practiceCount': 1, 'lastPracticedAt': 100},
+      };
+      await bothOn({activityKey: jsonEncode(both)});
+      await phonePrefs.setString(
+          activityKey,
+          jsonEncode({
+            ...both,
+            's2': {'practiceCount': 5, 'lastPracticedAt': 500},
+          }));
+      await phone.push(uid);
+      await tabletPrefs.setString(
+          activityKey,
+          jsonEncode({
+            ...both,
+            's1': {'lastPracticedAt': 100},
+          }));
+      await tablet.push(uid);
+
+      final server = decoded(await onServer('parrokit.sentence_activity.v1.'));
+      expect(server['s1']['liked'], isNull);
+      expect(server['s2']['practiceCount'], 5);
+    });
+
+    test('폰에서 적은 메모는 태블릿에서 그 문장을 연습해도 남는다', () async {
+      const before = SentenceActivity(practiceCount: 10, practicePoints: 20);
+      String one(SentenceActivity a) => jsonEncode({'s1': a.toJson()});
+      await bothOn({activityKey: one(before)});
+      await phonePrefs.setString(activityKey, one(before.copyWith(memo: '메모')));
+      await phone.push(uid);
+      await tabletPrefs.setString(
+          activityKey,
+          one(before.copyWith(
+              practiceCount: 11,
+              practicePoints: 23,
+              lastPracticedAt: DateTime(2026, 12, 23))));
+      await tablet.push(uid);
+
+      final server = SentenceActivity.fromJson(
+          decoded(await onServer('parrokit.sentence_activity.v1.'))['s1']);
+      expect(server.memo, '메모');
+      expect(server.practicePoints, 23);
+    });
+
+    // 폰을 켜 둔 채 태블릿에서 연습하면 폰의 홈은 앱을 끄고 켤 때까지 '0 / 5번'
+    // 이었다(손님 눈 목록 39 '바3', 12-26).
+    test('한참 떠났다 돌아온 폰은 태블릿에서 한 것을 받고, 바꾼 목표도 따른다', () async {
+      await bothOn({
+        xpKey: 100,
+        goalKey: 5,
+        historyKey: jsonEncode({'2026-12-25': 3}),
+      });
+      await phone.attach(uid);
+      await tabletPrefs.setInt(xpKey, 130);
+      await tabletPrefs.setInt(goalKey, 10);
+      await tabletPrefs.setString(
+          historyKey, jsonEncode({'2026-12-25': 3, '2026-12-26': 5}));
+      await tablet.push(uid);
+      expect(phonePrefs.getInt(xpKey), 100);
+
+      final heard = parrotXpRevision.value;
+      await refreshStudyAfterAway(phone);
+      expect(phonePrefs.getInt(xpKey), 130);
+      expect(phonePrefs.getInt(goalKey), 10);
+      expect(decoded(phonePrefs.getString(historyKey)),
+          {'2026-12-25': 3, '2026-12-26': 5});
+      expect(parrotXpRevision.value, greaterThan(heard));
+      await phone.attach(null);
+    });
+
+    test('돌아왔을 때 이 폰에서 끈 좋아요와 아직 못 올린 연습은 그대로다', () async {
+      final both = {
+        's1': {'liked': true, 'lastPracticedAt': 100},
+        's2': {'practiceCount': 1, 'lastPracticedAt': 100},
+      };
+      await bothOn({activityKey: jsonEncode(both), xpKey: 100});
+      await phone.attach(uid);
+      await phonePrefs.setInt(xpKey, 140);
+      await phonePrefs.setString(
+          activityKey,
+          jsonEncode({
+            ...both,
+            's1': {'lastPracticedAt': 100},
+          }));
+      await tabletPrefs.setString(
+          activityKey,
+          jsonEncode({
+            ...both,
+            's2': {'practiceCount': 5, 'lastPracticedAt': 500},
+          }));
+      await tablet.push(uid);
+
+      await phone.refresh();
+      final mine = decoded(phonePrefs.getString(activityKey));
+      expect(mine['s1']['liked'], isNull);
+      expect(mine['s2']['practiceCount'], 5);
+      expect(await onServer('parrokit.parrot.xp.v2.'), 140);
+      await phone.attach(null);
+    });
+
+    test('로그인 안 했으면 돌아와도 받지 않는다', () async {
+      await sync().refresh();
+    });
+
+    test('돌아오면 보이는 문장·단어 목록도 다시 읽는다', () async {
+      final sentences = SentenceActivityStore.revision.value;
+      final words = MyWordStore.revision.value;
+      await refreshStudyAfterAway(sync());
+      expect(SentenceActivityStore.revision.value, sentences + 1);
+      expect(MyWordStore.revision.value, words + 1);
+    });
+
+    test('하루 목표는 바꾼 기기 것을 따른다', () async {
+      await bothOn({goalKey: 5, xpKey: 10});
+      await phonePrefs.setInt(goalKey, 3);
+      await phone.push(uid);
+      await tabletPrefs.setInt(xpKey, 11);
+      await tablet.push(uid);
+      expect(await onServer('parrokit.practice.daily_goal.v1.'), 3);
+    });
+
+    test('올리지 못했으면 다음에 다시 올린다', () async {
+      await bothOn({xpKey: 10});
+      await tabletPrefs.setInt(xpKey, 12);
+      final flaky = _FailOnce(firestore);
+      final s =
+          ProgressCloudSync(firestore: flaky, prefs: () async => tabletPrefs);
+      await expectLater(s.push(uid), throwsStateError);
+      expect(await s.push(uid), 1);
+      expect(await onServer('parrokit.parrot.xp.v2.'), 12);
+    });
+
+    test('올리는 사이에 더 연습한 것도 잃지 않는다', () async {
+      await bothOn({
+        historyKey: jsonEncode({'2026-12-01': 1})
+      });
+      await phonePrefs.setString(
+          historyKey, jsonEncode({'2026-12-01': 1, '2026-12-02': 1}));
+      await phone.push(uid);
+      await tabletPrefs.setString(
+          historyKey, jsonEncode({'2026-12-01': 1, '2026-12-03': 1}));
+      final busy = _WhilePushing(firestore, () async {
+        await tabletPrefs.setString(
+            historyKey, jsonEncode({'2026-12-01': 1, '2026-12-03': 2}));
+      });
+      await ProgressCloudSync(firestore: busy, prefs: () async => tabletPrefs)
+          .push(uid);
+      expect(decoded(tabletPrefs.getString(historyKey)),
+          {'2026-12-01': 1, '2026-12-02': 1, '2026-12-03': 2});
+    });
+
+    group('합치는 규칙', () {
+      Map merged(String key, Map local, Map server) => decoded(
+          mergeProgressValue(key, jsonEncode(local), jsonEncode(server)));
+
+      test('하루 성취는 날이 다르면 섞지 않고 더 늦은 날 것만 둔다', () {
+        const today = {'day': '2026-12-23', 'firstPractice': true};
+        const yesterday = {'day': '2026-12-22', 'goal': true, 'words': true};
+        expect(merged(xpDayKey, today, yesterday), today);
+        expect(merged(xpDayKey, yesterday, today), today);
+        // 앞에 0이 없는 날짜라 글자로 견주면 9일이 10일을 이겼다(12-26).
+        const ninth = {'day': '2026-12-9', 'goal': true};
+        const tenth = {'day': '2026-12-10', 'firstPractice': true};
+        expect(merged(xpDayKey, ninth, tenth), tenth);
+        expect(merged(xpDayKey, tenth, ninth), tenth);
+        expect(merged(xpDayKey, today, {'day': '2026-12-23', 'goal': true}),
+            {...today, 'goal': true},
+            reason: '같은 날이면 모은다');
+      });
+
+      test('문장 기록: 쌓인 수는 큰 쪽, 메모는 없는 쪽이 지우지 않는다', () {
+        const old = SentenceActivity(
+            practiceCount: 20, practicePoints: 40, topLevel: 3, memo: '메모');
+        final recent = SentenceActivity(
+            practiceCount: 1,
+            practicePoints: 3,
+            topLevel: 1,
+            lastPracticedAt: DateTime(2026, 12, 23));
+        for (final (l, s) in [(old, recent), (recent, old)]) {
+          final a = SentenceActivity.fromJson(merged(
+              activityKey, {'s1': l.toJson()}, {'s1': s.toJson()})['s1']);
+          expect((a.practiceCount, a.practicePoints, a.topLevel, a.memo),
+              (20, 40, 3, '메모'));
+          expect(a.lastPracticedAt, DateTime(2026, 12, 23));
+        }
+      });
+
+      // 옛 기록에는 점수가 없고 횟수 × 2로 읽는다.
+      test('문장 기록: 점수가 없던 옛 기록의 몫도 지킨다', () {
+        final a = SentenceActivity.fromJson(merged(activityKey, {
+          's1': {'practiceCount': 30, 'lastPracticedAt': 1},
+        }, {
+          's1': {
+            'practiceCount': 2,
+            'practicePoints': 5,
+            'lastPracticedAt': 2,
+          },
+        })['s1']);
+        expect(a.practiceScore, 60);
+      });
+
+      test('연습 로그는 시각 차례로 둔다', () {
+        final list = jsonDecode(mergeProgressValue(
+          logKey,
+          jsonEncode([
+            {'at': 1},
+            {'at': 5},
+          ]),
+          jsonEncode([
+            {'at': 1},
+            {'at': 3},
+          ]),
+        )! as String);
+        expect(
+            list,
+            [
+              {'at': 1},
+              {'at': 3},
+              {'at': 5},
+            ],
+            reason: '넘치면 앞에서부터 버린다. 뒤섞이면 새것이 버려진다');
+      });
     });
   });
 

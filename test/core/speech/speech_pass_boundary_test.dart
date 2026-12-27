@@ -85,8 +85,10 @@ void main() {
   testWidgets('딱 80점에서 마이크를 눌러 멈춰도 성공으로 기록한다', (tester) async {
     await listenAndHear(tester);
     await tester.tap(find.byKey(const ValueKey('preview-microphone')));
-    await tester.pump();
+    // 끈 뒤에 오는 마지막 말을 잠깐 기다렸다가 점수를 매긴다.
+    await tester.pump(const Duration(milliseconds: 1600));
     expect(attempts.single.success, isTrue);
     expect(attempts.single.score, speechPassScore);
+    expect(find.text(_passMessage), findsOneWidget);
   });
 }

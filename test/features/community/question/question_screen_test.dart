@@ -13,6 +13,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -335,6 +336,36 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('질문 보기 w2'), findsOneWidget);
     });
+
+    // 전에는 `GestureDetector`라 Tab이 질문 줄을 건너뛰어, 자판으로는 질문을 열
+    // 수 없었다(손님 눈 목록 14 '미', 12-24 — 게시판 줄은 Tab이 선다).
+    testWidgets('Tab이 질문 줄에 차례로 서고, Enter로 그 질문을 연다', (tester) async {
+      await open(tester);
+      String? focusedQuestion() {
+        final context = FocusManager.instance.primaryFocus?.context;
+        if (context == null) return null;
+        for (final id in shown(tester)) {
+          final inside = find.descendant(
+              of: find.byElementPredicate((e) => e == context),
+              matching: find.text('질문 $id'));
+          if (inside.evaluate().isNotEmpty) return id;
+        }
+        return null;
+      }
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(focusedQuestion(), 'r1');
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(focusedQuestion(), 'w2');
+      expect(find.textContaining('질문 보기'), findsNothing,
+          reason: 'Tab만으로는 열리지 않는다');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text('질문 보기 w2'), findsOneWidget);
+    });
   });
 
   group('비었을 때', () {
@@ -421,7 +452,9 @@ void main() {
       ];
       await open(tester);
       final image = tester.widget<Image>(inItem('img', find.byType(Image)));
-      expect((image.image as NetworkImage).url, 'https://x/1.png');
+      // 큰 사진도 칸 크기로만 펼친다(손님 눈 목록 43 '커3').
+      expect(((image.image as ResizeImage).imageProvider as NetworkImage).url,
+          'https://x/1.png');
       expect(inItem('plain', find.byType(Image)), findsNothing);
 
       // 테스트에서는 사진 요청이 400으로 온다. 못 받으면 대신 그림을 둔다

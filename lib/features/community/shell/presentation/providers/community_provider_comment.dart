@@ -4,31 +4,42 @@ extension CommunityProviderComment on CommunityProvider {
   // 이미지 로직은 CommunityImageService로 이관됨
 
   // 특정 게시글의 댓글 목록 가져오기 (현재 로그인된 유저 ID도 받아와서 좋아요 상태 셋팅)
-  Future<void> fetchComments(String postId, {String? currentUserId}) async {
-    // 글을 열었다가 바로 다른 글을 열면, 늦게 끝난 앞 글의 댓글이 지금 글
-    // 목록에 덧붙었다(같은 글을 두 번 부르면 댓글이 두 벌이 됐다)(5차).
-    // 마지막 요청만 목록을 채운다.
-    final request = ++_commentsRequest;
-    bool stale() => request != _commentsRequest;
+  //
+  // [quiet]면 새것이 올 때까지 보던 댓글과 답글 표시를 둔다. 보고 있는 글의 알림을
+  // 눌렀을 때처럼 사람이 이미 읽거나 쓰는 중일 때 쓴다.
+  Future<void> fetchComments(
+    String postId, {
+    String? currentUserId,
+    bool quiet = false,
+  }) async {
+    final open = _commentsIn(postId);
+    // 같은 글을 두 번 부르면 댓글이 두 벌이 됐다(5차). 마지막 요청만 목록을 채운다.
+    final request = ++open.request;
+    bool stale() => request != open.request;
 
     // 가짜 글(개발 빌드 전용)은 서버를 부르지 않고 가짜 댓글을 보여준다.
     if (isFakePost(postId)) {
-      _currentPostComments
-        ..clear()
-        ..addAll(fakeCommunityComments(postId));
-      _replyingTo = null;
+      open
+        ..comments = [...fakeCommunityComments(postId)]
+        ..replyingTo = null;
       _notifyListenersSafe();
       return;
     }
 
     _errorMessage = null;
-    _currentPostComments.clear();
-    _replyingTo = null;
+    if (!quiet) {
+      open
+        ..failed = false
+        ..comments = []
+        ..replyingTo = null;
+    }
 
     try {
       final comments = await _repository.getComments(postId);
       if (stale()) return;
-      _currentPostComments.addAll(comments);
+      open
+        ..failed = false
+        ..comments = [...comments];
 
       await _fetchMissingUsers(
         comments.map((c) => c.authorId).whereType<String>(),
@@ -46,6 +57,9 @@ extension CommunityProviderComment on CommunityProvider {
       _notifyListenersSafe();
     } catch (e) {
       if (stale()) return;
+      if (quiet && !open.failed) return;
+      open.failed = true;
+      _failedOffline = looksOffline(e);
       _errorMessage = communityErrorText(CommunityJob.load, e);
       _notifyListenersSafe();
     }
@@ -61,9 +75,11 @@ extension CommunityProviderComment on CommunityProvider {
     if (isFakePost(postId)) return false; // 가짜 글은 서버에 쓰지 않는다
 
     _errorMessage = null;
+    final open = _commentsIn(postId);
     try {
       final postIndex = _posts.indexWhere((p) => p.id == postId);
-      final postType = postIndex != -1 ? _posts[postIndex].postType : boardPostType;
+      final postType =
+          postIndex != -1 ? _posts[postIndex].postType : boardPostType;
 
       final createdComment = await addCommentUseCase.execute(
         postId,
@@ -72,12 +88,12 @@ extension CommunityProviderComment on CommunityProvider {
         authorId: authorId,
         authorNickname: authorNickname,
         authorAvatarUrl: authorAvatarUrl,
-        replyingTo: _replyingTo,
+        replyingTo: open.replyingTo,
       );
 
-      _replyingTo = null;
-      _currentPostComments = List.from(_currentPostComments)
-        ..add(createdComment);
+      open
+        ..replyingTo = null
+        ..comments = [...open.comments, createdComment];
 
       if (postIndex != -1) {
         final p = _posts[postIndex];
@@ -85,6 +101,10 @@ extension CommunityProviderComment on CommunityProvider {
       }
 
       _notifyListenersSafe();
+      // 앞 댓글을 못 불러온 채 내 댓글만 올라갔으면 이제 마저 부른다.
+      if (open.failed) {
+        unawaited(fetchComments(postId, currentUserId: authorId));
+      }
       return true;
     } catch (e) {
       _errorMessage = communityErrorText(CommunityJob.write, e);
@@ -110,8 +130,9 @@ extension CommunityProviderComment on CommunityProvider {
     // 지운 댓글은 고치지 않는다. 화면 셋이 옵션 시트를 열기 전에 막고 있지만,
     // 한 곳만 잊어도 '삭제된 댓글입니다' 자리에 글이 되살아난다. 규칙은
     // status를 되돌리는 것을 막지 않는다.
-    final found = _currentPostComments.indexWhere((c) => c.id == commentId);
-    if (found != -1 && _currentPostComments[found].isDeleted) {
+    final open = _commentsIn(postId);
+    final found = open.comments.indexWhere((c) => c.id == commentId);
+    if (found != -1 && open.comments[found].isDeleted) {
       return false;
     }
 
@@ -119,10 +140,10 @@ extension CommunityProviderComment on CommunityProvider {
     try {
       await updateCommentUseCase.execute(postId, commentId, trimmed);
 
-      final index = _currentPostComments.indexWhere((c) => c.id == commentId);
+      final index = open.comments.indexWhere((c) => c.id == commentId);
       if (index != -1) {
-        _currentPostComments = List.from(_currentPostComments)
-          ..[index] = _currentPostComments[index].copyWith(content: trimmed);
+        open.comments = List.from(open.comments)
+          ..[index] = open.comments[index].copyWith(content: trimmed);
       }
 
       _notifyListenersSafe();
@@ -138,17 +159,17 @@ extension CommunityProviderComment on CommunityProvider {
     if (isFakePost(postId)) return false; // 가짜 글은 서버에 쓰지 않는다
 
     _errorMessage = null;
+    final open = _commentsIn(postId);
     try {
       await deleteCommentUseCase.execute(postId, commentId);
 
-      final index = _currentPostComments.indexWhere((c) => c.id == commentId);
+      final index = open.comments.indexWhere((c) => c.id == commentId);
       if (index != -1) {
-        final deletedComment = _currentPostComments[index].copyWith(
+        final deletedComment = open.comments[index].copyWith(
           status: deletedCommentStatus,
           content: deletedCommentContent,
         );
-        _currentPostComments = List.from(_currentPostComments)
-          ..[index] = deletedComment;
+        open.comments = List.from(open.comments)..[index] = deletedComment;
       }
 
       _notifyListenersSafe();
@@ -165,6 +186,7 @@ extension CommunityProviderComment on CommunityProvider {
     if (isFakePost(postId)) return; // 가짜 글은 서버에 쓰지 않는다
 
     _errorMessage = null;
+    final open = _commentsIn(postId);
     final isLiked = _likedCommentIds.contains(commentId);
     final targetState = !isLiked;
 
@@ -174,11 +196,10 @@ extension CommunityProviderComment on CommunityProvider {
       _likedCommentIds.remove(commentId);
     }
 
-    final commentIndex =
-        _currentPostComments.indexWhere((c) => c.id == commentId);
+    final commentIndex = open.comments.indexWhere((c) => c.id == commentId);
     if (commentIndex != -1) {
-      final c = _currentPostComments[commentIndex];
-      _currentPostComments[commentIndex] =
+      final c = open.comments[commentIndex];
+      open.comments[commentIndex] =
           c.copyWith(likeCount: c.likeCount + (targetState ? 1 : -1));
     }
     _notifyListenersSafe();
@@ -195,11 +216,10 @@ extension CommunityProviderComment on CommunityProvider {
       // await 사이에 fetchComments·addComment·deleteComment가 목록을 갈아끼울 수
       // 있다. 위에서 잡아 둔 commentIndex를 그대로 쓰면 되돌리기가 엉뚱한 댓글의
       // 좋아요 수를 건드린다. 다시 찾는다.
-      final rollbackIndex =
-          _currentPostComments.indexWhere((c) => c.id == commentId);
+      final rollbackIndex = open.comments.indexWhere((c) => c.id == commentId);
       if (rollbackIndex != -1) {
-        final c = _currentPostComments[rollbackIndex];
-        _currentPostComments[rollbackIndex] =
+        final c = open.comments[rollbackIndex];
+        open.comments[rollbackIndex] =
             c.copyWith(likeCount: c.likeCount + (!targetState ? 1 : -1));
       }
       _errorMessage = communityErrorText(CommunityJob.like, e);

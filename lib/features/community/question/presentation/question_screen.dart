@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:parrokit/features/community/shared/presentation/widgets/community_avatar.dart';
+import 'package:parrokit/core/shared/utils/refresh_after_away.dart';
 import 'package:parrokit/core/shared/widgets/currency_icon.dart';
 import 'package:go_router/go_router.dart';
 import 'package:parrokit/core/app/router/app_routes.dart';
@@ -28,7 +30,7 @@ class QuestionScreen extends StatefulWidget {
   State<QuestionScreen> createState() => _QuestionScreenState();
 }
 
-class _QuestionScreenState extends State<QuestionScreen> {
+class _QuestionScreenState extends State<QuestionScreen> with RefreshAfterAway {
   bool _isInitialLoading = true;
 
   @override
@@ -57,6 +59,14 @@ class _QuestionScreenState extends State<QuestionScreen> {
       postType: questionPostType,
       refresh: true,
     );
+  }
+
+  @override
+  void refreshAfterAway() {
+    // 세 탭이 한 목록을 같이 쓴다. 지금 이 탭의 글일 때만 받는다.
+    final provider = context.read<CommunityProvider>();
+    if (provider.currentPostType != questionPostType) return;
+    provider.fetchPosts(postType: questionPostType, refresh: true, quiet: true);
   }
 
   @override
@@ -109,14 +119,18 @@ class _QuestionScreenState extends State<QuestionScreen> {
                     ),
           itemBuilder: (context, index) {
             if (index == questionPosts.length) return const PostListFooter();
-            return GestureDetector(
-              onTap: () {
-                context.push(AppRoutes.communityQuestionViewPathOf(
-                    questionPosts[index].id));
-              },
-              behavior: HitTestBehavior.opaque,
-              child: _buildFeedItem(questionPosts[index], provider),
-            );
+            // 게시판 줄처럼 `InkWell`로 둔다. 전에는 `GestureDetector`라 자판 초점을
+            // 받지 못해, Tab이 질문 줄을 건너뛰어 자판으로는 질문을 열 수 없었다
+            // (손님 눈 목록 14 '미', 12-24 — 게시판 줄은 Tab이 서고 Enter로 열린다).
+            return Semantics(
+                button: true,
+                child: InkWell(
+                  onTap: () {
+                    context.push(AppRoutes.communityQuestionViewPathOf(
+                        questionPosts[index].id));
+                  },
+                  child: _buildFeedItem(questionPosts[index], provider),
+                ));
           },
         ),
       ),
@@ -166,15 +180,11 @@ class _QuestionScreenState extends State<QuestionScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 16.0),
                 child: Row(
                   children: [
-                    CircleAvatar(
+                    CommunityAvatar(
+                      photoUrl: avatarUrl,
                       radius: 18,
                       backgroundColor: colorScheme.surfaceContainerHigh,
-                      backgroundImage:
-                          avatarUrl != null ? NetworkImage(avatarUrl) : null,
-                      child: avatarUrl == null
-                          ? Icon(Icons.person,
-                              color: colorScheme.onSurfaceVariant)
-                          : null,
+                      iconColor: colorScheme.onSurfaceVariant,
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -251,6 +261,7 @@ class _QuestionScreenState extends State<QuestionScreen> {
                   child: Image.network(
                     question.imageUrls.first,
                     fit: BoxFit.cover,
+                    cacheWidth: 1080,
                     errorBuilder: (context, error, stackTrace) => Icon(
                         Icons.image_not_supported,
                         color: colorScheme.onSurfaceVariant),

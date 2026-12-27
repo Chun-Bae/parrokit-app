@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:mime/mime.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:parrokit/core/shared/utils/write_whole_file.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
 import 'package:parrokit/core/domain/collection_clip/data/constants/clip_storage_constants.dart';
 
@@ -65,6 +66,7 @@ class GoogleDriveStorageService {
       'https://www.googleapis.com/auth/drive.file';
   static const String _folderName = 'Parrokit';
   static const String _folderCacheKeyPrefix = 'google_drive_folder_id';
+  static const String _folderMimeType = 'application/vnd.google-apps.folder';
 
   GoogleDriveStorageService({GoogleSignIn? googleSignIn})
       : _googleSignIn = googleSignIn ??
@@ -155,11 +157,8 @@ class GoogleDriveStorageService {
     final headers = await _authorizationHeaders(account);
     final accountKey = _accountKey(account);
     final folderSegments = _folderSegmentsForStoragePath(storagePath);
-    final folderId = await _ensureFolderPath(
-      account,
-      headers,
-      folderSegments,
-    );
+    final folderId =
+        (await _ensureFolderPath(account, headers, folderSegments)).first;
     onProgress?.call(0, 0, 'Google Drive 연결 확인 중');
 
     final uploadUri = Uri.https(
@@ -281,12 +280,14 @@ class GoogleDriveStorageService {
       }
 
       await destination.parent.create(recursive: true);
-      final sink = destination.openWrite();
-      try {
-        await response.stream.pipe(sink);
-      } finally {
-        await sink.close();
-      }
+      await writeWholeFile(destination, (part) async {
+        final sink = part.openWrite();
+        try {
+          await response.stream.pipe(sink);
+        } finally {
+          await sink.close();
+        }
+      });
       onProgress?.call(1, 1, 'Google Drive 다운로드 완료');
       AppLogger.i(
         '[GoogleDrive][Download] success fileId=$fileId path=${destination.path}',
@@ -308,17 +309,16 @@ class GoogleDriveStorageService {
     final headers = await _authorizationHeaders(account);
     final accountKey = _accountKey(account);
     final folderSegments = _folderSegmentsForStoragePath(storagePath);
-    final folderId = await _ensureFolderPath(
-      account,
-      headers,
-      folderSegments,
-    );
+    final folderIds = await _ensureFolderPath(account, headers, folderSegments);
+    final folderId = folderIds.first;
     final fileName = _fileNameForStoragePath(storagePath);
-    final existingFileId = await _findFileByName(
-      parentId: folderId,
+    // 같은 이름이 둘이면 목록이 읽는 것(나중에 고친 것)을 고친다.
+    final existingFileId = (await _findFilesByName(
+      parentIds: folderIds,
       fileName: fileName,
       headers: headers,
-    );
+    ))
+        .lastOrNull;
 
     final metadata = <String, dynamic>{
       'name': fileName,
@@ -386,6 +386,27 @@ class GoogleDriveStorageService {
     }
   }
 
+  /// [storagePath]에 있는 JSON 파일을 지운다. 같은 이름의 폴더가 둘이라 파일도
+  /// 둘이면 모두 지운다 - 하나라도 남으면 다음에 받을 때 되살아난다.
+  Future<void> deleteJsonFile(String storagePath) async {
+    final account = await connect();
+    if (account == null) return;
+
+    final headers = await _authorizationHeaders(account);
+    final fileIds = await _findFilesByName(
+      parentIds: await _ensureFolderPath(
+        account,
+        headers,
+        _folderSegmentsForStoragePath(storagePath),
+      ),
+      fileName: _fileNameForStoragePath(storagePath),
+      headers: headers,
+    );
+    for (final fileId in fileIds) {
+      await deleteFile(fileId);
+    }
+  }
+
   /// Parrokit/clips/ 아래의 클립 폴더 목록을 (remoteDocId, folderId) 쌍으로
   /// 반환합니다. 각 폴더 이름이 곧 그 클립의 remoteDocId입니다.
   Future<List<(String, String)>> listClipFolders() async {
@@ -396,13 +417,19 @@ class GoogleDriveStorageService {
     }
 
     final headers = await _authorizationHeaders(account);
-    final clipsFolderId =
+    final clipsFolderIds =
         await _ensureFolderPath(account, headers, const ['clips']);
-    final result =
-        await _listChildFolders(parentId: clipsFolderId, headers: headers);
+    final result = await _listAll(
+      query: [
+        "mimeType = '$_folderMimeType'",
+        "trashed = false",
+        _inParents(clipsFolderIds),
+      ].join(' and '),
+      headers: headers,
+    );
     AppLogger.i(
       '[GoogleDrive][List] clip-folders account=${_maskAccount(account)} '
-      'clipsFolderId=$clipsFolderId count=${result.length}',
+      'clipsFolderIds=$clipsFolderIds count=${result.length}',
     );
     return result;
   }
@@ -417,8 +444,10 @@ class GoogleDriveStorageService {
     if (account == null) return const {};
 
     final headers = await _authorizationHeaders(account);
-    final folderId = await _ensureFolderPath(account, headers, folderSegments);
-    return listFilesInFolder(folderId);
+    return _filesIn(
+      await _ensureFolderPath(account, headers, folderSegments),
+      headers,
+    );
   }
 
   /// [folderId] 폴더 바로 아래 파일들을 이름→fileId 맵으로 반환합니다.
@@ -426,42 +455,28 @@ class GoogleDriveStorageService {
     final account = await connect();
     if (account == null) return const {};
 
-    final headers = await _authorizationHeaders(account);
-    final client = http.Client();
-    try {
-      final query = "trashed = false and '$folderId' in parents";
-      final uri = Uri.https('www.googleapis.com', '/drive/v3/files').replace(
-        queryParameters: {
-          'q': query,
-          'fields': 'files(id,name)',
-          'pageSize': '100',
-        },
-      );
-      final response = await client.get(uri, headers: headers);
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        AppLogger.w(
-          '[GoogleDrive][List] files-in-folder failed folderId=$folderId '
-          'status=${response.statusCode} body=${response.body}',
-        );
-        return const {};
-      }
-      final files = _asMap(response.body)['files'];
-      if (files is! List) return const {};
-      final map = {
-        for (final f in files.whereType<Map<String, dynamic>>())
-          if (f['name'] is String && f['id'] is String)
-            f['name'] as String: f['id'] as String,
-      };
-      AppLogger.d(
-        '[GoogleDrive][List] files-in-folder folderId=$folderId names=${map.keys.toList()}',
-      );
-      return map;
-    } finally {
-      client.close();
-    }
+    return _filesIn([folderId], await _authorizationHeaders(account));
+  }
+
+  Future<Map<String, String>> _filesIn(
+    List<String> folderIds,
+    Map<String, String> headers,
+  ) async {
+    final files = await _listAll(
+      query: 'trashed = false and ${_inParents(folderIds)}',
+      headers: headers,
+      // 이름이 같으면 나중에 고친 것이 남는다.
+      sortBy: 'modifiedTime',
+    );
+    final map = {for (final (name, id) in files) name: id};
+    AppLogger.d(
+      '[GoogleDrive][List] files-in-folder folderIds=$folderIds names=${map.keys.toList()}',
+    );
+    return map;
   }
 
   /// 파일 ID의 내용을 텍스트로 내려받습니다 (metadata.json 같은 작은 파일용).
+  /// 그 사이 지워졌으면(404) null, 못 읽었으면 던집니다.
   Future<String?> downloadFileContent(String fileId) async {
     final account = await connect();
     if (account == null) return null;
@@ -475,46 +490,61 @@ class GoogleDriveStorageService {
         const {'alt': 'media'},
       );
       final response = await client.get(uri, headers: headers);
-      if (response.statusCode < 200 || response.statusCode >= 300) return null;
+      if (response.statusCode == 404) return null;
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw StateError(
+          'Google Drive 파일 읽기 실패: ${response.statusCode} ${response.body}',
+        );
+      }
       return response.body;
     } finally {
       client.close();
     }
   }
 
-  Future<List<(String, String)>> _listChildFolders({
-    required String parentId,
+  /// [query]에 맞는 것을 **끝까지** 읽어 (이름, id)로 돌려준다. 이름이나 id가
+  /// 없는 것은 뺀다. [sortBy](시각 칸 이름)를 주면 오래된 것부터.
+  ///
+  /// 못 읽으면 **던진다.** 전에는 빈 목록을 돌려줬는데, 받는 쪽은 그것을
+  /// 'Drive에서 지워졌다'로 읽고 기기의 클립을 지웠고, 폴더를 찾는 쪽은 '없다'로
+  /// 읽고 같은 이름의 빈 폴더를 하나 더 만들었다(안드로이드 점검 210번).
+  Future<List<(String, String)>> _listAll({
+    required String query,
     required Map<String, String> headers,
+    String? sortBy,
   }) async {
+    final found = <({String name, String id, String time})>[];
     final client = http.Client();
     try {
-      final query = [
-        "mimeType = 'application/vnd.google-apps.folder'",
-        "trashed = false",
-        "'$parentId' in parents",
-      ].join(' and ');
-      final uri = Uri.https('www.googleapis.com', '/drive/v3/files').replace(
-        queryParameters: {
+      String? pageToken;
+      do {
+        final uri = Uri.https('www.googleapis.com', '/drive/v3/files', {
           'q': query,
-          'fields': 'files(id,name)',
+          'fields':
+              'nextPageToken,files(id,name${sortBy == null ? '' : ',$sortBy'})',
           'pageSize': '1000',
-        },
-      );
-      final response = await client.get(uri, headers: headers);
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        AppLogger.w(
-          '[GoogleDrive][List] child-folders failed parentId=$parentId '
-          'status=${response.statusCode} body=${response.body}',
-        );
-        return const [];
-      }
-      final files = _asMap(response.body)['files'];
-      if (files is! List) return const [];
-      return files
-          .whereType<Map<String, dynamic>>()
-          .where((f) => f['name'] is String && f['id'] is String)
-          .map((f) => (f['name'] as String, f['id'] as String))
-          .toList();
+          if (pageToken != null) 'pageToken': pageToken,
+        });
+        final response = await client.get(uri, headers: headers);
+        final ok = response.statusCode >= 200 && response.statusCode < 300;
+        final page = ok ? _asMap(response.body) : const <String, dynamic>{};
+        final files = page['files'];
+        if (files is! List) {
+          throw StateError(
+            'Google Drive 목록 조회 실패: ${response.statusCode} ${response.body}',
+          );
+        }
+        for (final f in files.whereType<Map<String, dynamic>>()) {
+          if (f case {'name': final String name, 'id': final String id}) {
+            found.add((name: name, id: id, time: '${f[sortBy]}'));
+          }
+        }
+        pageToken = page['nextPageToken'] as String?;
+      } while (pageToken != null && pageToken.isNotEmpty);
+      // Drive에 시키면(orderBy) 목록이 클 때 시간 초과가 날 수 있다고 한다. 시각은
+      // 늘 같은 꼴(RFC 3339 UTC)이라 글로 견준다.
+      if (sortBy != null) found.sort((a, b) => a.time.compareTo(b.time));
+      return [for (final f in found) (f.name, f.id)];
     } finally {
       client.close();
     }
@@ -546,30 +576,39 @@ class GoogleDriveStorageService {
     }
   }
 
-  Future<String> _ensureFolderPath(
+  /// `Parrokit/[folderSegments]` 자리의 폴더를 **모두** 돌려준다. 없으면 하나
+  /// 만든다. 읽을 때는 다 읽고, 올릴 때는 첫째(먼저 만든 것)에 올린다.
+  ///
+  /// Drive는 이름이 같은 폴더를 여럿 둘 수 있다. 전에는 그중 하나만 봐서, 폴더가
+  /// 둘로 갈라진 사람은 다른 쪽에 든 클립이 사라졌다(안드로이드 점검 212번).
+  /// 하나로 옮겨 합치지는 않는다 - 옛 판을 쓰는 다른 기기가 제가 아는 폴더가
+  /// 비었다고 보고 클립을 지운다.
+  Future<List<String>> _ensureFolderPath(
     GoogleSignInAccount account,
     Map<String, String> headers,
     List<String> folderSegments,
   ) async {
     final prefs = await SharedPreferences.getInstance();
-    var currentParentId = await _ensureRootFolder(account, headers, prefs);
-    if (folderSegments.isEmpty) {
-      return currentParentId;
-    }
-
-    var currentPath = <String>[_folderName];
+    final keyPrefix = '${_folderCacheKeyPrefix}_${_accountKey(account)}';
+    var folderIds = await _ensureFolders(
+      headers: headers,
+      prefs: prefs,
+      parentIds: const ['root'],
+      folderName: _folderName,
+      cacheKey: '${keyPrefix}_root',
+    );
+    var path = _folderName;
     for (final segment in folderSegments) {
-      currentPath = [...currentPath, segment];
-      currentParentId = await _ensureChildFolder(
-        account: account,
+      path = '${path}__$segment';
+      folderIds = await _ensureFolders(
         headers: headers,
         prefs: prefs,
-        parentId: currentParentId,
+        parentIds: folderIds,
         folderName: segment,
-        folderPath: currentPath,
+        cacheKey: '${keyPrefix}_$path',
       );
     }
-    return currentParentId;
+    return folderIds;
   }
 
   List<String> _folderSegmentsForStoragePath(String storagePath) {
@@ -581,83 +620,54 @@ class GoogleDriveStorageService {
     return segments.sublist(0, segments.length - 1);
   }
 
-  Future<String> _ensureRootFolder(
-    GoogleSignInAccount account,
-    Map<String, String> headers,
-    SharedPreferences prefs,
-  ) async {
-    final cacheKey = '${_folderCacheKeyPrefix}_${_accountKey(account)}_root';
-    final cachedFolderId = prefs.getString(cacheKey);
-    if (cachedFolderId != null && cachedFolderId.isNotEmpty) {
-      final metadata = await fetchFileMetadata(cachedFolderId);
-      if (metadata != null &&
-          metadata['mimeType'] == 'application/vnd.google-apps.folder' &&
-          metadata['trashed'] != true) {
-        return cachedFolderId;
-      }
-    }
-
-    final folderId = await _findOrCreateFolder(
-      account: account,
-      headers: headers,
-      prefs: prefs,
-      parentId: 'root',
-      folderName: _folderName,
-      folderPath: const ['Parrokit'],
-    );
-    await prefs.setString(cacheKey, folderId);
-    return folderId;
-  }
-
-  Future<String> _ensureChildFolder({
-    required GoogleSignInAccount account,
+  /// [parentIds] 아래에서 이름이 [folderName]인 폴더를 모두, 먼저 만든 것부터.
+  /// 없으면 하나 만든다.
+  Future<List<String>> _ensureFolders({
     required Map<String, String> headers,
     required SharedPreferences prefs,
-    required String parentId,
+    required List<String> parentIds,
     required String folderName,
-    required List<String> folderPath,
+    required String cacheKey,
   }) async {
-    final cacheKey =
-        '${_folderCacheKeyPrefix}_${_accountKey(account)}_${folderPath.join('__')}';
-    final cachedFolderId = prefs.getString(cacheKey);
-    if (cachedFolderId != null && cachedFolderId.isNotEmpty) {
-      final metadata = await fetchFileMetadata(cachedFolderId);
-      if (metadata != null &&
-          metadata['mimeType'] == 'application/vnd.google-apps.folder' &&
-          metadata['trashed'] != true) {
-        return cachedFolderId;
-      }
+    final folderIds = await _findByName(
+      parentIds: parentIds,
+      name: folderName,
+      headers: headers,
+      onlyFolders: true,
+      sortBy: 'createdTime',
+    );
+    // 이름으로 못 찾아도 적어 둔 폴더가 살아 있으면 그것도 본다. 방금 만들어
+    // 목록에 아직 없거나, 사용자가 Drive에서 다른 자리로 옮긴 것이다.
+    final cachedId = prefs.getString(cacheKey) ?? '';
+    final cachedIsListed = folderIds.contains(cachedId);
+    if (cachedIsListed || await _isLiveFolder(cachedId)) {
+      return [...folderIds, if (!cachedIsListed) cachedId];
     }
 
-    final folderId = await _findOrCreateFolder(
-      account: account,
-      headers: headers,
-      prefs: prefs,
-      parentId: parentId,
-      folderName: folderName,
-      folderPath: folderPath,
-    );
-    await prefs.setString(cacheKey, folderId);
-    return folderId;
+    if (folderIds.isEmpty) {
+      folderIds.add(await _createFolder(
+        headers: headers,
+        parentId: parentIds.first,
+        folderName: folderName,
+      ));
+    }
+    await prefs.setString(cacheKey, folderIds.first);
+    return folderIds;
   }
 
-  Future<String> _findOrCreateFolder({
-    required GoogleSignInAccount account,
+  Future<bool> _isLiveFolder(String folderId) async {
+    if (folderId.isEmpty) return false;
+    final metadata = await fetchFileMetadata(folderId);
+    return metadata != null &&
+        metadata['mimeType'] == _folderMimeType &&
+        metadata['trashed'] != true;
+  }
+
+  Future<String> _createFolder({
     required Map<String, String> headers,
-    required SharedPreferences prefs,
     required String parentId,
     required String folderName,
-    required List<String> folderPath,
   }) async {
-    final existing = await _findFolderByName(
-      parentId: parentId,
-      folderName: folderName,
-      headers: headers,
-    );
-    if (existing != null) {
-      return existing;
-    }
-
     final client = http.Client();
     try {
       final createUri = Uri.https(
@@ -670,7 +680,7 @@ class GoogleDriveStorageService {
       request.headers['Content-Type'] = 'application/json; charset=UTF-8';
       request.body = jsonEncode({
         'name': folderName,
-        'mimeType': 'application/vnd.google-apps.folder',
+        'mimeType': _folderMimeType,
         'parents': [parentId],
       });
 
@@ -688,12 +698,8 @@ class GoogleDriveStorageService {
         throw StateError('Google Drive 폴더 ID를 받지 못했습니다.');
       }
 
-      await prefs.setString(
-        '${_folderCacheKeyPrefix}_${_accountKey(account)}_${folderPath.join('__')}',
-        folderId,
-      );
       AppLogger.i(
-        '[GoogleDrive][Folder] ready account=${_maskAccount(account)} path=${folderPath.join('/')} folderId=$folderId',
+        '[GoogleDrive][Folder] created name=$folderName folderId=$folderId',
       );
       return folderId;
     } finally {
@@ -701,77 +707,44 @@ class GoogleDriveStorageService {
     }
   }
 
-  Future<String?> _findFolderByName({
-    required String parentId,
-    required String folderName,
-    required Map<String, String> headers,
-  }) async {
-    final client = http.Client();
-    try {
-      final query = [
-        "mimeType = 'application/vnd.google-apps.folder'",
-        "trashed = false",
-        "name = '${_escapeDriveQuery(folderName)}'",
-        "'$parentId' in parents",
-      ].join(' and ');
-      final uri = Uri.https(
-        'www.googleapis.com',
-        '/drive/v3/files',
-        const {'fields': 'files(id,name,parents)'},
-      ).replace(queryParameters: {
-        'q': query,
-        'fields': 'files(id,name,parents)',
-        'pageSize': '1',
-      });
-      final response = await client.get(uri, headers: headers);
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        return null;
-      }
-      final data = _asMap(response.body);
-      final files = data['files'];
-      if (files is! List || files.isEmpty) return null;
-      final first = files.first;
-      if (first is! Map<String, dynamic>) return null;
-      return first['id'] as String?;
-    } finally {
-      client.close();
-    }
-  }
-
-  Future<String?> _findFileByName({
-    required String parentId,
+  /// 이름이 [fileName]인 것을 모두, 나중에 고친 것이 끝에 오게.
+  Future<List<String>> _findFilesByName({
+    required List<String> parentIds,
     required String fileName,
     required Map<String, String> headers,
+  }) =>
+      _findByName(
+        parentIds: parentIds,
+        name: fileName,
+        headers: headers,
+        sortBy: 'modifiedTime',
+      );
+
+  /// 없으면 빈 목록. 못 찾아봤으면 [_listAll]이 던진다 - 부르는 쪽이 하나 더
+  /// 만들면 안 된다.
+  Future<List<String>> _findByName({
+    required List<String> parentIds,
+    required String name,
+    required Map<String, String> headers,
+    required String sortBy,
+    bool onlyFolders = false,
   }) async {
-    final client = http.Client();
-    try {
-      final query = [
+    final found = await _listAll(
+      query: [
+        if (onlyFolders) "mimeType = '$_folderMimeType'",
         "trashed = false",
-        "name = '${_escapeDriveQuery(fileName)}'",
-        "'$parentId' in parents",
-      ].join(' and ');
-      final uri = Uri.https(
-        'www.googleapis.com',
-        '/drive/v3/files',
-      ).replace(queryParameters: {
-        'q': query,
-        'fields': 'files(id,name,parents)',
-        'pageSize': '1',
-      });
-      final response = await client.get(uri, headers: headers);
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        return null;
-      }
-      final data = _asMap(response.body);
-      final files = data['files'];
-      if (files is! List || files.isEmpty) return null;
-      final first = files.first;
-      if (first is! Map<String, dynamic>) return null;
-      return first['id'] as String?;
-    } finally {
-      client.close();
-    }
+        "name = '${_escapeDriveQuery(name)}'",
+        _inParents(parentIds),
+      ].join(' and '),
+      headers: headers,
+      sortBy: sortBy,
+    );
+    return [for (final (_, id) in found) id];
   }
+
+  /// '[folderIds] 가운데 하나에 들어 있는 것'이라는 검색 글.
+  static String _inParents(List<String> folderIds) =>
+      '(${folderIds.map((id) => "'$id' in parents").join(' or ')})';
 
   Future<Map<String, dynamic>> _uploadMultipartBytes({
     required String method,

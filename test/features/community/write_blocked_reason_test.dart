@@ -13,8 +13,7 @@ void main() {
   test('빠진 것을 화면에 놓인 차례대로 하나씩 알려 준다', () {
     // 아무것도 안 고른 게시판: 맨 위 칸인 주제부터.
     expect(
-        writeBlockedReason(
-            hasTitle: false, hasContent: false, hasTopic: false),
+        writeBlockedReason(hasTitle: false, hasContent: false, hasTopic: false),
         '주제를 골라 주세요.');
     expect(
         writeBlockedReason(hasTitle: false, hasContent: false, hasTopic: true),
@@ -41,6 +40,24 @@ void main() {
   });
 
   group('투표 보기', () {
+    test('같은 항목이 있으면 막는다', () {
+      expect(
+        writeBlockedReason(
+            hasTitle: true,
+            hasContent: true,
+            optionCount: 2,
+            filledOptionCount: 2,
+            hasSameOptions: true),
+        '같은 항목이 있어요. 하나를 바꿔 주세요.',
+      );
+      expect(hasSameVoteOptions(['미드', '영드']), isFalse);
+      expect(hasSameVoteOptions(['미드', '영드', ' 미드 ']), isTrue);
+      expect(hasSameVoteOptions(['Yes', 'yes']), isTrue);
+      expect(hasSameVoteOptions(['한  편', '한 편']), isTrue);
+      // 빈 칸 둘은 같은 항목이 아니라 덜 적은 것이다.
+      expect(hasSameVoteOptions(['', ' ']), isFalse);
+    });
+
     test('보기가 둘보다 적으면 그렇게 말한다', () {
       expect(
         writeBlockedReason(
@@ -155,7 +172,10 @@ void main() {
     expect(writeNeedsTwoOptionsMessage, contains('2개 이상'));
     expect(
       writeBlockedReason(
-          hasTitle: true, hasContent: true, optionCount: 2, filledOptionCount: 2),
+          hasTitle: true,
+          hasContent: true,
+          optionCount: 2,
+          filledOptionCount: 2),
       isNull,
       reason: '보기 2개면 올릴 수 있다',
     );

@@ -4,6 +4,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/content/cloud_sentence_assist.dart';
 import 'package:parrokit/core/content/sentence_assist.dart';
+import 'package:parrokit/core/shared/utils/new_day_on_resume.dart';
 
 /// 서버를 부르지 않고 응답을 정해 두는 가짜 함수.
 class _FakeFunctions extends Fake implements FirebaseFunctions {
@@ -123,6 +124,39 @@ void main() {
     expect(filled.text, 'こんにちは');
     expect(filled.pronunciation, '곤니치와');
     expect(assist.remainingToday, 3);
+  });
+
+  // 어제 다 쓴 사람이 다음 날 열면 서버가 새 횟수를 알려 줄 때까지 '오늘 횟수를
+  // 다 썼어요'로 막혀 있었다(손님 눈 목록 31 '르2', 12-26).
+  test('받아 둔 횟수는 한국 자정이 지나면 모르는 것이 된다', () async {
+    var now = DateTime.utc(2026, 12, 26, 14, 50); // 한국 23시 50분
+    newDayClock = () => now;
+    addTearDown(() => newDayClock = DateTime.now);
+    var spent = true;
+    final functions = _FakeFunctions((_) => spent
+        ? {
+            'remainingToday': 0,
+            'examplesRemainingToday': 0,
+            'dailyLimit': 3,
+            'exampleDailyLimit': 10,
+          }
+        : throw _error('resource-exhausted'));
+    final assist = CloudSentenceAssist(functions: functions);
+    await assist.refreshUsage();
+    expect(assist.remainingToday, 0);
+    expect(assist.examplesRemainingToday, 0);
+
+    now = now.add(const Duration(minutes: 11)); // 한국 0시 1분
+    expect(assist.remainingToday, isNull);
+    expect(assist.examplesRemainingToday, isNull);
+    expect(assist.dailyLimit, 3, reason: '한도는 날마다 같다');
+
+    // 새 날에 뜻·발음이 거절되면 그쪽만 0이다. 어제 다 쓴 예문은 여전히 모른다.
+    spent = false;
+    await expectLater(assist.suggest(language: 'en', text: 'Hello'),
+        throwsA(isA<SentenceAssistQuotaExceeded>()));
+    expect(assist.remainingToday, 0);
+    expect(assist.examplesRemainingToday, isNull);
   });
 
   test('응답에 없는 값은 null로 둔다', () async {
@@ -326,5 +360,54 @@ void main() {
       ('I run daily.', '나는 매일 달린다.'),
       ('Run!', ''),
     ]);
+  });
+
+  // 예전 서버는 80자에서 말없이 잘라, 긴 문장의 뜻이 반만 왔다. 새 서버는 받는
+  // 길이를 알려 준다(손님 눈 목록 31 '그2').
+  group('긴 글', () {
+    final long = 'a' * 100;
+    _FakeFunctions server({int? maxTextLength}) => _FakeFunctions((data) => {
+          'remainingToday': 3,
+          'dailyLimit': 3,
+          if (maxTextLength != null) 'maxTextLength': maxTextLength,
+          if (data['mode'] == 'complete') 'translation': '뜻',
+        });
+
+    test('길이를 안 알려 주는 서버에는 80자가 넘으면 보내지 않는다', () async {
+      final functions = server();
+      final assist = CloudSentenceAssist(functions: functions);
+      await expectLater(
+          assist.complete(language: '영어', text: long),
+          throwsA(isA<SentenceAssistTooLong>()
+              .having((e) => e.maxLength, 'maxLength', 80)));
+      expect(functions.calls.map((c) => c['mode']), ['status'],
+          reason: '횟수를 쓰면 안 된다');
+    });
+
+    test('길이를 알려 주는 서버에는 그 길이까지 통째로 보낸다', () async {
+      final functions = server(maxTextLength: 200);
+      final assist = CloudSentenceAssist(functions: functions);
+      final filled = await assist.complete(language: '영어', text: long);
+      expect(filled.translation, '뜻');
+      expect(functions.calls.last['text'], long);
+      await expectLater(
+          assist.complete(language: '영어', text: 'a' * 201),
+          throwsA(isA<SentenceAssistTooLong>()
+              .having((e) => e.maxLength, 'maxLength', 200)));
+    });
+
+    test('짧은 원문에 붙은 긴 뜻은 막지 않는다', () async {
+      final functions = server();
+      final assist = CloudSentenceAssist(functions: functions);
+      await assist.complete(language: '영어', text: 'run', translation: long);
+      expect(functions.calls.single['mode'], 'complete');
+    });
+
+    test('서버에 못 물어봤으면 길다고 하지 않고 진짜 까닭을 던진다', () async {
+      final functions = _FakeFunctions((_) => throw _error('unavailable'));
+      final assist = CloudSentenceAssist(functions: functions);
+      await expectLater(assist.complete(language: '영어', text: long),
+          throwsA(isA<FirebaseFunctionsException>()));
+    });
   });
 }

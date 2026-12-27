@@ -16,6 +16,9 @@ class TtsElevenLabsVoice {
   final String? tone;
   final String? useCase;
 
+  /// ElevenLabs가 올려 둔 샘플 소리의 주소. 만들지 않고 들을 수 있다.
+  final String? previewUrl;
+
   const TtsElevenLabsVoice({
     required this.id,
     required this.name,
@@ -26,6 +29,7 @@ class TtsElevenLabsVoice {
     this.accent,
     this.tone,
     this.useCase,
+    this.previewUrl,
   });
 
   factory TtsElevenLabsVoice.fromJson(Map<String, dynamic> json) {
@@ -41,8 +45,12 @@ class TtsElevenLabsVoice {
       accent: labels['accent'] as String?,
       tone: labels['description'] as String?,
       useCase: labels['use_case'] as String?,
+      previewUrl: (json['preview_url'] ?? json['previewUrl']) as String?,
     );
   }
+
+  /// 'Roger - Laid-Back, Casual, Resonant'에서 이름만.
+  String get shortName => name.split(' - ').first.trim();
 
   /// 성별/연령/톤/용도를 자연스러운 한 줄 설명으로 조합합니다. 언어/억양은 별도로
   /// [originLabel]에서 다루므로 여기엔 포함하지 않습니다.

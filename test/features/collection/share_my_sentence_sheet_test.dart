@@ -7,15 +7,23 @@
 // 서버(SharedSentenceRepository)만 흉내 내고 내 문장은 기기 저장소로 둔다.
 //
 // 실행: flutter test test/features/collection/share_my_sentence_sheet_test.dart
+import 'dart:async';
+
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:parrokit/core/content/my_sentence_store.dart';
+import 'package:parrokit/core/content/sentence_cloud_store.dart';
 import 'package:parrokit/core/content/sentence_share_text.dart';
 import 'package:parrokit/core/content/shared_sentence_repository.dart';
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
+import 'package:parrokit/core/shared/utils/network_error.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/share_my_sentence_sheet.dart';
+
+import '../../support/sentence_seed.dart';
 
 class _Repo implements SharedSentenceRepository {
   final calls = <String>[];
@@ -37,6 +45,11 @@ class _Repo implements SharedSentenceRepository {
   @override
   dynamic noSuchMethod(Invocation i) =>
       throw UnsupportedError('${i.memberName}');
+}
+
+class _DeadCloud implements SentenceCloudStore {
+  @override
+  dynamic noSuchMethod(Invocation i) => throw StateError('dead');
 }
 
 void main() {
@@ -199,6 +212,68 @@ void main() {
     expect(button('First one.', '공유'), findsOneWidget);
   });
 
+  testWidgets('인터넷이 끊겨 못 내렸으면 연결을 보라고 하고 공유 중으로 남는다', (tester) async {
+    await seed(me);
+    await open(tester);
+    await tap(tester, button('First one.', '공유'));
+    await tap(tester, find.byKey(const ValueKey('share-sentence-confirm')));
+    repo.failWith = TimeoutException('network');
+    await tap(tester, button('First one.', '공유 중'));
+    await tap(tester, find.byKey(const ValueKey('share-sentence-confirm')));
+
+    expect(note(tester), offlineMessage);
+    expect(button('First one.', '공유 중'), findsOneWidget);
+  });
+
+  // 손님 눈 목록 42 '저3'(12-27): 수백 개 가운데 무엇을 공유했는지 찾는 길.
+  testWidgets("'공유 중'만 모아 보고, 거기서 내린 문장은 바로 다시 올릴 수 있다", (tester) async {
+    for (var i = 1; i <= 20; i++) {
+      await MySentenceStore.add(me,
+          language: '영어', text: 'Line $i here.', translation: '뜻 $i');
+    }
+    await open(tester);
+    const chip = ValueKey('share-only-shared');
+    expect(find.byKey(chip), findsNothing, reason: '공유한 것이 없으면 안 보인다');
+
+    await tester.enterText(
+        find.byKey(const ValueKey('share-search')), 'line 7');
+    await tester.pumpAndSettle();
+    expect(find.byType(ListTile), findsOneWidget);
+    await tap(tester, button('Line 7 here.', '공유'));
+    await tap(tester, find.byKey(const ValueKey('share-sentence-confirm')));
+    await tap(tester, find.byTooltip('지우기'));
+    expect(find.byType(ListTile), findsWidgets);
+
+    expect(find.text('공유 중 1개'), findsOneWidget);
+    await tap(tester, find.byKey(chip));
+    expect(find.byType(ListTile), findsOneWidget);
+    await tap(tester, button('Line 7 here.', '공유 중'));
+    await tap(tester, find.byKey(const ValueKey('share-sentence-confirm')));
+    expect(find.text('공유 중 0개'), findsOneWidget);
+    expect(button('Line 7 here.', '공유'), findsOneWidget);
+  });
+
+  testWidgets('저장한 남의 문장은 공유할 수 없으니 안 보인다', (tester) async {
+    final db = FakeFirebaseFirestore();
+    MySentenceStore.cloud = SentenceCloudStore(firestore: db);
+    addTearDown(() => MySentenceStore.cloud = null);
+    await seedSentence(db, 'my-1', ownerId: me, text: 'First one.');
+    await seedSentence(db, 'my-2',
+        ownerId: me, authorId: 'other', text: 'Where were we?');
+    await open(tester);
+    expect(find.text('First one.'), findsOneWidget);
+    expect(find.text('Where were we?'), findsNothing);
+  });
+
+  testWidgets('문장을 못 읽었으면 없다고 하지 않고 다시 시도하게 한다', (tester) async {
+    MySentenceStore.cloud = _DeadCloud();
+    addTearDown(() => MySentenceStore.cloud = null);
+    await open(tester);
+    expect(find.textContaining('아직 내 문장이 없어요'), findsNothing);
+    expect(find.text('다시 불러오기'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('서버를 쓸 수 없으면 묻지 않고 지금은 안 된다고 적는다', (tester) async {
     await seed(me);
     // 테스트에는 Firebase가 없어 저장소를 못 만든다.
@@ -226,7 +301,9 @@ void main() {
 
       await tap(tester, button('First one.', '공유'));
       await tap(tester, find.byKey(const ValueKey('share-sentence-confirm')));
-      expect(noteColor(tester), scheme(tester).primary);
+      // 어두운 화면에서는 밝은 파랑이라 테마의 primary가 아니라 토큰을 쓴다.
+      expect(noteColor(tester),
+          tester.element(find.byType(ShareMySentenceSheet)).tokens.primary);
     });
 
     testWidgets('로그인하지 않았으면 경고 색', (tester) async {

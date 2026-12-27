@@ -6,8 +6,11 @@ import 'dart:io';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/shared/utils/audio_bg.dart';
+import 'package:parrokit/core/shared/utils/clip_lines.dart';
 import 'package:parrokit/core/shared/utils/audio_focus.dart';
+import 'package:parrokit/core/content/clip_places.dart';
 import 'package:parrokit/core/state/provider/background_playback_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// 실제 소리를 내지 않고 부른 것만 적어 두는 가짜 핸들러.
 class _FakeHandler extends BaseAudioHandler implements LocalSourceAudioHandler {
@@ -42,6 +45,7 @@ class _FakeHandler extends BaseAudioHandler implements LocalSourceAudioHandler {
     String? subtitle,
     Uri? artUri,
     bool sourceReady = false,
+    List<ClipLine> lines = const [],
   }) async {
     if (loadFails) throw StateError('못 읽음');
     if (loadGate != null) await loadGate!.future;
@@ -56,7 +60,8 @@ class _FakeHandler extends BaseAudioHandler implements LocalSourceAudioHandler {
   @override
   Future<void> play() {
     calls.add('play');
-    playbackState.add(PlaybackState(playing: true));
+    playbackState.add(PlaybackState(
+        playing: true, processingState: AudioProcessingState.ready));
     if (playNeverReturns) return _playForever.future;
     return Future<void>.value();
   }
@@ -67,11 +72,17 @@ class _FakeHandler extends BaseAudioHandler implements LocalSourceAudioHandler {
   @override
   Future<void> pause() async {
     calls.add('pause');
-    if (reportsPause) playbackState.add(PlaybackState(playing: false));
+    if (reportsPause) {
+      playbackState.add(PlaybackState(
+          playing: false, processingState: AudioProcessingState.ready));
+    }
   }
 
   @override
-  Future<void> seek(Duration p) async => calls.add('seek:${p.inSeconds}');
+  Duration? clipBegin;
+
+  @override
+  Future<void> seekInFile(Duration p) async => calls.add('seek:${p.inSeconds}');
 
   @override
   Future<void> stop() async {
@@ -137,11 +148,13 @@ void main() {
   // 쪽 소식으로도 반영돼서, 둘 중 하나만 고장 나도 몰랐다.
   test('잠금 화면에서 멈추면(소리 쪽 소식만 와도) 줄도 멈춤이 된다', () async {
     await takeOver();
-    handler.playbackState.add(PlaybackState(playing: false));
+    handler.playbackState.add(PlaybackState(
+        playing: false, processingState: AudioProcessingState.ready));
     await pumpEventQueue();
     expect(provider.current!.playing, isFalse);
     // 한 번 받은 뒤에도 계속 듣는다(줄을 바꿀 때 구독을 끊지 않는다).
-    handler.playbackState.add(PlaybackState(playing: true));
+    handler.playbackState.add(PlaybackState(
+        playing: true, processingState: AudioProcessingState.ready));
     await pumpEventQueue();
     expect(provider.current!.playing, isTrue);
   });
@@ -212,6 +225,24 @@ void main() {
     expect(provider.isActive, isFalse);
   });
 
+  // 알림에서 끈 뒤에도 줄이 남아, 눌러도 소리가 안 나는 줄이 됐다.
+  test('알림에서 끄면 줄도 사라진다', () async {
+    await takeOver();
+    await handler.stop();
+    await Future<void>.delayed(Duration.zero);
+    expect(provider.current, isNull);
+  });
+
+  test('한 줄만 듣다 돌아가면 그 줄이 어디였는지도 알려 준다', () async {
+    await takeOver();
+    handler.clipBegin = const Duration(seconds: 6);
+    await provider.handBack();
+    expect(provider.heardFrom, const Duration(seconds: 6));
+    handler.clipBegin = null;
+    await provider.handBack();
+    expect(provider.heardFrom, isNull);
+  });
+
   test('끝까지 들으면 줄이 알아서 사라진다', () async {
     await takeOver();
 
@@ -219,8 +250,7 @@ void main() {
     // 상태 알림이 한 바퀴 돌 때까지 기다린다.
     await Future<void>.delayed(const Duration(milliseconds: 20));
 
-    expect(provider.isActive, isFalse,
-        reason: '눌러도 소리가 안 나는 줄이 남으면 안 된다');
+    expect(provider.isActive, isFalse, reason: '눌러도 소리가 안 나는 줄이 남으면 안 된다');
     expect(handler.calls, contains('stop'));
   });
 
@@ -237,8 +267,7 @@ void main() {
   });
 
   test('플레이어가 열릴 때 소리를 미리 읽어 둔다', () async {
-    await provider.prepare(
-        absolutePath: '/tmp/a.mp4', speed: 1.5, loop: true);
+    await provider.prepare(absolutePath: '/tmp/a.mp4', speed: 1.5, loop: true);
 
     expect(handlerCalls, 1);
     expect(handler.calls, ['prepare:/tmp/a.mp4 speed=1.5 loop=true']);
@@ -246,18 +275,16 @@ void main() {
   });
 
   test('미리 읽어 둔 그대로 나가면 다시 읽지 않는다', () async {
-    await provider.prepare(
-        absolutePath: '/tmp/a.mp4', speed: 1.5, loop: true);
+    await provider.prepare(absolutePath: '/tmp/a.mp4', speed: 1.5, loop: true);
     await takeOver();
 
     expect(handler.calls.last, isNot(contains('load')));
-    expect(
-        handler.calls.firstWhere((c) => c.startsWith('load:')), contains('ready=true'));
+    expect(handler.calls.firstWhere((c) => c.startsWith('load:')),
+        contains('ready=true'));
   });
 
   test('보던 것과 다르면 나갈 때 읽는다', () async {
-    await provider.prepare(
-        absolutePath: '/tmp/a.mp4', speed: 1.0, loop: false);
+    await provider.prepare(absolutePath: '/tmp/a.mp4', speed: 1.0, loop: false);
     await takeOver(); // speed=1.5, loop=true
 
     expect(handler.calls.firstWhere((c) => c.startsWith('load:')),
@@ -268,8 +295,7 @@ void main() {
     await takeOver();
     handler.calls.clear();
 
-    await provider.prepare(
-        absolutePath: '/tmp/b.mp4', speed: 1.0, loop: false);
+    await provider.prepare(absolutePath: '/tmp/b.mp4', speed: 1.0, loop: false);
 
     expect(handler.calls, isEmpty);
     expect(provider.current!.title, '카페에서');
@@ -327,6 +353,45 @@ void main() {
     expect(late_.isActive, isTrue, reason: '첫 진입에서도 줄이 떠야 한다');
   });
 
+  // 나갈 때 자리만 적으면, 소리로 더 들은 만큼이 사라진다(손님 눈 목록 40 '자3').
+  group('소리로 이어 듣던 자리도 적는다', () {
+    const length = Duration(minutes: 1);
+    setUp(() => SharedPreferences.setMockInitialValues({}));
+
+    test('멈추거나, 끝까지 듣거나, 닫을 때', () async {
+      await takeOver(clipId: 5);
+      handler.position = const Duration(seconds: 20);
+      await handler.pause();
+      await pumpEventQueue();
+      expect(
+          await ClipPlaces.of(5, length: length), const Duration(seconds: 20));
+
+      handler.position = const Duration(seconds: 33);
+      await provider.stop();
+      await pumpEventQueue();
+      expect(
+          await ClipPlaces.of(5, length: length), const Duration(seconds: 33));
+
+      await takeOver(clipId: 5);
+      handler.position = const Duration(seconds: 58);
+      handler.finish();
+      await pumpEventQueue();
+      expect(
+          await ClipPlaces.of(5, length: length), const Duration(seconds: 58));
+    });
+
+    test('아직 못 읽었으면 앞에 듣던 것의 자리를 적지 않는다', () async {
+      handler.loadGate = Completer<void>();
+      final taking = takeOver(clipId: 5);
+      await pumpEventQueue();
+      await provider.stop();
+      await pumpEventQueue();
+      expect(await ClipPlaces.of(5, length: length), isNull);
+      handler.loadGate!.complete();
+      await taking;
+    });
+  });
+
   // 핸들러에만 있는 것(미리 읽기·읽기·위치)은 타입을 거쳐 부른다(정리 잡 반복 450).
   // `as dynamic`으로 부르면 이름을 틀려도 컴파일이 못 잡고, 실행 중 오류는
   // 넓은 catch에 묻혀 소리만 조용히 안 난다.
@@ -338,11 +403,14 @@ void main() {
       for (var i = 0; i < lines.length; i++) {
         final line = lines[i].trimLeft();
         if (line.startsWith('//')) continue;
-        if (line.contains('as dynamic)')) offenders.add('${file.path}:${i + 1}');
+        if (line.contains('as dynamic)')) {
+          offenders.add('${file.path}:${i + 1}');
+        }
       }
     }
     expect(offenders, isEmpty);
-    final handler = File('lib/core/shared/utils/audio_bg.dart').readAsStringSync();
+    final handler =
+        File('lib/core/shared/utils/audio_bg.dart').readAsStringSync();
     expect(handler, contains('implements LocalSourceAudioHandler'),
         reason: '진짜 핸들러가 그 타입을 따라야 캐스팅이 산다');
   });

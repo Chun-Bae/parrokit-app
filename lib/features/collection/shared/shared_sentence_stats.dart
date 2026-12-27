@@ -10,3 +10,14 @@ const String importCountTooltip = '가져간 사람 수';
 /// 상세 화면에서 한 줄로 적는 말. 아무도 안 가져갔으면 적지 않는다.
 String? importedByLabel(int count) =>
     count <= 0 ? null : '지금까지 $count명이 내 문장으로 가져갔어요';
+
+// 스크린 리더가 숫자만 읽지 않게 붙이는 말(손님 눈 목록 6 '노', 12-24).
+//
+// 하트와 내려받기 아이콘 옆 숫자는 화면 읽기에 '0', '1'로만 나왔다. 안드로이드는
+// 툴팁 글을 이름에 넣지 않아서, 툴팁이 있어도 무슨 수인지 읽어 주지 않았다.
+
+/// 하트 옆 숫자.
+String likeCountLabel(int count) => '좋아요 $count';
+
+/// 내려받기 아이콘 옆 숫자.
+String importCountLabel(int count) => '$importCountTooltip $count';

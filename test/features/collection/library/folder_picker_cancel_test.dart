@@ -69,6 +69,28 @@ void main() {
     expect(find.text(_helper), findsOneWidget);
   });
 
+  testWidgets('못 만드는 까닭이 뜨면 안내는 비켜 준다', (tester) async {
+    await openDialog(tester, (c) => showNewFolderDialog(c, taken: ['여행']));
+    final field = find.byKey(const ValueKey('new-folder-name'));
+    await tester.enterText(field, '여행');
+    // 글이 길어지면 창 너비가 조금 바뀌므로 칸에서 얼마나 들어갔는지로 잰다.
+    double inset(Finder text) =>
+        tester.getTopLeft(text).dx - tester.getTopLeft(field).dx;
+    final helperInset = inset(find.text(_helper));
+    await tester.tap(find.byKey(const ValueKey('confirm-new-folder')));
+    await tester.pumpAndSettle();
+    final reason = find.text("'여행' 폴더가 이미 있어요.");
+    expect(reason, findsOneWidget);
+    expect(find.text(_helper), findsNothing);
+    expect(inset(reason), moreOrLessEquals(helperInset, epsilon: 0.5));
+
+    // 이름을 고치면 까닭이 걷히고 안내가 돌아온다.
+    await tester.enterText(field, '여행2');
+    await tester.pumpAndSettle();
+    expect(reason, findsNothing);
+    expect(find.text(_helper), findsOneWidget);
+  });
+
   testWidgets('바로 만들 때와 이름 바꿀 때는 그 안내를 안 붙인다', (tester) async {
     await openDialog(tester, (c) => showNewFolderDialog(c, createsNow: true));
     expect(find.text(_helper), findsNothing);

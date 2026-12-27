@@ -50,13 +50,13 @@ void main() {
   // '지금 기기의 클립과 자막은 모두 지워지고'를 읽었다.
   test('고르지 않은 것은 안내에 적지 않는다', () {
     const words = BackupParts(clips: false, sentences: false, words: true);
-    final backup = backupDialogDescription(
-        type: BackupDialogType.backup, parts: words);
+    final backup =
+        backupDialogDescription(type: BackupDialogType.backup, parts: words);
     expect(backup, contains('고른 것'));
     expect(backup.contains('클립'), isFalse);
 
-    final restore = backupDialogDescription(
-        type: BackupDialogType.restore, parts: words);
+    final restore =
+        backupDialogDescription(type: BackupDialogType.restore, parts: words);
     expect(restore, contains('없는 것만 더해요'));
     expect(restore.contains('클립'), isFalse);
     expect(restore.contains('다시 시작'), isFalse);
@@ -64,13 +64,13 @@ void main() {
 
   test('클립만 불러오면 문장·단어 이야기를 하지 않는다', () {
     const clips = BackupParts(clips: true, sentences: false, words: false);
-    final restore = backupDialogDescription(
-        type: BackupDialogType.restore, parts: clips);
+    final restore =
+        backupDialogDescription(type: BackupDialogType.restore, parts: clips);
     expect(restore, contains('모두 지워지고'));
     expect(restore.contains('없는 것만 더해요'), isFalse);
 
-    final backup = backupDialogDescription(
-        type: BackupDialogType.backup, parts: clips);
+    final backup =
+        backupDialogDescription(type: BackupDialogType.backup, parts: clips);
     expect(backup, contains('파일이 커요'));
   });
 
@@ -107,9 +107,9 @@ void main() {
     expect(code, contains('BackupParts.fromManifest'));
   });
 
-  // 문장·단어는 더하지만 진도는 덮어쓴다. 한 줄로 뭉뚱그리면 오늘 쌓은
-  // 기록이 백업 때로 되돌아간 것을 뒤늦게 알게 된다(5차 566).
-  group('불러오기가 진도를 덮어쓴다고 알린다', () {
+  // 전에는 진도를 백업 때의 것으로 덮어쓰고 '그 뒤에 쌓은 것은 사라져요'라고
+  // 알렸다. 지금은 합치므로 그 말이 남아 있으면 겁만 준다(손님 눈 목록 29 '루2').
+  group('불러오기가 진도를 지금 것과 합친다고 알린다', () {
     String restoreText(BackupParts parts) => backupDialogDescription(
           type: BackupDialogType.restore,
           parts: parts,
@@ -120,7 +120,8 @@ void main() {
           const BackupParts(sentences: true, words: true, clips: false));
       expect(text, contains('친밀도와 연습 기록'));
       expect(text, contains('복습 진도'));
-      expect(text, contains('그 뒤에 쌓은 것은 사라져요'));
+      expect(text, contains('지금 것과 합쳐요'));
+      expect(text, isNot(contains('사라져요')));
     });
 
     test('문장만 고르면 복습 진도는 말하지 않는다', () {
@@ -150,11 +151,11 @@ void main() {
       expect(
           restoreText(
               const BackupParts(sentences: true, words: true, clips: false)),
-          contains('복습 진도는 백업 때의 것으로'));
+          contains('복습 진도는 지금 것과'));
       expect(
           restoreText(
               const BackupParts(sentences: true, words: false, clips: false)),
-          contains('연습 기록은 백업 때의 것으로'));
+          contains('연습 기록은 지금 것과'));
     });
 
     test('클립만 고르면 진도 이야기는 없다', () {

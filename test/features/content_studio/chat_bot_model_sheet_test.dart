@@ -30,7 +30,7 @@ class _Repo implements AiChatRepository {
 }
 
 void main() {
-  testWidgets('모델 칩을 누르면 모델 고르기 시트가 뜬다', (tester) async {
+  testWidgets('고를 모델이 하나뿐인 동안 모델 칩을 안 보인다', (tester) async {
     final provider = ChatBotProvider(useCase: SendChatMessageUseCase(_Repo()));
     await tester.pumpWidget(MaterialApp(
       theme: AppTheme.light,
@@ -53,9 +53,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('만들기 도우미'), findsOneWidget);
 
-    await tester.tap(find.text('Gemini Flash'));
-    await tester.pumpAndSettle();
-    expect(find.text('AI 모델 고르기'), findsOneWidget);
+    // 고를 수 있는 모델이 하나뿐인데 고르라고 하지 않는다(12-26).
+    expect(chatBotModelChoiceEnabled, isFalse);
+    expect(find.text('Gemini Flash'), findsNothing);
   });
 
   test('챗봇 시트는 맨 위 Navigator에 띄운다(5차 431)', () {
@@ -113,7 +113,7 @@ void main() {
   // 처음 고른 모델의 이름은 한 곳에서 꺼낸다(정리 잡 반복 292). 기본값,
   // 고르기 시트, 모델 칩이 따로 적다가 한쪽만 바뀌면 체크가 빠진다.
   group('처음 고른 모델(반복 292)', () {
-    testWidgets('칩은 Flash로 읽히고 고르기 시트에 체크가 붙는다', (tester) async {
+    testWidgets('고르기 시트에서 Flash에 체크가 붙는다', (tester) async {
       final provider =
           ChatBotProvider(useCase: SendChatMessageUseCase(_Repo()));
       expect(provider.selectedModel, chatBotFlashModel);
@@ -125,7 +125,8 @@ void main() {
             builder: (context) => Scaffold(
               body: Center(
                 child: ElevatedButton(
-                  onPressed: () => showChatBotSheet(context),
+                  onPressed: () =>
+                      showModelSelectorBottomSheet(context, provider),
                   child: const Text('열기'),
                 ),
               ),
@@ -135,12 +136,8 @@ void main() {
       ));
       await tester.tap(find.text('열기'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Gemini Flash'));
-      await tester.pumpAndSettle();
-
-      ModelOptionCard card(String title) => tester.widget<ModelOptionCard>(
-          find.byWidgetPredicate(
-              (w) => w is ModelOptionCard && w.title == title));
+      ModelOptionCard card(String title) => tester.widget<ModelOptionCard>(find
+          .byWidgetPredicate((w) => w is ModelOptionCard && w.title == title));
       expect(card('Gemini 3.1 Flash-Lite').isSelected, isTrue);
       expect(card('Gemini Pro').isSelected, isFalse);
 
@@ -151,7 +148,6 @@ void main() {
       await tester.tap(find.text('Gemini 3.1 Flash-Lite'));
       await tester.pumpAndSettle();
       expect(provider.selectedModel, chatBotFlashModel);
-      expect(find.text('Gemini Flash'), findsOneWidget);
     });
 
     test('챗봇 폴더에서 모델 이름 글자는 선언 한 곳뿐이다', () {

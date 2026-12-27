@@ -2,6 +2,7 @@ import 'package:parrokit/features/community/activity/domain/entities/activity_it
 import 'package:parrokit/features/community/shell/data/community_collections.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
+import 'package:parrokit/core/shared/utils/list_query.dart';
 import 'package:parrokit/data/models/comment.dart';
 import 'package:parrokit/data/models/post.dart';
 
@@ -47,7 +48,7 @@ class ActivityRepositoryImpl implements ActivityRepository {
             query: query,
             cursor: startAfter,
             cursorField: votedAtField,
-          ).get();
+          ).getList();
 
           final votedAtByPostId = <String, DateTime>{};
           for (final doc in snap.docs) {
@@ -89,7 +90,7 @@ class ActivityRepositoryImpl implements ActivityRepository {
             query: query,
             cursor: startAfter,
             cursorField: 'createdAt',
-          ).get();
+          ).getList();
           final fallbackPage = await _fetchFallbackPostDocs(
             userId: userId,
             boardType: boardType,
@@ -129,7 +130,7 @@ class ActivityRepositoryImpl implements ActivityRepository {
           query: query,
           cursor: startAfter,
           cursorField: 'createdAt',
-        ).get();
+        ).getList();
 
         for (final doc in snap.docs) {
           final comment = Comment.fromJson({
@@ -180,7 +181,7 @@ class ActivityRepositoryImpl implements ActivityRepository {
           query: query,
           cursor: startAfter,
           cursorField: 'createdAt',
-        ).get();
+        ).getList();
 
         final postIds = snap.docs.map((doc) => doc.id).toList();
         if (postIds.isNotEmpty) {
@@ -212,7 +213,7 @@ class ActivityRepositoryImpl implements ActivityRepository {
           query: query,
           cursor: startAfter,
           cursorField: 'createdAt',
-        ).get();
+        ).getList();
 
         for (final likeDoc in snap.docs) {
           final likeData = likeDoc.data();
@@ -262,7 +263,7 @@ class ActivityRepositoryImpl implements ActivityRepository {
           query: query,
           cursor: startAfter,
           cursorField: 'createdAt',
-        ).get();
+        ).getList();
 
         final postIds = snap.docs.map((doc) => doc.id).toList();
         if (postIds.isNotEmpty) {
@@ -291,6 +292,8 @@ class ActivityRepositoryImpl implements ActivityRepository {
         error: e,
         stackTrace: stackTrace,
       );
+      // 전에는 여기서 삼켜서, 못 읽은 것이 '아직 작성한 글이 없어요'가 됐다.
+      rethrow;
     }
 
     return ActivityPage(
@@ -388,7 +391,7 @@ class ActivityRepositoryImpl implements ActivityRepository {
         .collection('posts')
         .where(authorIdField, isEqualTo: userId)
         .where(postTypeField, isEqualTo: boardType)
-        .get();
+        .getList();
 
     final docs = snapshot.docs.toList()
       ..sort((left, right) {

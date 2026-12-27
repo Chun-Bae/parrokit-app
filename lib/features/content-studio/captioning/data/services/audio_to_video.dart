@@ -16,20 +16,24 @@ import 'package:ffmpeg_kit_flutter_new/return_code.dart';
 import 'dart:io';
 import 'package:path/path.dart' as p;
 
+import 'package:parrokit/core/shared/utils/write_whole_file.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
-import 'package:parrokit/features/collection/clip/export/domain/subtitle_burn.dart'
-    show androidBurnVideoCodec;
+import 'package:parrokit/features/content-studio/captioning/data/adapters/video_picker_files.dart'
+    show pickableAudioExtensions;
 
 abstract class AudioToVideoService {
   /// mp3 → mp4 변환하고 mp4 경로를 반환
   Future<String> convertToMp4(String mp3Path);
 
-  /// mp3면 변환하고, mp4면 그대로 반환 (정규화)
+  /// 음성이면(이름이 영상이어도 그림이 없으면) 변환하고, 영상이면 그대로 반환
   Future<String> ensureMp4(String path);
 }
 
 /// 오디오 길이(초, 글)를 재는 일. 모르면 null.
 typedef ProbeAudioDuration = Future<String?> Function(String path);
+
+/// 파일에 움직이는 그림이 있는지. 모르면 null.
+typedef ProbeHasPicture = Future<bool?> Function(String path);
 
 /// ffmpeg 명령 한 줄을 돌린다. 실패면 [ok]가 false, [detail]에 코드와 로그.
 typedef RunFfmpegCommand = Future<({bool ok, String detail})> Function(
@@ -43,24 +47,49 @@ typedef RunFfmpegCommand = Future<({bool ok, String detail})> Function(
 class FfmpegAudioToVideoService implements AudioToVideoService {
   FfmpegAudioToVideoService({
     ProbeAudioDuration? probeDuration,
+    ProbeHasPicture? probeHasPicture,
     RunFfmpegCommand? runFfmpeg,
     bool? isAndroid,
   })  : _probeDuration = probeDuration ?? _ffprobeDuration,
+        _probeHasPicture = probeHasPicture ?? _ffprobeHasPicture,
         _runFfmpeg = runFfmpeg ?? _ffmpegRun,
         _isAndroid = isAndroid ?? Platform.isAndroid;
 
   final ProbeAudioDuration _probeDuration;
+  final ProbeHasPicture _probeHasPicture;
   final RunFfmpegCommand _runFfmpeg;
 
   /// 안드로이드는 영상 인코더를 libx264로 정한다(안드로이드 점검 102번, 12-21).
   /// 정하지 않으면 ffmpeg가 하드웨어 인코더(`h264_mediacodec`)를 골라, 에뮬레이터
   /// 에서는 그림이 한 장도 없는 mp4가 나왔다 - 음성 파일로 만든 클립이 길이 0초로
-  /// 읽혀 0.2초 만에 재생이 끝났다. 자막 굽기(46번)와 같은 까닭, 같은 설정.
+  /// 읽혀 0.2초 만에 재생이 끝났다. 자막 굽기(46번)와 같은 까닭이다.
   final bool _isAndroid;
+
+  /// 검은 화면은 가장 빠른 설정으로 구워도 똑같이 검다. 소프트웨어로 굽는 동안
+  /// 손님은 '불러오는 중'만 보고 기다린다. 1초에 5장이면 자막을 구워 내보낼 때도
+  /// 0.2초 안에 맞게 바뀐다. 전(10장, veryfast)의 절반쯤 걸린다 - 맥 한 코어로
+  /// 4분 음성 4.8초→2.6초('코2', 12-26).
+  static const _androidVideoCodec = [
+    '-c:v',
+    'libx264',
+    '-preset',
+    'ultrafast',
+    '-pix_fmt',
+    'yuv420p',
+  ];
 
   static Future<String?> _ffprobeDuration(String path) async {
     final mediaInfoSession = await FFprobeKit.getMediaInformation(path);
     return mediaInfoSession.getMediaInformation()?.getDuration();
+  }
+
+  static Future<bool?> _ffprobeHasPicture(String path) async {
+    final session = await FFprobeKit.getMediaInformation(path);
+    final streams = session.getMediaInformation()?.getStreams();
+    if (streams == null || streams.isEmpty) return null;
+    return hasMovingPicture([
+      for (final s in streams) s.getAllProperties() ?? const {},
+    ]);
   }
 
   static Future<({bool ok, String detail})> _ffmpegRun(String command) async {
@@ -71,6 +100,7 @@ class FfmpegAudioToVideoService implements AudioToVideoService {
     final logText = logs.map((l) => l.getMessage()).join('\n');
     return (ok: false, detail: '(code: $returnCode)\n$logText');
   }
+
   /// mp3 -> mp4 변환
   ///
   /// - input: mp3 파일 경로
@@ -116,13 +146,10 @@ class FfmpegAudioToVideoService implements AudioToVideoService {
       '-f',
       'lavfi',
       '-i',
-      // 안드로이드는 libx264(소프트웨어)로 굽는다. 검은 화면이라 1초에 10장이면
-      // 충분하다 - 25장보다 2.5배쯤 빠르다(맥 한 코어 2분 음성 5.0초→1.9초,
-      // 102번). 자막 굽기도 0.1초 단위로 바뀐다.
-      _isAndroid ? 'color=c=black:s=1280x720:r=10' : 'color=c=black:s=1280x720',
+      _isAndroid ? 'color=c=black:s=1280x720:r=5' : 'color=c=black:s=1280x720',
       if (durationStr != null) ...['-t', durationStr],
       '-shortest',
-      if (_isAndroid) ...androidBurnVideoCodec,
+      if (_isAndroid) ..._androidVideoCodec,
       '-c:a',
       'aac',
       _wrapPath(outputPath),
@@ -131,6 +158,8 @@ class FfmpegAudioToVideoService implements AudioToVideoService {
     final run = await _runFfmpeg(cmd);
 
     if (!run.ok) {
+      // 반쯤 만든 영상은 바로 치운다. 공간이 모자라 멈춘 것이면 더 채운다.
+      await deleteFileQuietly(outputFile);
       throw Exception(
         'mp3 -> mp4 변환 실패 ${run.detail}',
       );
@@ -139,32 +168,26 @@ class FfmpegAudioToVideoService implements AudioToVideoService {
     return outputPath;
   }
 
-  /// path가 mp3면 mp4로 변환하고, 그 외에는 그대로 반환하는 정규화 함수
+  /// 음성이면 검은 화면 mp4로 바꾸고, 영상이면 그대로 돌려준다.
+  ///
+  /// 전에는 여섯 가지 확장자만 바꿨다. 고르기 창이 받아 주는 opus·amr 같은 음성과,
+  /// 이름은 mp4·3gp인데 소리만 든 파일(통화·음성 녹음 앱)은 그대로 담겨서,
+  /// 플레이어에 흰 네모가 뜨고 자막이 안 보였다(손님 눈 목록 28 '코2', 12-26).
   @override
   Future<String> ensureMp4(String path) async {
     final ext = p.extension(path).toLowerCase();
-
-    if (ext == '.mp4') {
-      // 이미 mp4면 그대로 사용
-      return path;
+    if (ext.isNotEmpty && pickableAudioExtensions.contains(ext.substring(1))) {
+      return convertToMp4(path);
     }
 
-    const audioExtensions = {
-      '.mp3',
-      '.m4a',
-      '.aac',
-      '.wav',
-      '.flac',
-      '.ogg',
-    };
-
-    if (audioExtensions.contains(ext)) {
-      return await convertToMp4(path);
+    bool? hasPicture;
+    try {
+      hasPicture = await _probeHasPicture(path);
+    } catch (e) {
+      AppLogger.w('AudioToVideo: picture probe failed. $e');
     }
-
-    // 그 외 확장자는 일단 그대로 통과시키고,
-    // 나중에 필요하면 여기서 throw하도록 바꿔도 됨.
-    return path;
+    // 모르면 그대로 둔다. 못 여는 파일은 재생기가 알린다.
+    return hasPicture == false ? convertToMp4(path) : path;
   }
 
   /// 공백/특수문자 경로를 위해 ffmpeg 인자에서 쓸 수 있게 래핑
@@ -173,3 +196,11 @@ class FfmpegAudioToVideoService implements AudioToVideoService {
     return '"$path"';
   }
 }
+
+/// ffprobe가 준 줄기들([streams]) 가운데 움직이는 그림이 있는지. 음악 파일에 붙은
+/// 표지 한 장(attached_pic)은 그림으로 치지 않는다.
+bool hasMovingPicture(List<Map<dynamic, dynamic>> streams) => streams.any((s) {
+      if (s['codec_type'] != 'video') return false;
+      final disposition = s['disposition'];
+      return disposition is! Map || disposition['attached_pic'] != 1;
+    });

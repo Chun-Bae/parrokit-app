@@ -1,4 +1,7 @@
+import 'package:parrokit/features/community/shared/presentation/widgets/community_report_actions.dart';
+import 'package:parrokit/core/app/config/app_config.dart';
 import 'package:parrokit/core/content/assist_usage_text.dart';
+import 'package:parrokit/core/content/learning_languages.dart';
 import 'package:flutter/material.dart';
 import 'package:parrokit/features/content-studio/shared/studio_colors.dart';
 import 'package:provider/provider.dart';
@@ -11,7 +14,6 @@ import 'chat_bubble.dart';
 import 'typing_indicator.dart';
 import 'model_selector_sheet.dart';
 import 'routing_bottom_sheet.dart';
-import 'script_recommendation_sheet.dart';
 import 'video_prompt_recommendation_sheet.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
@@ -23,8 +25,11 @@ Future<void> showChatBotSheet(
   void Function(int tabIndex, Map<String, dynamic>? actionData)?
       onTriggerAction,
   String? initialMessage,
+  ChatBotProvider? provider,
 }) async {
-  final chatBotProvider = Provider.of<ChatBotProvider>(context, listen: false);
+  // 제작 화면 밖에서는 위에 없으니 받은 것을 쓴다.
+  final chatBotProvider =
+      provider ?? Provider.of<ChatBotProvider>(context, listen: false);
   final mediaQuery = MediaQuery.of(context);
   final statusBarHeight = mediaQuery.padding.top;
 
@@ -80,21 +85,31 @@ class _ChatBotSheetState extends State<_ChatBotSheet> {
     setState(() => _notice = message);
   }
 
+  late final ChatBotProvider _provider = context.read<ChatBotProvider>();
+
   @override
   void initState() {
     super.initState();
+    _textController.text = _provider.draft;
+    _hasText = _provider.draft.isNotEmpty;
     _textController.addListener(_onTextChanged);
-    context.read<ChatBotProvider>().fetchDailyUsage();
+    _provider.fetchDailyUsage();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final initialMessage = widget.initialMessage?.trim();
       if (!mounted || initialMessage == null || initialMessage.isEmpty) {
         return;
       }
-      context.read<ChatBotProvider>().sendMessage(initialMessage);
+      // 앞 물음의 답을 기다리는 중이면 보내지지 않는다. 적는 칸에 둔다.
+      if (_provider.isTyping) {
+        _textController.text = initialMessage;
+        return;
+      }
+      _provider.sendMessage(initialMessage);
     });
   }
 
   void _onTextChanged() {
+    _provider.draft = _textController.text;
     final hasText = _textController.text.isNotEmpty;
     if (hasText != _hasText) {
       setState(() {
@@ -111,10 +126,23 @@ class _ChatBotSheetState extends State<_ChatBotSheet> {
     super.dispose();
   }
 
-  void _handleSend() {
+  /// 지금 보내도 되는지. 다 쓴 뒤 날이 바뀌었을 수 있어 그때만 한 번 물어본다.
+  /// 서버가 대답하지 않으면 보내 보고 서버의 말을 따른다.
+  Future<bool> _mayAsk() async {
+    if (_provider.isTyping) return false;
+    if (!_provider.usedUp) return true;
+    final answered = await _provider.fetchDailyUsage();
+    if (!mounted || _provider.isTyping) return false;
+    return !answered || !_provider.usedUp;
+  }
+
+  Future<void> _handleSend() async {
+    // 답을 기다리는 동안이나 오늘 횟수를 다 쓴 뒤에는 적어 둔 말을 그대로 둔다.
+    // 전에는 다 쓴 뒤에도 보내져, 길게 적은 물음이 칸에서 사라졌다.
+    if (_textController.text.trim().isEmpty || !await _mayAsk()) return;
     final text = _textController.text;
     if (text.trim().isEmpty) return;
-    context.read<ChatBotProvider>().sendMessage(text);
+    _provider.sendMessage(text);
     _textController.clear();
     _focusNode.requestFocus();
   }
@@ -142,21 +170,6 @@ class _ChatBotSheetState extends State<_ChatBotSheet> {
       });
     }
 
-    if (provider.pendingScriptRecommendations != null) {
-      final scripts = provider.pendingScriptRecommendations!;
-      AppLogger.d(
-          '[Chatbot][UI] Detected pendingScriptRecommendations in build');
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && provider.pendingScriptRecommendations != null) {
-          AppLogger.d(
-              '[Chatbot][UI] Triggering showScriptRecommendationSheet...');
-          provider.consumeScriptRecommendation();
-          showScriptRecommendationSheet(
-              context, scripts, widget.onTriggerAction);
-        }
-      });
-    }
-
     if (provider.pendingVideoRecommendations != null) {
       final recommendations = provider.pendingVideoRecommendations!;
       AppLogger.d(
@@ -174,6 +187,12 @@ class _ChatBotSheetState extends State<_ChatBotSheet> {
         }
       });
     }
+
+    final usage = assistUsageLabel(
+      used: provider.usedChatsToday,
+      limit: provider.usageKnown ? provider.dailyChatLimit : null,
+    );
+    final canSend = _hasText && !provider.isTyping && !provider.usedUp;
 
     final mediaQuery = MediaQuery.of(context);
     final screenHeight = mediaQuery.size.height;
@@ -202,20 +221,7 @@ class _ChatBotSheetState extends State<_ChatBotSheet> {
           ),
           child: Container(
             height: sheetHeight,
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              color: bg,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(28),
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.08),
-                  blurRadius: 20,
-                  offset: const Offset(0, -4),
-                ),
-              ],
-            ),
+            color: bg,
             child: Column(
               children: [
                 // 하루 사용 제한량 (항상 표시)
@@ -237,36 +243,44 @@ class _ChatBotSheetState extends State<_ChatBotSheet> {
                       // 전에는 기본값 30을 '오늘 사용량 30/30'으로 적어
                       // 조회가 실패한 줄 모르게 했다. 말과 숫자도 어긋나
                       // 있었다(남은 수를 '사용량'이라 불렀다).
-                      : GestureDetector(
-                          key: const ValueKey('chatbot-usage'),
-                          onTap: provider.usageKnown
-                              ? null
-                              : provider.fetchDailyUsage,
-                          behavior: HitTestBehavior.opaque,
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                Icons.bolt_rounded,
-                                size: 14,
-                                color: context.tokens.textSecondary,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                assistUsageLabel(
-                                      used: provider.usedChatsToday,
-                                      limit: provider.usageKnown
-                                          ? provider.dailyChatLimit
-                                          : null,
-                                    ) ??
-                                    assistUsageUnknownLabel,
-                                style: context.texts.labelSmall.copyWith(
-                                  color: context.tokens.textSecondary,
+                      : Semantics(
+                          button: !provider.usageKnown,
+                          child: GestureDetector(
+                            key: const ValueKey('chatbot-usage'),
+                            onTap: provider.usageKnown
+                                ? null
+                                : provider.fetchDailyUsage,
+                            behavior: HitTestBehavior.opaque,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  Icons.bolt_rounded,
+                                  size: 14,
+                                  color: provider.usedUp
+                                      ? theme.colorScheme.error
+                                      : context.tokens.textSecondary,
                                 ),
-                              ),
-                            ],
-                          ),
-                        ),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    provider.usedUp
+                                        ? chatBotUsedUpText(
+                                            provider.dailyChatLimit)
+                                        : usage == null
+                                            ? assistUsageUnknownLabel
+                                            : '무료 · $usage',
+                                    textAlign: TextAlign.center,
+                                    style: context.texts.labelSmall.copyWith(
+                                      color: provider.usedUp
+                                          ? theme.colorScheme.error
+                                          : context.tokens.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )),
                 ),
                 // Header
                 Container(
@@ -338,64 +352,74 @@ class _ChatBotSheetState extends State<_ChatBotSheet> {
                       ),
 
                       // 모델 선택 칩
-                      InkWell(
-                        onTap: () =>
-                            showModelSelectorBottomSheet(context, provider),
-                        borderRadius: BorderRadius.circular(AppRadius.xl),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: context.tokens.surfaceContainerHigh,
-                            borderRadius: BorderRadius.circular(AppRadius.xl),
-                            border: Border.all(
-                              color: context.tokens.dividerSubtle,
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.tune_rounded,
-                                size: 12,
-                                color: context.tokens.textSecondary,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                provider.selectedModel == chatBotFlashModel
-                                    ? 'Gemini Flash'
-                                    : 'Gemini Pro',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: context.tokens.textSecondary,
+                      if (chatBotModelChoiceEnabled)
+                        Semantics(
+                            button: true,
+                            child: InkWell(
+                              onTap: () => showModelSelectorBottomSheet(
+                                  context, provider),
+                              borderRadius: BorderRadius.circular(AppRadius.xl),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: context.tokens.surfaceContainerHigh,
+                                  borderRadius:
+                                      BorderRadius.circular(AppRadius.xl),
+                                  border: Border.all(
+                                    color: context.tokens.dividerSubtle,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.tune_rounded,
+                                      size: 12,
+                                      color: context.tokens.textSecondary,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      provider.selectedModel ==
+                                              chatBotFlashModel
+                                          ? 'Gemini Flash'
+                                          : 'Gemini Pro',
+                                      style:
+                                          theme.textTheme.bodySmall?.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                        color: context.tokens.textSecondary,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 2),
+                                    Icon(
+                                      Icons.keyboard_arrow_down_rounded,
+                                      size: 14,
+                                      color: context.tokens.textSecondary,
+                                    ),
+                                  ],
                                 ),
                               ),
-                              const SizedBox(width: 2),
-                              Icon(
-                                Icons.keyboard_arrow_down_rounded,
-                                size: 14,
-                                color: context.tokens.textSecondary,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
+                            )),
                       const SizedBox(width: 8),
                       Material(
                         color: context.tokens.surfaceContainerHigh,
                         borderRadius: BorderRadius.circular(30),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(30),
-                          onTap: () => Navigator.of(context).pop(),
-                          child: Padding(
-                            padding: const EdgeInsets.all(6),
-                            child: Icon(
-                              Icons.close_rounded,
-                              size: 18,
-                              color: context.tokens.textSecondary,
-                            ),
-                          ),
-                        ),
+                        child: Semantics(
+                            container: true,
+                            button: true,
+                            label: '닫기',
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(30),
+                              onTap: () => Navigator.of(context).pop(),
+                              child: Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Icon(
+                                  Icons.close_rounded,
+                                  size: 20,
+                                  color: context.tokens.textSecondary,
+                                ),
+                              ),
+                            )),
                       ),
                     ],
                   ),
@@ -422,12 +446,51 @@ class _ChatBotSheetState extends State<_ChatBotSheet> {
                             message: msg,
                             onTriggerAction: widget.onTriggerAction,
                             onNotice: _showNotice,
+                            // 오늘 횟수를 다 썼으면 다시 보내도 같다.
+                            onRetry: msg.failed && index == 0 && !vm.usedUp
+                                ? () => vm.retry(msg)
+                                : null,
+                            onReport: switch (msg.question) {
+                              final question? => () => reportAiAnswer(
+                                    context: context,
+                                    question: question,
+                                    answer: msg.answer,
+                                    notify: _showNotice,
+                                  ),
+                              null => null,
+                            },
                           );
                         },
                       );
                     },
                   ),
                 ),
+
+                if (provider.isFresh)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final starter in chatBotStarters(
+                            learningLanguageFor(AppConfig.homeLanguage).label))
+                          OutlinedButton(
+                            onPressed: () async {
+                              if (await _mayAsk()) {
+                                _provider.sendMessage(starter);
+                              }
+                            },
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(0, 48),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 16),
+                            ),
+                            child: Text(starter),
+                          ),
+                      ],
+                    ),
+                  ),
 
                 if (_notice != null)
                   Padding(
@@ -475,6 +538,7 @@ class _ChatBotSheetState extends State<_ChatBotSheet> {
                       child: Row(
                         children: [
                           PopupMenuButton<String>(
+                            tooltip: '대화 메뉴',
                             constraints: const BoxConstraints(
                               minWidth: 180,
                               maxWidth: 240,
@@ -561,7 +625,8 @@ class _ChatBotSheetState extends State<_ChatBotSheet> {
                                         ),
                                       ),
                                     ),
-                                    if (provider.chatbotMode == chatBotGeneralMode)
+                                    if (provider.chatbotMode ==
+                                        chatBotGeneralMode)
                                       const Icon(
                                         Icons.check_rounded,
                                         size: 16,
@@ -646,7 +711,8 @@ class _ChatBotSheetState extends State<_ChatBotSheet> {
                                           ),
                                         ),
                                       ),
-                                      if (provider.chatbotMode == chatBotVideoMode)
+                                      if (provider.chatbotMode ==
+                                          chatBotVideoMode)
                                         const Icon(
                                           Icons.check_rounded,
                                           size: 16,
@@ -661,9 +727,14 @@ class _ChatBotSheetState extends State<_ChatBotSheet> {
                             child: TextField(
                               controller: _textController,
                               focusNode: _focusNode,
+                              minLines: 1,
+                              maxLines: 4,
+                              keyboardType: TextInputType.text,
+                              textInputAction: TextInputAction.send,
                               style: theme.textTheme.bodyMedium,
                               decoration: InputDecoration(
-                                hintText: chatBotInputHint(provider.chatbotMode),
+                                hintText:
+                                    chatBotInputHint(provider.chatbotMode),
                                 hintStyle: theme.textTheme.bodyMedium?.copyWith(
                                   color: context.tokens.textTertiary,
                                 ),
@@ -676,7 +747,8 @@ class _ChatBotSheetState extends State<_ChatBotSheet> {
                                   vertical: 10,
                                 ),
                               ),
-                              onSubmitted: (_) => _handleSend(),
+                              // 기다리는 동안 눌러도 자판이 내려가지 않게 한다.
+                              onEditingComplete: _handleSend,
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -686,7 +758,7 @@ class _ChatBotSheetState extends State<_ChatBotSheet> {
                             width: 42,
                             height: 42,
                             decoration: BoxDecoration(
-                              gradient: _hasText
+                              gradient: canSend
                                   ? LinearGradient(
                                       colors: [
                                         context.tokens.primary,
@@ -696,13 +768,13 @@ class _ChatBotSheetState extends State<_ChatBotSheet> {
                                       end: Alignment.bottomRight,
                                     )
                                   : null,
-                              color: _hasText
+                              color: canSend
                                   ? null
                                   : (isDark
                                       ? context.tokens.surfaceContainer
                                       : context.tokens.surface),
                               shape: BoxShape.circle,
-                              border: _hasText
+                              border: canSend
                                   ? null
                                   : Border.all(
                                       color: context.tokens.dividerSubtle,
@@ -712,12 +784,12 @@ class _ChatBotSheetState extends State<_ChatBotSheet> {
                               tooltip: '보내기',
                               icon: Icon(
                                 Icons.send_rounded,
-                                color: _hasText
+                                color: canSend
                                     ? Colors.white
                                     : (context.tokens.textTertiary),
                                 size: 18,
                               ),
-                              onPressed: _handleSend,
+                              onPressed: provider.isTyping ? null : _handleSend,
                             ),
                           ),
                         ],

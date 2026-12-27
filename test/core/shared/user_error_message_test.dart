@@ -28,7 +28,8 @@ void main() {
   });
 
   test('Firebase 오류는 영어 문장 대신 코드에 맞는 안내를 한다', () {
-    expect(msg(FirebaseAuthException(code: 'user-disabled')), contains('정지된 계정'));
+    expect(
+        msg(FirebaseAuthException(code: 'user-disabled')), contains('정지된 계정'));
     expect(
         msg(FirebaseAuthException(
             code: 'account-exists-with-different-credential',
@@ -48,5 +49,49 @@ void main() {
         msg(FirebaseException(
             plugin: 'cloud_firestore', code: 'internal', message: 'boom')),
         fallback);
+  });
+
+  // 폰이 꽉 찼을 때(손님 눈 목록 4 '어', 12-24). 다시 해도 똑같이 실패하는데
+  // '다시 시도해 주세요'만 떴다.
+  test('저장 공간이 없어 난 실패는 공간이 모자라다고 한다', () {
+    expect(
+        msg(const FileSystemException('writeFrom failed', '/data/x.mp4',
+            OSError('No space left on device', 28))),
+        diskFullMessage);
+    // 플러그인을 거치면 번호 없이 글만 온다.
+    expect(msg(Exception('java.io.IOException: write failed: ENOSPC')),
+        diskFullMessage);
+    expect(isDiskFullError(Exception('No space left on device')), isTrue);
+    // 클립 정보를 적는 SQLite는 제 말로 알린다('마3', 12-26).
+    expect(
+        msg(Exception('SqliteException(13): while executing, database or disk '
+            'is full, database or disk is full (code 13)')),
+        diskFullMessage);
+    // 앞에서 이미 바꿔 던진 말도 알아본다.
+    expect(isDiskFullError(Exception(diskFullMessage)), isTrue);
+  });
+
+  test('다른 파일 오류는 공간 탓으로 돌리지 않는다', () {
+    expect(
+        msg(const FileSystemException(
+            'open failed', '/data/x.mp4', OSError('No such file', 2))),
+        fallback);
+    expect(isDiskFullError(Exception('boom')), isFalse);
+  });
+
+  // 챗봇과 자동 자막은 서버가 보낸 말을 그대로 적어, 주소와 프로젝트 이름이 든
+  // 영어 오류가 화면에 떴다(12-26).
+  test('서버 말은 한국어로 적힌 짧은 까닭만 쓴다', () {
+    expect(koreanReason(' 오늘은 다 썼어요. '), '오늘은 다 썼어요.');
+    for (final raw in [
+      null,
+      '',
+      'INTERNAL',
+      'Error fetching from https://example.com',
+      '모델 projects/x/models/y를 찾을 수 없어요.',
+      '가' * 81,
+    ]) {
+      expect(koreanReason(raw), isNull, reason: '$raw');
+    }
   });
 }

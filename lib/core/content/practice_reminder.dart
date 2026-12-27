@@ -25,6 +25,7 @@ class PracticeReminder {
   static const endHourKey = 'parrokit.practice_reminder.end_hour.v1';
   static const endMinuteKey = 'parrokit.practice_reminder.end_minute.v1';
   static const chosenKey = 'parrokit.practice_reminder.chosen.v1';
+  static const wordsKey = 'parrokit.practice_reminder.words.v1';
 
   /// 기본 시각(저녁 8시). 간격으로 받을 때는 그날 첫 알림 시각이다.
   static const defaultHour = 20;
@@ -37,9 +38,12 @@ class PracticeReminder {
   /// 조금 남겨 둔다(다른 알림이 끼어도 밀리지 않게).
   static const maxPending = 60;
 
-  /// 한 번에 예약해 두는 날수. iOS는 예약 알림을 64개까지만 들고 있어서
-  /// 넉넉히 잡아도 이 아래면 된다. 앱을 열 때마다 다시 채운다.
-  static const scheduleDays = 14;
+  /// 한 번에 예약해 두는 날수. 앱을 열 때마다 다시 채운다.
+  ///
+  /// 담을 수 있는 만큼([maxPending]) 다 채운다. 전에는 14일치라, 하루 한 번으로
+  /// 켜 둔 사람이 두 주 쉬면 알림이 말없이 끊겼다. 쉬는 사람을 부르는 것이 이
+  /// 알림의 일이다(손님 눈 목록 26 '로2', 12-25).
+  static const scheduleDays = maxPending;
 
   static Future<PracticeReminderSettings> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -101,6 +105,18 @@ class PracticeReminder {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(chosenKey, ids.toList());
   }
+
+  /// 깔아 둔 알림이 단어 복습을 부르는지. 문장 없이 단어만 모으는 사람이다
+  /// (손님 눈 목록 30 '투2').
+  static Future<bool> loadWords() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(wordsKey) ?? false;
+  }
+
+  static Future<void> saveWords(bool words) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(wordsKey, words);
+  }
 }
 
 /// 어떤 문장을 어떤 차례로 알릴지.
@@ -158,10 +174,14 @@ String reminderIntervalLabel(int minutes) {
   return rest == 0 ? '$hours시간마다' : '$hours시간 $rest분마다';
 }
 
-/// '오후 10:00'처럼 보여 준다.
-String reminderTimeLabel(int hour, int minute) {
-  final h12 = hour % 12 == 0 ? 12 : hour % 12;
+/// '오후 10:00'처럼 보여 준다. 폰을 24시간제로 쓰면([use24]) '22:00'이다.
+///
+/// 전에는 늘 오전·오후였다. 폰 시계는 '22:48'인데 앱만 '오후 10:48'이라고
+/// 적었다(손님 눈 목록 10 '느', 12-24 에뮬레이터).
+String reminderTimeLabel(int hour, int minute, {bool use24 = false}) {
   final mm = minute.toString().padLeft(2, '0');
+  if (use24) return '${hour.toString().padLeft(2, '0')}:$mm';
+  final h12 = hour % 12 == 0 ? 12 : hour % 12;
   return '${hour >= 12 ? '오후' : '오전'} $h12:$mm';
 }
 
@@ -190,6 +210,16 @@ class PracticeReminderSettings {
 
   bool get repeats => intervalMinutes > 0;
 
+  /// 그만 받을 시각이 시작보다 뒤인지. 아니면 간격을 골라도 하루 한 번만 온다
+  /// ([reminderTimes]).
+  bool get endsAfterStart => endHour * 60 + endMinute > hour * 60 + minute;
+
+  /// 간격이 들어갈 자리가 없으면(밤 10:48에 받던 사람이 '1시간마다'를 고르면
+  /// 끝이 밤 10시라 시작보다 앞선다) 그날 끝까지로 늘린다. 화면에는 '1시간마다'라
+  /// 적혀 있는데 하루 한 번만 왔다(손님 눈 목록 3 '너', 12-24).
+  PracticeReminderSettings get withRoomToRepeat =>
+      !repeats || endsAfterStart ? this : copyWith(endHour: 23, endMinute: 59);
+
   PracticeReminderSettings copyWith({
     bool? enabled,
     int? hour,
@@ -210,15 +240,25 @@ class PracticeReminderSettings {
       );
 
   /// 언제 받는지 한 줄로. '오후 8:00에' 또는 '오전 9:00~오후 10:00, 2시간마다'.
-  String get whenLabel => repeats
-      ? '$label~$endLabel, ${reminderIntervalLabel(intervalMinutes)}'
-      : '$label에';
+  String get whenLabel => whenLabelFor(use24: false);
 
   /// '오후 8:00'처럼 보여 준다.
-  String get label => reminderTimeLabel(hour, minute);
+  String get label => labelFor(use24: false);
 
   /// 그만 받을 시각.
-  String get endLabel => reminderTimeLabel(endHour, endMinute);
+  String get endLabel => endLabelFor(use24: false);
+
+  /// 폰의 시간 표시(12시간제·24시간제)에 맞춘 것들. 화면은 이쪽을 쓴다.
+  String whenLabelFor({required bool use24}) => repeats && endsAfterStart
+      ? '${labelFor(use24: use24)}~${endLabelFor(use24: use24)}, '
+          '${reminderIntervalLabel(intervalMinutes)}'
+      : '${labelFor(use24: use24)}에';
+
+  String labelFor({required bool use24}) =>
+      reminderTimeLabel(hour, minute, use24: use24);
+
+  String endLabelFor({required bool use24}) =>
+      reminderTimeLabel(endHour, endMinute, use24: use24);
 }
 
 /// 지금과 첫 알림 사이에 적어도 이만큼은 둔다.
@@ -288,11 +328,10 @@ List<DateTime> reminderTimes(
     for (var i = 0; i < days && times.length < maxCount; i++) {
       final at = DateTime(first.year, first.month, first.day + i, hour, minute);
       // 하루 한 번일 때는 그날 안에서만 흔든다(날이 넘어가면 안 온 날이 생긴다).
-      final shifted = at.add(Duration(
-          minutes: reminderJitterFor(seed, i, 0, jitterMinutes)));
-      final kept = shifted.day == at.day && !shifted.isBefore(earliest)
-          ? shifted
-          : at;
+      final shifted = at
+          .add(Duration(minutes: reminderJitterFor(seed, i, 0, jitterMinutes)));
+      final kept =
+          shifted.day == at.day && !shifted.isBefore(earliest) ? shifted : at;
       if (!kept.isBefore(earliest)) times.add(kept);
     }
     return times;
@@ -305,9 +344,8 @@ List<DateTime> reminderTimes(
   // 그래서 '1분마다'를 골라도 실제로는 평균 3분, '5분마다'는 8분 간격으로
   // 왔다 - 화면이 적은 간격과 다르다. 절반까지면 어느 칸도 앞칸을 앞지르지
   // 않아 간격이 그대로 지켜지면서 시각만 흔들린다.
-  final jitter = jitterMinutes <= 0
-      ? 0
-      : min(jitterMinutes, intervalMinutes ~/ 2);
+  final jitter =
+      jitterMinutes <= 0 ? 0 : min(jitterMinutes, intervalMinutes ~/ 2);
   final times = <DateTime>[];
   for (var day = 0; day < days && times.length < maxCount; day++) {
     final start = DateTime(now.year, now.month, now.day + day, hour, minute);
@@ -452,9 +490,19 @@ List<String> pickReminderLines(List<String> sentences, int count) {
 ///
 /// 본문 끝에 크래커 한 줄을 붙인다(5차 505, 사용자 요청). 액수는 뽑기라
 /// 적지 않는다. 며칠 전에 깔아 둔 알림은 그날 몇 개를 뽑을지 모른다.
-({String title, String body}) reminderContent(String? sentence) {
+///
+/// [words]면 문장 없이 단어만 모으는 사람이라 단어 복습을 부른다. 전에는 '따라
+/// 말하면 크래커를 받아요'라고 불러 놓고, 누르면 따라 말할 것이 없는 홈이 열렸다
+/// (손님 눈 목록 30 '투2').
+({String title, String body}) reminderContent(
+  String? sentence, {
+  bool words = false,
+}) {
   const title = '오늘 따라 말하기';
   final text = sentence?.trim() ?? '';
+  if (text.isEmpty && words) {
+    return (title: '오늘 단어 복습', body: '모은 단어를 잊기 전에 한 번 더 봐요.');
+  }
   return text.isEmpty
       ? (
           title: title,

@@ -13,6 +13,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/content/shared_sentence_repository.dart';
+import 'package:parrokit/core/shared/utils/new_day_on_resume.dart';
+import 'package:parrokit/core/shared/utils/refresh_after_away.dart';
 import 'package:parrokit/features/home/dashboard/presentation/widgets/trending_sentences_preview.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -105,6 +107,34 @@ void main() {
     expect(find.text('Hello'), findsNothing);
   });
 
+  // 앱을 끄지 않고 몇 시간 뒤에 열어도 옛 목록이었다(안드로이드 점검 202번).
+  testWidgets('한참 떠났다 돌아오면 조용히 다시 받는다', (tester) async {
+    var now = DateTime(2026, 12, 23, 9);
+    newDayClock = () => now;
+    addTearDown(() => newDayClock = DateTime.now);
+    await show(tester);
+    repo.answerFor('영어').complete([_sentence('e', '영어', 'Hello')]);
+    await tester.pumpAndSettle();
+    final before = repo.calls.length;
+
+    repo.answers['영어'] = Completer();
+    tester.binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    now = now.add(const Duration(hours: 2));
+    tester.binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(RefreshAfterAway.settle);
+    await tester.pump();
+    expect(repo.calls.length, before + 1);
+    expect(find.text('Hello'), findsOneWidget);
+
+    repo.answerFor('영어').complete([_sentence('n', '영어', 'New one')]);
+    await tester.pumpAndSettle();
+    expect(find.text('New one'), findsOneWidget);
+  });
+
   testWidgets('같은 언어로 다시 그려지기만 하면 다시 부르지 않는다', (tester) async {
     await show(tester);
     repo.answerFor('영어').complete(const []);
@@ -114,5 +144,17 @@ void main() {
     rebuilds.value++;
     await tester.pumpAndSettle();
     expect(repo.calls.length, before);
+  });
+
+  // 손님 눈 목록 23 '파2'(12-25): 늦게 온 목록이 아래에서 읽던 것을 밀어냈다.
+  testWidgets('불러오는 동안과 다 온 뒤의 높이가 같다', (tester) async {
+    await show(tester);
+    await tester.pump();
+    final waiting = tester.getSize(find.byType(TrendingSentencesPreview));
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    repo.answerFor('영어').complete([_sentence('e', '영어', 'Hello')]);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byType(TrendingSentencesPreview)), waiting);
   });
 }

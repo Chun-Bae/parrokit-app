@@ -15,6 +15,8 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/core/shared/utils/has_internet.dart';
+import 'package:parrokit/core/shared/utils/network_error.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/core/state/provider/iap_provider.dart';
 import 'package:parrokit/features/settings/subscription/domain/subscription_state.dart';
@@ -43,6 +45,9 @@ void main() {
   late Object? paywallAnswer;
 
   setUp(() {
+    final original = internetLookup;
+    internetLookup = () async => true;
+    addTearDown(() => internetLookup = original);
     calls = [];
     offeringsAnswer = {
       'all': {subscriptionOfferingId: _offering(subscriptionOfferingId)},
@@ -104,6 +109,15 @@ void main() {
     await show(tester);
     expect(find.text(subscriptionNotReadyToast), findsOneWidget);
     expect(calls, ['purchases getOfferings']);
+  });
+
+  // 손님 눈 목록 28 '포2': 지하철에서 누르면 '아직 구독 상품이 없어요'였다.
+  testWidgets('인터넷이 끊겨서면 상품이 없다고 하지 않는다', (tester) async {
+    internetLookup = () async => false;
+    offeringsAnswer = PlatformException(code: 'NETWORK');
+    await show(tester);
+    expect(find.text(offlineMessage), findsOneWidget);
+    expect(find.text(subscriptionNotReadyToast), findsNothing);
   });
 
   testWidgets('그 offering을 짚어 띄우고, 안 떴으면 아직 상품이 없다고', (tester) async {

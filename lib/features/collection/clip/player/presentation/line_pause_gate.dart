@@ -7,11 +7,15 @@
 class LinePauseGate {
   int? _pausedAfter;
 
+  /// 멈춘 자리에서 다시 틀면 끝보다 조금 앞으로 읽히기도 한다. 그만큼은 되감은
+  /// 것으로 치지 않는다. 치면 재생을 눌러도 곧바로 또 멈춘다.
+  static const _slack = Duration(milliseconds: 300);
+
   /// 줄 [index]의 끝 [end]를 지금 위치 [position]이 넘었고, 그 줄 끝에서 아직
   /// 멈추지 않았으면 true. true를 돌려주면 그 줄은 멈춘 것으로 기억한다.
   bool shouldPause(int index, Duration position, Duration end) {
     if (position < end) {
-      if (_pausedAfter == index) _pausedAfter = null;
+      if (_pausedAfter == index && position < end - _slack) _pausedAfter = null;
       return false;
     }
     if (_pausedAfter == index) return false;

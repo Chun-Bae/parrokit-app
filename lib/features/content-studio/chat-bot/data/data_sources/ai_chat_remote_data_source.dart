@@ -36,6 +36,9 @@ class AiChatRemoteDataSource {
       'history': historyData,
       'model': model,
       'chatbotMode': chatbotMode,
+      // 2.0까지는 답이 창을 하나 더 열면 앱이 멈췄다. 이 값이 없으면 서버가 창을
+      // 여는 답을 보내지 않는다(12-26).
+      'opensSheets': true,
     }).timeout(generateCallTimeout);
 
     final Map<String, dynamic> data =

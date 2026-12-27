@@ -13,7 +13,7 @@ mixin CommunityRepositoryVote {
         .doc(postId);
 
     try {
-      await _firestore.runTransaction((transaction) async {
+      await _firestore.transactNow((transaction) async {
         final postSnapshot = await transaction.get(postRef);
         final voterSnapshot = await transaction.get(voterRef);
 

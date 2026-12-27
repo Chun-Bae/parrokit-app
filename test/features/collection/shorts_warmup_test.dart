@@ -37,7 +37,8 @@ class _Repo extends ShortsRepository {
   final List<List<ClipItem>> batches;
 
   @override
-  Future<List<ClipItem>> getRandomClips({required int limit}) async =>
+  Future<List<ClipItem>> getRandomClips(
+          {required int limit, Set<int> seen = const {}}) async =>
       batches.isEmpty ? const [] : batches.removeAt(0);
 }
 

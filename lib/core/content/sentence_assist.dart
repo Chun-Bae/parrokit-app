@@ -137,6 +137,17 @@ class SentenceAssistQuotaExceeded implements Exception {
   String toString() => 'SentenceAssistQuotaExceeded(examples: $examples)';
 }
 
+/// 채우기에 보낼 글이 서버가 받는 길이보다 길 때 던진다. 횟수는 쓰지 않는다.
+class SentenceAssistTooLong implements Exception {
+  const SentenceAssistTooLong(this.maxLength);
+
+  /// 서버가 받는 글자 수.
+  final int maxLength;
+
+  @override
+  String toString() => 'SentenceAssistTooLong($maxLength)';
+}
+
 /// 구현이 연결되지 않았을 때 던진다. 화면은 자동 기능을 끄고 직접 입력하게 안내한다.
 class SentenceAssistUnavailable implements Exception {
   const SentenceAssistUnavailable([this.reason = comingSoonMessage]);
@@ -209,4 +220,3 @@ const String exampleQuotaExhaustedText =
 /// 이 낱말에 더 만들어 줄 자리가 없을 때. 직접 적는 것은 [examplesMaxCount]까지
 /// 되므로 '넣을 수 있어요'가 아니라 '만들어 줘요'라고 적는다(5차 506).
 String exampleFillCapText(int cap) => '지금 단계에서는 예문을 낱말마다 $cap개까지 만들어 줘요.';
-

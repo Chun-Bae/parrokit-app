@@ -23,6 +23,8 @@ class FileHeroCard extends StatelessWidget {
     required this.onToggleInline,
     required this.onStopInline,
     this.onSttRequest,
+    this.onPickPart,
+    this.usedPart,
     required this.onReopenLast,
     required this.onReopenFile,
     required this.onReopenPhotos,
@@ -31,6 +33,8 @@ class FileHeroCard extends StatelessWidget {
     this.waveformLoading = false,
     this.isVideoLoading = false,
     this.segmentsWidget,
+    this.segmentToShow,
+    this.keptLines = 0,
     this.segmentForms = const [],
     this.onOverlayRangeChanged,
     this.onOverlayStartAdjusted,
@@ -48,6 +52,8 @@ class FileHeroCard extends StatelessWidget {
   final VoidCallback onToggleInline;
   final VoidCallback onStopInline;
   final VoidCallback? onSttRequest;
+  final VoidCallback? onPickPart;
+  final String? usedPart;
   final Uint8List? thumb;
 
   final VoidCallback onReopenLast;
@@ -59,6 +65,8 @@ class FileHeroCard extends StatelessWidget {
   final bool waveformLoading;
   final bool isVideoLoading;
   final Widget? segmentsWidget;
+  final ValueListenable<int?>? segmentToShow;
+  final int keptLines;
   final List<SegmentFormData> segmentForms;
   final ValueChanged<WaveformOverlayRange>? onOverlayRangeChanged;
   final void Function(int index, int deltaMs)? onOverlayStartAdjusted;
@@ -79,6 +87,7 @@ class FileHeroCard extends StatelessWidget {
               onPick: onPick,
               onPickFromPhotos: onPickFromPhotos,
               isLoading: showLoading,
+              keptLines: keptLines,
             )
           : PickedState(
               key: const ValueKey('picked'),
@@ -93,9 +102,12 @@ class FileHeroCard extends StatelessWidget {
               onToggleInline: onToggleInline,
               onStopInline: onStopInline,
               onSttRequest: onSttRequest,
+              onPickPart: onPickPart,
+              usedPart: usedPart,
               waveformData: waveformData,
               waveformLoading: waveformLoading,
               segmentsWidget: segmentsWidget,
+              segmentToShow: segmentToShow,
               segmentForms: segmentForms,
               onOverlayRangeChanged: onOverlayRangeChanged,
               onOverlayStartAdjusted: onOverlayStartAdjusted,

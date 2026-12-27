@@ -14,7 +14,11 @@
 // 실행: flutter test test/features/collection/subtitle_burn_service_test.dart
 import 'dart:io';
 
+import 'package:flutter/services.dart' show ByteData, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/core/content/word_test_pdf.dart';
+import 'package:parrokit/core/content/word_test_sheet.dart';
+import 'package:parrokit/core/shared/utils/user_error_message.dart';
 import 'package:parrokit/data/local/app_database.dart';
 import 'package:parrokit/features/collection/clip/export/data/subtitle_burn_service.dart';
 import 'package:parrokit/features/collection/clip/missing_video_text.dart';
@@ -24,8 +28,12 @@ import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 class _Paths extends PathProviderPlatform with MockPlatformInterfaceMixin {
   _Paths(this.dir);
   final String dir;
+
+  /// 폰이 꽉 찬 것처럼 던질 것.
+  Object? error;
   @override
-  Future<String?> getTemporaryPath() async => dir;
+  Future<String?> getTemporaryPath() async =>
+      error == null ? dir : throw error!;
 }
 
 class _Runner implements BurnRunner {
@@ -33,6 +41,9 @@ class _Runner implements BurnRunner {
   BurnOutcome outcome = BurnOutcome.success;
   List<int> times = const [];
   int cancels = 0;
+
+  /// ffmpeg가 쓰다 만 영상을 남긴 것처럼 둔다.
+  bool leavesOutput = false;
 
   @override
   Future<void> start(
@@ -44,6 +55,7 @@ class _Runner implements BurnRunner {
     for (final t in times) {
       onTime(t);
     }
+    if (leavesOutput) File(arguments.last).writeAsStringSync('half');
     onDone(outcome);
   }
 
@@ -164,6 +176,41 @@ void main() {
     expect(failed.message, '자막을 넣지 못했어요. 다시 시도해 주세요.');
   });
 
+  // 전에는 던져진 채로 끝나, 화면이 '영상을 만드는 중이에요' 0%에 멈췄다(손님 눈
+  // 목록 39 '마3', 12-26 - 에뮬레이터에서 공간을 채우고 봤다).
+  test('파일을 놓다가 폰이 꽉 차도 던지지 않고 까닭을 말한다', () async {
+    (PathProviderPlatform.instance as _Paths).error = const FileSystemException(
+        'writeFrom failed',
+        '/data/x.srt',
+        OSError('No space left on device', 28));
+    final result = await burn();
+    expect(result.isSuccess, isFalse);
+    expect(result.canceled, isFalse);
+    expect(result.message, diskFullMessage);
+    expect(runner.arguments, isNull);
+  });
+
+  test('ffmpeg가 공간이 모자라 멈추면 그렇게 말한다', () async {
+    runner.outcome = BurnOutcome.diskFull;
+    expect((await burn()).message, diskFullMessage);
+  });
+
+  test('실패하거나 그만두면 반쯤 만든 영상을 바로 치운다', () async {
+    runner.leavesOutput = true;
+    for (final outcome in [
+      BurnOutcome.failed,
+      BurnOutcome.diskFull,
+      BurnOutcome.canceled,
+    ]) {
+      runner.outcome = outcome;
+      await burn();
+      expect(Directory('${tmp.path}/subtitle-burn').existsSync(), isFalse,
+          reason: '$outcome');
+    }
+    runner.outcome = BurnOutcome.success;
+    expect(File((await burn()).path!).existsSync(), isTrue);
+  });
+
   test('진행은 처리한 시간 ÷ 길이, 끝나기 전에는 0.99까지', () async {
     runner.times = [2500, 5000, 20000];
     runner.outcome = BurnOutcome.failed;
@@ -184,6 +231,21 @@ void main() {
     expect(runner.cancels, 1);
   });
 
+  // 전에는 `clearWorkDir`을 부르는 곳이 없어 내보낼 때마다 영상이 하나씩 쌓였다
+  // (손님 눈 목록 30 '주2', 12-26). 글꼴은 다시 꺼내 놓는다.
+  test('새로 만들면 지난번에 만든 영상은 치운다', () async {
+    final old = File('${tmp.path}/subtitle-burn/옛 클립_자막 20261201_1000.mp4')
+      ..createSync(recursive: true)
+      ..writeAsBytesSync([1, 2, 3]);
+    final result = await burn();
+    expect(old.existsSync(), isFalse);
+    expect(result.isSuccess, isTrue);
+    expect(
+        File('${tmp.path}/subtitle-burn/fonts/IBMPlexSansKR-SemiBold.ttf')
+            .existsSync(),
+        isTrue);
+  });
+
   test('작업 폴더는 통째로 지운다', () async {
     await burn();
     expect(Directory('${tmp.path}/subtitle-burn').existsSync(), isTrue);
@@ -196,5 +258,90 @@ void main() {
             'lib/features/collection/clip/export/data/subtitle_burn_service.dart')
         .readAsStringSync();
     expect(src, contains('_runner = runner ?? FfmpegBurnRunner()'));
+  });
+
+  // 앱 글꼴에는 가나·한자·é가 없다. 만든 영상에서 모두 빈 네모로 나왔다(손님 눈
+  // 목록 48 '그3', 12-27 에뮬레이터).
+  group('앱 글꼴에 없는 글자', () {
+    late List<WordTestExtraFont> asked;
+    late ByteData bold;
+    setUp(() async {
+      asked = [];
+      bold = await rootBundle
+          .load('assets/fonts/IBMPlexSansKR/IBMPlexSansKR-Bold.ttf');
+      service = SubtitleBurnService(
+        runner: runner,
+        loadFont: (font) async {
+          asked.add(font);
+          return bold;
+        },
+      );
+    });
+
+    String srt() =>
+        File('${tmp.path}/subtitle-burn/subtitle.srt').readAsStringSync();
+
+    test('글꼴을 받아 함께 두고, 파일 안의 이름으로 줄에 입힌다', () async {
+      final result = await burn(segments: [
+        _seg(0, 1000, '请给我一杯咖啡。'),
+        _seg(1000, 2000, 'Meet me at the café.'),
+        _seg(2000, 3000, 'Hello. 안녕'),
+      ]);
+      expect(result.isSuccess, isTrue, reason: result.message);
+      expect(
+          asked,
+          unorderedEquals(
+              [WordTestExtraFont.chinese, WordTestExtraFont.latin]));
+      expect(
+          srt(),
+          allOf(
+            contains('<font face="IBM Plex Sans KR">请给我一杯咖啡。</font>'),
+            contains(
+                '<font face="IBM Plex Sans KR">Meet me at the café.</font>'),
+            contains('\nHello. 안녕\n'),
+          ));
+      final fonts = Directory('${tmp.path}/subtitle-burn/fonts')
+          .listSync()
+          .map((f) => f.uri.pathSegments.last);
+      expect(
+          fonts,
+          unorderedEquals(
+              ['IBMPlexSansKR-SemiBold.ttf', 'chinese.ttf', 'latin.ttf']));
+    });
+
+    test('앱 글꼴로 다 그릴 수 있으면 받지 않는다', () async {
+      await burn(segments: [_seg(0, 1000, '안녕 "Hello" — ♪')]);
+      expect(asked, isEmpty);
+      expect(srt(), isNot(contains('<font')));
+    });
+
+    test('글꼴을 못 받으면 네모난 영상을 만들지 않고 알린다', () async {
+      service = SubtitleBurnService(
+        runner: runner,
+        loadFont: (font) async => throw WordTestFontException(font),
+      );
+      final result = await burn(segments: [_seg(0, 1000, 'こんにちは')]);
+      expect(result.isSuccess, isFalse);
+      expect(result.message, '일본어 글꼴을 받지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.');
+      expect(runner.arguments, isNull);
+    });
+
+    test('글꼴을 받는 동안 그만두면 만들지 않는다', () async {
+      service = SubtitleBurnService(
+        runner: runner,
+        loadFont: (font) async {
+          await service.cancel();
+          return bold;
+        },
+      );
+      final result = await burn(segments: [_seg(0, 1000, 'こんにちは')]);
+      expect(result.canceled, isTrue);
+      expect(runner.arguments, isNull);
+      // 다시 누르면 만든다.
+      service =
+          SubtitleBurnService(runner: runner, loadFont: (font) async => bold);
+      expect(
+          (await burn(segments: [_seg(0, 1000, 'こんにちは')])).isSuccess, isTrue);
+    });
   });
 }

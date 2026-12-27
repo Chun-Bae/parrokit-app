@@ -18,7 +18,8 @@ class TodayStartBar extends StatelessWidget {
     this.onEditGoal,
   });
 
-  final int completed;
+  /// 오늘 한 수. 아직 모르면 null이고 '–'로 적는다.
+  final int? completed;
   final int goal;
   final VoidCallback onStart;
 
@@ -30,8 +31,8 @@ class TodayStartBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = HomeTokens.of(context);
     final safeGoal = goal < 1 ? 1 : goal;
-    final done = completed >= safeGoal;
-    final progress = (completed / safeGoal).clamp(0.0, 1.0);
+    final done = (completed ?? 0) >= safeGoal;
+    final progress = ((completed ?? 0) / safeGoal).clamp(0.0, 1.0);
     final tone = done ? palette.good : palette.primary;
 
     // 다시 그렸다(사용자 요청 2026-12-02 "오늘 목표 정하기도 너무 구린데",
@@ -48,7 +49,10 @@ class TodayStartBar extends StatelessWidget {
       child: LayoutBuilder(builder: (context, box) {
         // 아주 좁은 화면(가로 320쯤)에서는 고리를 빼고 글과 단추에 자리를
         // 준다. 고리는 꾸밈이고, 수와 '목표 바꾸기'는 꼭 보여야 한다.
-        final showRing = box.maxWidth >= _ringMinWidth;
+        // 글씨를 키운 사람에게도 그만큼 일찍 뺀다. 전에는 1.3배에서 '오늘 목표 ·
+        // 따라 …'로 잘려 무엇을 세는지 안 보였다.
+        final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        final showRing = box.maxWidth >= _ringMinWidth * scale;
         // 가로 360쯤에서는 고리와 단추를 조금 줄여 '오늘 목표 · 따라
         // 말하기'가 잘리지 않게 한다.
         final tight = box.maxWidth < _roomyWidth;
@@ -71,16 +75,36 @@ class TodayStartBar extends StatelessWidget {
                 // 무엇을 세는지 적는다. 이 수는 무대에서 앵무새를 따라 말한
                 // 것만 센다. 옆의 '학습하기'(영상 학습)는 세지 않아서, 영상을
                 // 보고 와도 그대로라 헷갈렸다(5차).
-                Text(done ? '오늘 목표 완료' : '오늘 목표 · 따라 말하기',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.texts.labelMedium
-                        .copyWith(color: done ? palette.good : palette.muted)),
+                LayoutBuilder(builder: (context, room) {
+                  final text = done ? '오늘 목표 완료' : '오늘 목표 · 따라 말하기';
+                  final style = context.texts.labelMedium
+                      .copyWith(color: done ? palette.good : palette.muted);
+                  final label = Text(text,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: style);
+                  // 한두 글자만 넘치면 줄을 바꾸지 않고 조금 줄여 한 줄에 둔다.
+                  // 가로 360 폰에서 '오늘 목표 · 따라 말하'와 '기'로 꺾여 한 글자만
+                  // 아랫줄에 떨어졌다(손님 눈 목록 6 '보', 12-24 에뮬레이터).
+                  // 더 많이 넘치면(글씨를 키운 사람) 전처럼 두 줄로 둔다.
+                  final natural =
+                      _widthOf(context, TextSpan(text: text, style: style));
+                  final squeeze = natural > room.maxWidth &&
+                      natural <= room.maxWidth * _labelSqueeze;
+                  if (!squeeze) return label;
+                  return FittedBox(
+                    key: const ValueKey('today-label-squeezed'),
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child:
+                        Text(text, maxLines: 1, softWrap: false, style: style),
+                  );
+                }),
                 const SizedBox(height: 2),
                 LayoutBuilder(builder: (context, room) {
                   final count = TextSpan(children: [
                     TextSpan(
-                        text: '$completed',
+                        text: '${completed ?? '–'}',
                         style: context.texts.headlineSmall.copyWith(
                             color: palette.ink, fontWeight: FontWeight.w800)),
                     TextSpan(
@@ -148,6 +172,9 @@ class TodayStartBar extends StatelessWidget {
     painter.dispose();
     return width;
   }
+
+  /// 글이 자리보다 이만큼까지만 넓으면 줄을 바꾸지 않고 줄여 그린다.
+  static const double _labelSqueeze = 1.12;
 
   /// 이보다 좁으면 고리를 그리지 않는다(카드 안쪽 너비).
   static const double _ringMinWidth = 270;
@@ -232,6 +259,10 @@ class _EditGoalChip extends StatelessWidget {
     return Semantics(
       button: true,
       label: label,
+      // 안의 글도 같은 말이라 화면 읽기가 '목표 바꾸기 목표 바꾸기'로 두 번
+      // 읽었다(손님 눈 목록 3 '머'). 아래를 가리고 누르기는 직접 준다.
+      onTap: onTap,
+      excludeSemantics: true,
       child: Material(
         color: palette.surfaceAlt,
         shape: const StadiumBorder(),

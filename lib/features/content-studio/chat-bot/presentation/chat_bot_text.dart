@@ -30,6 +30,23 @@ String chatBotGreeting(String mode) => switch (mode) {
       _ => '안녕하세요! 만들기를 도와줄 챗봇이에요.\n무엇이든 물어보세요.',
     };
 
+/// 아직 아무것도 안 물었을 때 눌러서 물을 수 있는 말. 전에는 '무엇이든
+/// 물어보세요'만 세 번 적혀 있어 무엇을 물을 수 있는지 알 수 없었다(12-26).
+List<String> chatBotStarters(String language) => [
+      '카페에서 쓰는 $language 대화 써 줘',
+      '여행에서 쓰는 $language 문장 써 줘',
+      '자동 자막은 얼마예요?',
+    ];
+
+/// 오늘 물을 수 있는 횟수를 다 썼을 때 시트 맨 위에 적는 말.
+String chatBotUsedUpText(int limit) => '오늘 $limit번을 다 썼어요. 내일 다시 쓸 수 있어요.';
+
+/// 답을 못 받은 말풍선 아래 단추.
+const String chatBotRetryLabel = '다시 보내기';
+
+/// 받은 글을 음성 만들기로 옮기는 단추.
+const String chatBotUseScriptLabel = '음성 만들기에 넣기';
+
 /// 적는 칸에 흐리게 적어 두는 말.
 String chatBotInputHint(String mode) => switch (mode) {
       chatBotTtsMode => '음성으로 만들 내용을 적어 보세요...',

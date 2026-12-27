@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:parrokit/core/content/assist_usage_text.dart';
 import 'package:parrokit/features/settings/more/presentation/web_document_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/core/app/config/app_config.dart';
 import 'package:parrokit/core/content/my_word_store.dart';
 import 'package:parrokit/core/content/sentence_assist.dart';
 import 'package:parrokit/core/content/word_review_store.dart';
@@ -254,6 +255,86 @@ void main() {
     expect(find.text('천천히'), findsWidgets);
     expect(find.text('뜻을 아직 적지 않았어요'), findsNothing);
     expect((await MyWordStore.load('guest')).single.meaning, '천천히');
+  });
+
+  // 뜻을 비운 채 담은 사람(손님 눈 목록 36 '게2', 12-26). 전에는 목록에 표시가 없고
+  // 모아 볼 길도 없어, 단어가 많으면 뜻을 채울 단어를 찾을 수 없었다.
+  testWidgets("뜻 없는 단어는 줄에 표시되고 '뜻 없음'으로 모아 채운다", (tester) async {
+    await MyWordStore.add('guest', language: '영어', word: 'night');
+    await MyWordStore.add('guest', language: '영어', word: 'subtle', meaning: '미묘한');
+    await openWordTab(tester);
+    final chip = find.widgetWithText(ChoiceChip, '뜻 없음');
+    expect(chip, findsOneWidget);
+    expect(find.text('뜻 없음'), findsNWidgets(2), reason: '칩과 night 줄');
+
+    await tester.tap(chip);
+    await tester.pumpAndSettle();
+    expect(find.text('night'), findsOneWidget);
+    expect(find.text('subtle'), findsNothing);
+    expect(find.text('1 / 2'), findsOneWidget);
+
+    await tester.tap(find.text('night'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('edit-word')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.byKey(const ValueKey('edit-word-meaning-input')), '밤');
+    await tester.tap(find.byKey(const ValueKey('edit-word-save')));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(20, 20));
+    await tester.pumpAndSettle();
+
+    // 다 채우면 비고, 전체로 돌아가면 칩도 없어진다.
+    expect(find.text(wordFilterEmptyText), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('word-filter-clear')));
+    await tester.pumpAndSettle();
+    expect(find.text('밤'), findsOneWidget);
+    expect(find.text('뜻 없음'), findsNothing);
+  });
+
+  testWidgets("뜻 없는 단어가 없는 언어로 바꾸면 '전체'로 돌아간다", (tester) async {
+    addTearDown(() => AppConfig.homeLanguage = '영어');
+    await MyWordStore.add('guest', language: '영어', word: 'night');
+    await MyWordStore.add('guest', language: '일본어', word: '夜', meaning: '밤');
+    await openWordTab(tester);
+    await tester.tap(find.widgetWithText(ChoiceChip, '뜻 없음'));
+    await tester.pumpAndSettle();
+
+    AppConfig.homeLanguage = '일본어';
+    await tester.pumpAndSettle();
+    expect(find.text('夜'), findsOneWidget);
+    expect(find.text('뜻 없음'), findsNothing);
+  });
+
+  testWidgets('모두 뜻이 있으면 칩을 두지 않는다', (tester) async {
+    await MyWordStore.add('guest', language: '영어', word: 'subtle', meaning: '미묘한');
+    await openWordTab(tester);
+    expect(find.text('뜻 없음'), findsNothing);
+  });
+
+  testWidgets('복습에서 만난 뜻 없는 단어는 그 자리에서 뜻을 적는다', (tester) async {
+    await MyWordStore.add('guest', language: '영어', word: 'night');
+    await openWordTab(tester);
+    await tester.tap(find.byKey(const ValueKey('word-review-deck')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('reveal-word')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('review-write-meaning')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.byKey(const ValueKey('edit-word-meaning-input')), '밤');
+    await tester.tap(find.byKey(const ValueKey('edit-word-save')));
+    await tester.pumpAndSettle();
+
+    // 보던 단어 그대로, 적은 뜻이 보이고 이어서 답한다.
+    expect(find.byKey(const ValueKey('review-word')), findsOneWidget);
+    expect(find.byKey(const ValueKey('review-write-meaning')), findsNothing);
+    expect(find.text('밤'), findsWidgets);
+    await tester.tap(find.byKey(const ValueKey('review-known')));
+    await tester.pumpAndSettle();
+    expect(find.text('오늘 복습을 마쳤어요'), findsOneWidget);
+    expect((await MyWordStore.load('guest')).single.meaning, '밤');
   });
 
   testWidgets('고치기 한 창에서 뜻·발음을 함께 바꾼다(5차 469)', (tester) async {

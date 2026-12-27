@@ -47,8 +47,31 @@ const availableLearningLanguages = <LearningLanguage>[
 bool knownLearningLanguage(String label) =>
     availableLearningLanguages.any((language) => language.label == label);
 
+/// 파일에 적힌 언어 이름('English', 'ja')을 앱에서 쓰는 이름으로. 모르면 null.
+String? learningLanguageNamed(String name) {
+  final wanted = name.trim().toLowerCase();
+  for (final language in availableLearningLanguages) {
+    if (language.searchTerms.split(' ').contains(wanted)) return language.label;
+  }
+  return null;
+}
+
 LearningLanguage learningLanguageFor(String label) =>
     availableLearningLanguages.firstWhere(
       (language) => language.label == label,
       orElse: () => availableLearningLanguages.first,
     );
+
+/// 담아 둔 문장·단어의 언어들([saved]) 가운데 가장 많은 언어. 하나도 없으면 null,
+/// 같으면 [now]를 그대로 둔다.
+String? mostSavedLanguage(Iterable<String> saved, {required String now}) {
+  final counts = <String, int>{};
+  for (final one in saved) {
+    counts[one] = (counts[one] ?? 0) + 1;
+  }
+  String? most = counts.containsKey(now) ? now : null;
+  for (final one in availableLearningLanguages) {
+    if ((counts[one.label] ?? 0) > (counts[most] ?? 0)) most = one.label;
+  }
+  return most;
+}

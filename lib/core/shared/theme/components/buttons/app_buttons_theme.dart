@@ -170,6 +170,21 @@ FilledButtonThemeData appFilledButtonTheme(ColorScheme cs,
         }
         return null;
       }),
+      // 자판(Tab)으로 초점이 왔을 때 테두리를 두른다. 색을 가득 채운 단추는 초점
+      // 덮개가 거의 안 보여, 홈의 '학습하기'·'오늘 복습'에 Tab이 서도 아무 표시가
+      // 없었다(손님 눈 목록 15 '피', 12-24 에뮬레이터). 손가락으로 쓸 때는 두르지
+      // 않는다.
+      side: WidgetStateProperty.resolveWith(
+          (states) => filledButtonFocusSide(cs, states)),
     ),
   );
+}
+
+/// 채운 단추가 자판 초점을 받았을 때의 테두리. 아니면 없다.
+BorderSide? filledButtonFocusSide(ColorScheme cs, Set<WidgetState> states) {
+  if (!states.contains(WidgetState.focused)) return null;
+  if (FocusManager.instance.highlightMode != FocusHighlightMode.traditional) {
+    return null;
+  }
+  return BorderSide(color: cs.onSurface, width: 2);
 }

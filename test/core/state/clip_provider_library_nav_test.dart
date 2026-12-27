@@ -9,6 +9,7 @@
 // 실행: flutter test test/core/state/clip_provider_library_nav_test.dart
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/domain/collection_clip/domain/repositories/clip_migration_repository.dart';
 import 'package:parrokit/core/infrastructure/services/cloud/google_drive_storage_service.dart';
@@ -55,6 +56,21 @@ void main() {
           filePath: '/x.mp4',
           durationMs: 1,
           collectionId: Value(folderId)));
+
+  // 덮개를 내리는 0.7초 타이머가 버려진 뒤에 돌면 예외가 난다. 전체를 돌릴 때
+  // 가끔 여기 테스트가 '끝난 뒤에 실패'했다(안드로이드 점검 191번).
+  test('일이 끝나자마자 버려도 덮개 타이머가 뒤늦게 부르지 않는다', () {
+    fakeAsync((async) {
+      final gone = ClipProvider(db,
+          currentUid: () => null,
+          googleDriveStorageService: _Drive(),
+          clipMigrationRepository: _Migration());
+      gone.endStorageTransfer();
+      expect(gone.storageTransferSucceeded, isTrue);
+      gone.dispose();
+      async.elapse(const Duration(seconds: 1));
+    });
+  });
 
   group('그룹 지우기', () {
     test('지우고, 보던 그룹이면 선택을 풀고, 목록을 다시 읽고, 다 됐다고', () async {

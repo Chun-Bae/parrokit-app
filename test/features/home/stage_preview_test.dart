@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/content/my_sentence_store.dart';
+import 'package:parrokit/core/shared/widgets/speak_controls.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:parrokit/core/content/practice_log.dart';
 import 'package:parrokit/core/content/sentence_activity_store.dart';
 import 'package:parrokit/core/speech/phrase_recognizer.dart';
 import 'package:parrokit/core/speech/presentation/speech_practice_view.dart';
 import 'package:parrokit/features/home/dashboard/presentation/stage_preview_screen.dart';
+import 'package:parrokit/features/home/dashboard/presentation/widgets/phrase_settings_dialog.dart';
 
 class FakeRecognizer implements PhraseRecognizer {
   bool available = true;
@@ -100,7 +104,8 @@ Future<void> addTestSentences() async {
 
 void main() {
   setUp(() async {
-    // 자동으로 듣기는 아래 '자동으로 듣기' 묶음에서 따로 본다. 나머지 테스트는
+    StageMemory.forgetAll();
+    // 마이크 자동으로 켜기는 아래 '마이크 자동으로 켜기' 묶음에서 따로 본다. 나머지 테스트는
     // 마이크를 눌러서 하는 흐름이라 꺼 둔다(5차).
     SharedPreferences.setMockInitialValues(
         {'parrokit.speaking.auto_listen.v1.guest': false});
@@ -120,6 +125,120 @@ void main() {
     await tapTooltip(tester, '소리 켜기');
     expect(find.byTooltip('소리 끄기'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  // 고친 문장은 id가 그대로라 '바뀐 것이 없다'로 보고 옛 글을 계속 말했다(손님 눈
+  // 목록 39 '바3', 12-26). 다른 기기에서 고친 것도 이 길로 온다.
+  testWidgets('문장을 고치면 앵무새도 고친 글을 말한다', (tester) async {
+    await openPreview(tester);
+    expect(currentPhrase('Hello there!'), findsOneWidget);
+    await MySentenceStore.update('guest', sentenceId('Hello there!'),
+        text: 'Hello again!', language: '영어', translation: '또 만났네요!');
+    await tester.pump();
+    await tester.pump();
+    expect(currentPhrase('Hello again!'), findsOneWidget);
+    expect(currentPhrase('Hello there!'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  // 아래 탭을 옮기면 홈이 새로 만들어진다. 전에는 그때마다 첫 문장으로 돌아가고
+  // 멈춰 둔 앵무새가 다시 말했다(손님 눈 목록 40 '사3', 12-26).
+  group('홈을 떠났다 돌아오면', () {
+    Future<void> leave(WidgetTester tester) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    }
+
+    testWidgets('보던 문장, 멈춤, 소리 끄기가 그대로다', (tester) async {
+      await openPreview(tester);
+      await tapTooltip(tester, '다음 문장');
+      await tapTooltip(tester, '말하기 일시 정지');
+      await tapTooltip(tester, '소리 끄기');
+      await leave(tester);
+
+      await openPreview(tester);
+      expect(currentPhrase('How was your day?'), findsOneWidget);
+      expect(find.byTooltip('말하기 재개'), findsOneWidget);
+      expect(find.byTooltip('소리 켜기'), findsOneWidget);
+      await leave(tester);
+    });
+
+    testWidgets('저절로 넘어간 문장에서도 잇고, 듣기 모드는 남기지 않는다', (tester) async {
+      await openPreview(tester);
+      await tapTooltip(tester, '듣기 모드 켜기');
+      await finishPhrase(tester);
+      expect(currentPhrase('How was your day?'), findsOneWidget);
+      await leave(tester);
+
+      await openPreview(tester);
+      expect(currentPhrase('How was your day?'), findsOneWidget);
+      expect(find.byTooltip('듣기 모드 켜기'), findsOneWidget);
+      await leave(tester);
+    });
+
+    testWidgets('앱을 껐다 켜면 문장만 잇고 앵무새는 말한다', (tester) async {
+      await openPreview(tester);
+      await tapTooltip(tester, '다음 문장');
+      await tapTooltip(tester, '말하기 일시 정지');
+      await leave(tester);
+      StageMemory.forgetAll();
+
+      await openPreview(tester);
+      await tester.pump();
+      expect(currentPhrase('How was your day?'), findsOneWidget);
+      expect(find.byTooltip('말하기 일시 정지'), findsOneWidget);
+      await leave(tester);
+    });
+
+    testWidgets('그사이 앞 문장을 지워도 보던 문장이고, 보던 문장을 지웠으면 있는 문장이다', (tester) async {
+      await openPreview(tester);
+      await tapTooltip(tester, '다음 문장');
+      await tapTooltip(tester, '말하기 일시 정지');
+      // 홈이 떠 있는 채로 앞 문장이 없어졌다.
+      await MySentenceStore.remove('guest', sentenceId('Hello there!'));
+      await tester.pump();
+      await tester.pump();
+      expect(currentPhrase('How was your day?'), findsOneWidget);
+
+      await leave(tester);
+      await MySentenceStore.remove('guest', sentenceId('How was your day?'));
+      await openPreview(tester);
+      expect(currentPhrase('Can I get a coffee?'), findsOneWidget);
+      await leave(tester);
+    });
+
+    testWidgets('언어마다 보던 문장을 따로 기억한다', (tester) async {
+      for (final text in ['おはよう', 'こんばんは']) {
+        await MySentenceStore.add('guest',
+            language: '일본어', text: text, translation: '인사');
+      }
+      Future<void> show(String language) async {
+        await tester.pumpWidget(MaterialApp(
+            home: MediaQuery(
+          data: const MediaQueryData(disableAnimations: true),
+          child: Scaffold(
+              body: SingleChildScrollView(
+                  child: StagePreviewScreen(
+                      embedded: true,
+                      language: language,
+                      recognizer: FakeRecognizer()))),
+        )));
+        for (var i = 0; i < 4; i++) {
+          await tester.pump();
+        }
+      }
+
+      await show('영어');
+      await tapTooltip(tester, '다음 문장');
+      await show('일본어');
+      expect(currentPhrase('おはよう'), findsOneWidget);
+      await tapTooltip(tester, '다음 문장');
+      await show('영어');
+      expect(currentPhrase('How was your day?'), findsOneWidget);
+      await show('일본어');
+      expect(currentPhrase('こんばんは'), findsOneWidget);
+      await leave(tester);
+    });
   });
 
   testWidgets('왼쪽 버튼에도 이름이 보인다', (tester) async {
@@ -296,8 +415,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('문장 설정의 주황 점은 처음 한 번 열면 사라지고 다시 켜지지 않는다',
-      (tester) async {
+  testWidgets('문장 설정의 주황 점은 처음 한 번 열면 사라지고 다시 켜지지 않는다', (tester) async {
     Finder badge() => find.descendant(
         of: find.byKey(const ValueKey('phrase-settings')),
         matching: find.byKey(const ValueKey('menu-badge')));
@@ -361,7 +479,8 @@ void main() {
     expect(find.byKey(const ValueKey('sentence-language')), findsOneWidget);
     // 안 써도 되는 칸에는 꼬리말을 안 붙인다. 별표가 없으면 비워도 된다는
     // 뜻이다(5차 565, 사용자 요청).
-    expect(find.byKey(const ValueKey('sentence-pronunciation')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('sentence-pronunciation')), findsOneWidget);
     expect(find.text('원문 *'), findsOneWidget);
     // 뜻이 없으면 저장할 수 없다.
     await tester.enterText(
@@ -470,7 +589,7 @@ void main() {
     expect(barHeight(), greaterThan(quiet));
     await tester.pumpWidget(const SizedBox.shrink());
   });
-  testWidgets('설정의 말하기 간격 슬라이더 값이 저장된다', (tester) async {
+  testWidgets('설정의 쉬는 시간 슬라이더 값이 저장된다', (tester) async {
     await openPreview(tester);
     await tester.pump();
     await tapTooltip(tester, '말하기 설정');
@@ -547,16 +666,38 @@ void main() {
     expect(find.textContaining('최고 레벨은 Lv.50'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+  // 'Lv.3'이 무엇인지 궁금해 숫자를 눌러도 아무 일이 없었다. 도움말은 화면에 없는
+  // '막대 옆 숫자'를 가리켰고, 홈에서 받는 크래커 이야기는 없었다(12-26).
+  testWidgets('레벨 배지를 눌러도 도움말이 열리고 크래커도 알려 준다', (tester) async {
+    await openPreview(tester);
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('home-level-badge')));
+    await tester.pump();
+    expect(find.text('XP와 레벨'), findsOneWidget);
+    // 레벨 설명과 레벨 표 사이에 끼어들지 않는다.
+    expect(
+        tester.getTopLeft(find.text('크래커')).dy,
+        greaterThan(tester
+            .getBottomLeft(find.byKey(const ValueKey('level-tier-table')))
+            .dy));
+    expect(find.textContaining('맨 위 막대를 누르면'), findsOneWidget);
+    expect(find.textContaining('막대 옆'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
   testWidgets('말하기 설정에서 듣기 횟수 기록을 끄면 저장된다', (tester) async {
     await openPreview(tester);
     await tester.pump();
     await tapTooltip(tester, '말하기 설정');
     await tester.pump();
     // 창 제목이 버튼 이름과 같다(예전 '설정').
-    expect(find.descendant(of: find.byType(AlertDialog), matching: find.text('말하기 설정')),
+    expect(
+        find.descendant(
+            of: find.byType(AlertDialog), matching: find.text('말하기 설정')),
         findsOneWidget);
     final toggle = find.byKey(const ValueKey('count-listen-switch'));
     expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+    await tester.ensureVisible(toggle); // 맨 아래 칸이라 창을 내려야 보인다.
+    await tester.pump();
     await tester.tap(toggle);
     await tester.pump();
     await tester.tap(find.text('저장'));
@@ -566,6 +707,75 @@ void main() {
         (await SharedPreferences.getInstance())
             .getBool('parrokit.speaking.count_listen.v1.guest'),
         isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+  // 앵무새 말이 빨라 못 알아듣는 사람(손님 눈 목록 46 '두3', 12-27).
+  testWidgets('천천히 말하기를 켜면 저장되고 그 빠르기로 읽는다', (tester) async {
+    final spoken = <double>[];
+    var rate = 0.0;
+    const channel = MethodChannel('flutter_tts');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'isLanguageAvailable') return true;
+      if (call.method == 'setSpeechRate') rate = call.arguments as double;
+      if (call.method == 'speak') spoken.add(rate);
+      return 1;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await openPreview(tester);
+    await tester.pump();
+    // 상세 창에서 천천히 듣고 와 엔진에 다른 빠르기가 남아 있어도 보통으로 읽는다.
+    rate = slowSpeechRate;
+    await tapTooltip(tester, '듣기 모드 켜기');
+    await tester.pump();
+    expect(spoken.last, normalSpeechRate);
+
+    await tapTooltip(tester, '말하기 설정');
+    await tester.pump(const Duration(milliseconds: 400));
+    final toggle = find.byKey(const ValueKey('slow-speech-switch'));
+    expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+    await tester.tap(toggle);
+    await tester.pump();
+    await tester.tap(find.text('저장'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+        (await SharedPreferences.getInstance())
+            .getBool('parrokit.speaking.slow.v1.guest'),
+        isTrue);
+    await tapTooltip(tester, '다음 문장');
+    await tester.pump();
+    await tester.pump();
+    expect(spoken.last, slowSpeechRate);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+  // 스위치마다 '어느 모드에서만 돼요'라고 적혀 처음 여는 사람이 읽을 것이
+  // 많았다(손님 눈 목록 48 '느3', 12-27).
+  testWidgets('말하기 설정은 모드별로 묶고, 어느 모드인지 되풀이해 적지 않는다', (tester) async {
+    await openPreview(tester);
+    await tester.pump();
+    await tapTooltip(tester, '말하기 설정');
+    await tester.pump(const Duration(milliseconds: 400));
+    final dialog = find.byType(AlertDialog);
+    double y(Finder f) =>
+        tester.getTopLeft(find.descendant(of: dialog, matching: f)).dy;
+    Finder row(String key) => find.byKey(ValueKey(key));
+
+    final order = [
+      y(row('slow-speech-switch')),
+      y(find.text('듣기')),
+      y(row('gap-slider')),
+      y(row('read-meaning-switch')),
+      y(find.text('따라 말하기')),
+      y(row('auto-listen-switch')),
+      y(row('count-listen-switch')),
+    ];
+    expect(order, [...order]..sort());
+    expect(find.descendant(of: dialog, matching: find.textContaining('모드')),
+        findsNothing);
+    await tester.tap(find.text('취소'));
+    await tester.pump();
     await tester.pumpWidget(const SizedBox.shrink());
   });
   // 이 스위치는 홈 무대 자동 재생에만 걸린다. 문장 창에서 직접 들은 것은
@@ -595,6 +805,25 @@ void main() {
     expect(find.byTooltip('재생 순서: 순서대로'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+  // 랜덤으로 듣는 사람은 앱을 켤 때마다 다시 눌러야 했다(손님 눈 목록 8 '루',
+  // 12-24 에뮬레이터).
+  testWidgets('고른 재생 순서는 화면을 다시 열어도 남는다', (tester) async {
+    await openPreview(tester);
+    await tapTooltip(tester, '재생 순서: 순서대로');
+    await tapTooltip(tester, '재생 순서: 하나 반복');
+    expect(find.byTooltip('재생 순서: 랜덤'), findsOneWidget);
+    await tester
+        .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pumpWidget(const SizedBox.shrink());
+
+    await openPreview(tester);
+    await tester
+        .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pump();
+    expect(find.byTooltip('재생 순서: 랜덤'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('하나 반복은 같은 문장을 계속 보여준다', (tester) async {
     await openPreview(tester);
     await tapTooltip(tester, '재생 순서: 순서대로');
@@ -650,6 +879,33 @@ void main() {
     expect(find.text('다음 단계까지 2점'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+  // 오늘 몫(6점)을 다 쓰면 아무리 말해도 점수가 안 오른다. 전에는 '다음 단계까지
+  // N점'이 그대로라 고장 난 것처럼 보였다(손님 눈 목록 32 '스2', 12-26).
+  testWidgets('한 문장만 되풀이해 오늘 몫을 다 쓰면 내일 다시 쌓인다고 한다', (tester) async {
+    await openPreview(tester);
+    await tapTooltip(tester, '재생 순서: 순서대로');
+    while (find.byTooltip('재생 순서: 하나 반복').evaluate().isEmpty) {
+      await tapTooltip(
+          tester,
+          tester
+              .widgetList<Tooltip>(find.byType(Tooltip))
+              .map((t) => t.message ?? '')
+              .firstWhere((m) => m.startsWith('재생 순서')));
+    }
+    await tapTooltip(tester, '따라 말하기 모드 켜기');
+    await tester.pump();
+    for (var i = 0; i < sentenceDailyPointCap; i++) {
+      expect(find.text(sentenceTomorrowHint), findsNothing);
+      await tester.ensureVisible(find.byKey(complete));
+      await tester.tap(find.byKey(complete));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(currentPhrase('Hello there!'), findsOneWidget);
+    }
+    expect(find.text(sentenceTomorrowHint), findsOneWidget);
+    expect(find.textContaining('다음 단계까지'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
   testWidgets('말풍선을 누르면 문장 정보 시트가 열린다', (tester) async {
     await openPreview(tester);
     await tester.pump();
@@ -660,6 +916,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('sentence-affinity')), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+  // 화면 읽기는 말풍선이 아니라 무대 한가운데를 눌러 아무 일도 없었다(고3, 12-27).
+  testWidgets('화면 읽기로 무대를 눌러도 문장 정보 시트가 열린다', (tester) async {
+    final handle = tester.ensureSemantics();
+    await openPreview(tester);
+    await tester.pump();
+    // 이름 없이 눌리는 칸이 무대에 겹쳐 있으면 안 된다.
+    expect(
+        find.semantics
+            .byAction(SemanticsAction.tap)
+            .evaluate()
+            .where((n) => n.label.isEmpty && n.tooltip.isEmpty),
+        isEmpty);
+    tester.semantics.tap(find.semantics.byLabel(RegExp('^앵무새가 이야기해요')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('sentence-affinity')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    handle.dispose();
   });
   testWidgets('문장 목록에서 고른 문장으로 바로 이동한다', (tester) async {
     await openPreview(tester);
@@ -695,21 +969,92 @@ void main() {
     expect(find.byTooltip('말하기 설정'), findsOneWidget);
   });
 
-  testWidgets('문장이 하나도 없으면 안내를 보여 주고 눌러서 추가할 수 있다', (tester) async {
+  testWidgets('문장이 하나도 없으면 안내를 보여 주고 눌러서 고를 수 있다', (tester) async {
     // 기본으로 주던 예시 문장을 없앴으므로(5차) 처음 켠 사람이 보는 화면이다.
     SharedPreferences.setMockInitialValues({});
     for (final sentence in await MySentenceStore.load('guest')) {
       await MySentenceStore.remove('guest', sentence.id);
     }
     await openPreview(tester);
-    expect(currentPhrase('여기를 눌러 따라 말할 문장을 추가해 보세요.'), findsOneWidget);
+    expect(currentPhrase('여기를 눌러 따라 말할 문장을 골라 보세요.'), findsOneWidget);
 
     final bubble = tester.getRect(find.byKey(const ValueKey('phrase-bubble')));
     await tester.tapAt(Offset(bubble.center.dx, bubble.top + 40));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    // 문장 정보 시트가 아니라 문장 추가 화면이 열린다.
-    expect(find.byKey(const ValueKey('sentence-language')), findsOneWidget);
+    // 전에는 빈 적기 화면이 열려, 이제 배우기 시작한 말을 스스로 써야 했다.
+    expect(find.byKey(const ValueKey('sentence-language')), findsNothing);
+    expect(find.byKey(const ValueKey('starter-title')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('starter-save')));
+    await finishPhrase(tester);
+    expect(find.byKey(const ValueKey('starter-title')), findsNothing);
+    expect((await MySentenceStore.load('guest')).length, 3);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  // 손님 눈 목록 49 '츠3'(12-27). 전에는 셋 다 눌러도 아무 일이 없었다.
+  testWidgets('문장이 하나도 없을 때 따라 말하기를 누르면 고르고 나서 바로 켜진다', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await openPreview(tester);
+    await tester.tap(find.byKey(const ValueKey('phrase-list-button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('starter-title')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('starter-skip')));
+    await tester.pumpAndSettle();
+
+    await tapTooltip(tester, '따라 말하기 모드 켜기');
+    await tester.pumpAndSettle();
+    // 그냥 닫으면 켜지 않는다.
+    await tester.tap(find.byKey(const ValueKey('starter-skip')));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('따라 말하기 모드 켜기'), findsOneWidget);
+
+    await tapTooltip(tester, '따라 말하기 모드 켜기');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('starter-save')));
+    await finishPhrase(tester);
+    expect(find.byTooltip('따라 말하기 모드 끄기'), findsOneWidget);
+    expect(find.byType(SpeechPracticeView), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  // 화면 읽기(손님 눈 목록 3 '머', 12-24). 아래 재생 단추들은 '단추'라고만
+  // 읽히고 누르기가 없었고(안드로이드), 이름이 두 번씩 읽혔다(아이폰 '이전 문장
+  // 이전 문장'). 왼쪽 단추 아래의 작은 글은 화면 맨 위 마디에 섞여 읽혔다.
+  testWidgets('재생 단추는 이름이 한 번만 읽히고 화면 읽기로 눌린다', (tester) async {
+    await openPreview(tester);
+
+    final pause = find.semantics.byLabel('말하기 일시 정지');
+    expect(pause.evaluate().single.getSemanticsData().tooltip, isEmpty,
+        reason: '같은 말을 풍선 도움말로 또 읽히지 않는다');
+    tester.semantics.tap(pause);
+    await tester.pump();
+    expect(find.semantics.byLabel('말하기 재개'), findsOne);
+
+    // 왼쪽 단추의 이름은 단추에만 있다.
+    expect(find.semantics.byLabel(RegExp('문장 설정')), findsOne);
+    expect(find.semantics.byLabel(RegExp('말하기 설정')), findsOne);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  // 내 문장을 읽어 오기 전에는 '추가해 보세요'라고 하지 않는다. 문장이 300개인
+  // 사람도 앱을 켤 때마다 1초쯤 그 말풍선을 봤다(손님 눈 목록 3 '더', 12-24).
+  testWidgets('문장을 읽어 오기 전에는 추가하라고 하지 않는다', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    const hint = '여기를 눌러 따라 말할 문장을 골라 보세요.';
+    await tester.pumpWidget(MaterialApp(
+        home: MediaQuery(
+      data: const MediaQueryData(disableAnimations: true),
+      child: Scaffold(
+          body: SingleChildScrollView(
+              child: StagePreviewScreen(
+                  embedded: true, recognizer: FakeRecognizer()))),
+    )));
+    expect(currentPhrase(hint), findsNothing);
+
+    await tester.pump();
+    await tester.pump();
+    expect(currentPhrase(hint), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -724,7 +1069,7 @@ void main() {
     await openPreview(tester);
     await tester.pump();
     expect(currentPhrase('여기를 눌러 앵무새가 말할 문장을 켜 보세요.'), findsOneWidget);
-    expect(currentPhrase('여기를 눌러 따라 말할 문장을 추가해 보세요.'), findsNothing);
+    expect(currentPhrase('여기를 눌러 따라 말할 문장을 골라 보세요.'), findsNothing);
 
     final bubble = tester.getRect(find.byKey(const ValueKey('phrase-bubble')));
     await tester.tapAt(Offset(bubble.center.dx, bubble.top + 40));
@@ -749,14 +1094,18 @@ void main() {
     await tester.pump();
     expect(currentPhrase('여기를 눌러 앵무새가 말할 문장을 켜 보세요.'), findsOneWidget);
 
+    // 켜는 창이 열린다. 하나도 안 켜고 닫으면 그대로다('츠3').
     await tapTooltip(tester, '따라 말하기 모드 켜기');
+    await tester.pumpAndSettle();
+    expect(find.text('앵무새가 말할 문장'), findsOneWidget);
+    await tester.binding.handlePopRoute();
     await finishPhrase(tester);
     expect(find.byType(SpeechPracticeView), findsNothing);
     expect(find.byKey(complete), findsNothing);
     expect(completed, 0);
     await tester.pumpWidget(const SizedBox.shrink());
   });
-  group('자동으로 듣기', () {
+  group('마이크 자동으로 켜기', () {
     setUp(() async {
       // 기본값(켬)으로 돌려놓는다.
       SharedPreferences.setMockInitialValues({});
@@ -784,8 +1133,7 @@ void main() {
       var completed = 0;
       final recognizer = FakeRecognizer();
       await openPreview(tester,
-          recognizer: recognizer,
-          onPracticeCompleted: () async => completed++);
+          recognizer: recognizer, onPracticeCompleted: () async => completed++);
       await tapTooltip(tester, '따라 말하기 모드 켜기');
       await finishPhrase(tester);
       await tester.pump(const Duration(milliseconds: 600));

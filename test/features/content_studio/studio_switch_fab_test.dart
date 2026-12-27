@@ -146,4 +146,71 @@ void main() {
     expect(checked, greaterThanOrEqualTo(3));
     expect(offenders, isEmpty);
   });
+
+  // 전에는 늘 312라, 옆에 챗봇 단추가 붙는 음성 만들기 화면에서 너비 360dp 폰이면
+  // 한 줄이 화면보다 넓어져 챗봇 단추가 오른쪽 밖으로 잘렸다(손님 눈 목록 13 '기',
+  // 12-24 에뮬레이터).
+  group('좁은 화면', () {
+    const neighbour = ValueKey('neighbour');
+
+    Future<void> at(WidgetTester tester, double width,
+        {double scale = 1.0}) async {
+      tester.view.physicalSize = Size(width, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Flexible(
+                  child: DashboardStudioSwitchFab(
+                    selectedIndex: 1,
+                    onSelectedIndexChanged: (_) {},
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const SizedBox(key: neighbour, width: 56, height: 56),
+              ],
+            ),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('옆 단추와 함께 화면 안에 들어가게 줄어든다', (tester) async {
+      await at(tester, 360);
+      expect(tester.takeException(), isNull);
+      final bar = tester.getRect(find.byType(DashboardStudioSwitchFab));
+      final next = tester.getRect(find.byKey(neighbour));
+      expect(bar.left, greaterThanOrEqualTo(12));
+      expect(next.right, lessThanOrEqualTo(360 - 12));
+      expect(bar.width, lessThan(studioSwitchMaxWidth));
+    });
+
+    testWidgets('아주 좁고 글씨가 커도 넘치지 않고 이름이 칸 안에 있다', (tester) async {
+      await at(tester, 320, scale: 1.3);
+      expect(tester.takeException(), isNull);
+      final bar = tester.getRect(find.byType(DashboardStudioSwitchFab));
+      for (final name in names) {
+        final text = tester.getRect(find.text(name));
+        expect(text.left, greaterThanOrEqualTo(bar.left), reason: name);
+        expect(text.right, lessThanOrEqualTo(bar.right), reason: name);
+      }
+      expect(tester.getRect(find.byKey(neighbour)).right,
+          lessThanOrEqualTo(320 - 12));
+    });
+
+    testWidgets('넓으면 전처럼 312다', (tester) async {
+      await at(tester, 800);
+      expect(tester.getSize(find.byType(DashboardStudioSwitchFab)).width,
+          studioSwitchMaxWidth);
+    });
+  });
 }

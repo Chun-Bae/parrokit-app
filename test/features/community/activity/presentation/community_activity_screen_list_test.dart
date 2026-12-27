@@ -17,7 +17,9 @@ import 'package:provider/provider.dart';
 import 'package:parrokit/core/app/router/app_routes.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
+import 'package:parrokit/core/shared/utils/has_internet.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
+import 'package:parrokit/data/models/post.dart';
 import 'package:parrokit/data/models/user.dart';
 import 'package:parrokit/features/community/activity/domain/entities/activity_cursor.dart';
 import 'package:parrokit/features/community/activity/domain/entities/activity_item.dart';
@@ -28,6 +30,7 @@ import 'package:parrokit/features/community/activity/presentation/activity_empty
 import 'package:parrokit/features/community/activity/presentation/activity_screen.dart';
 import 'package:parrokit/features/community/activity/presentation/providers/activity_provider.dart';
 import 'package:parrokit/features/community/activity/presentation/widgets/activity_card.dart';
+import 'package:parrokit/features/community/shell/presentation/providers/community_provider.dart';
 
 class _User extends ChangeNotifier implements UserProvider {
   AppUser? user = const AppUser(id: 'me');
@@ -95,6 +98,19 @@ ActivityItem _item(String id,
       activityType: type,
     );
 
+class _Community extends ChangeNotifier implements CommunityProvider {
+  @override
+  List<Post> posts = [];
+
+  final deleted = <String>{};
+
+  @override
+  bool isPostDeleted(String postId) => deleted.contains(postId);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   late _User user;
   late _Repo repo;
@@ -110,7 +126,9 @@ void main() {
       builder: (context, state) => Scaffold(body: Text(label(state))));
 
   Future<void> open(WidgetTester tester,
-      {String boardType = 'board', String activityType = 'written'}) async {
+      {String boardType = 'board',
+      String activityType = 'written',
+      CommunityProvider? community}) async {
     tester.view.physicalSize = const Size(440, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -136,8 +154,12 @@ void main() {
           (s) => '투표 보기 ${s.pathParameters.values.single}'),
     ]);
     addTearDown(router.dispose);
-    await tester.pumpWidget(ChangeNotifierProvider<UserProvider>.value(
-      value: user,
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<UserProvider>.value(value: user),
+        if (community != null)
+          ChangeNotifierProvider<CommunityProvider>.value(value: community),
+      ],
       child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
     ));
     await tester.pumpAndSettle();
@@ -199,6 +221,74 @@ void main() {
     });
   });
 
+  // 글을 고치거나 지우고 돌아오면 옛 제목이 남고, 지운 글이 그대로 있어서 다시
+  // 누르면 '볼 수 없어요'였다(손님 눈 목록 32 '브2').
+  group('돌아왔을 때', () {
+    const post = Post(
+      id: 'p1',
+      postType: 'board',
+      category: '자유',
+      title: '고친 제목',
+      content: '고친 내용',
+      snippet: '고친 내용',
+      authorId: 'me',
+      authorNickname: '앵무',
+      likeCount: 3,
+    );
+    late _Community community;
+
+    Future<void> visit(WidgetTester tester) async {
+      repo.pages = [
+        [
+          _item('p1', postId: 'p1'),
+          _item('c1', postId: 'p1', type: 'commented'),
+          _item('p2', postId: 'p2'),
+        ]
+      ];
+      await open(tester, community: community);
+      await tester.tap(find.text('활동 p1'));
+      await tester.pumpAndSettle();
+      expect(find.text('글 보기 p1'), findsOneWidget);
+    }
+
+    Future<void> back(WidgetTester tester) async {
+      router.pop();
+      await tester.pumpAndSettle();
+    }
+
+    setUp(() => community = _Community());
+
+    testWidgets('고친 글은 새 제목으로 바뀌고, 다시 받지 않는다', (tester) async {
+      await visit(tester);
+      community.posts = [post];
+      await back(tester);
+
+      expect(find.text('활동 p1'), findsNothing);
+      expect(find.text('고친 제목'), findsOneWidget);
+      expect(find.text('고친 내용'), findsOneWidget);
+      // 같은 글에 단 내 댓글 줄은 댓글을 적은 것이라 그대로다.
+      expect(find.text('활동 c1'), findsOneWidget);
+      expect(find.text('활동 p2'), findsOneWidget);
+      expect(repo.asked, hasLength(1));
+    });
+
+    testWidgets('지운 글의 줄은 빠진다', (tester) async {
+      await visit(tester);
+      community.deleted.add('p1');
+      await back(tester);
+
+      expect(find.text('활동 p1'), findsNothing);
+      expect(find.text('활동 c1'), findsNothing);
+      expect(find.text('활동 p2'), findsOneWidget);
+    });
+
+    testWidgets('그 글을 모르면 그대로 둔다', (tester) async {
+      await visit(tester);
+      await back(tester);
+      expect(find.text('활동 p1'), findsOneWidget);
+    });
+  });
+
   group('실패했을 때', () {
     testWidgets('원문 없이 못 불러왔다고 하고, 그 자리에서 다시 읽을 수 있다', (tester) async {
       repo
@@ -212,7 +302,7 @@ void main() {
       expect(find.textContaining('PERMISSION'), findsNothing);
       expect(find.byType(ActivityCard), findsNothing);
 
-      await tester.tap(find.byKey(const ValueKey('activity-retry')));
+      await tester.tap(find.text('다시 불러오기'));
       await tester.pumpAndSettle();
 
       expect(find.text(loadFailedMessage), findsNothing);
@@ -245,6 +335,31 @@ void main() {
       // 더 없으니 끝의 도는 표시도 없다.
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(repo.asked, hasLength(2));
+    });
+
+    // 전에는 못 읽은 것을 저장소가 삼켜 '더 없음'이 됐다(손님 눈 목록 28 '포2').
+    testWidgets('이어 읽다 끊기면 읽은 것은 그대로 두고, 목록 끝에서 다시 부른다', (tester) async {
+      // 끊긴 동안 인터넷이 돌아왔는지 스스로 묻는다. 여기서는 단추를 누른다.
+      final realLookup = internetLookup;
+      internetLookup = () async => false;
+      addTearDown(() => internetLookup = realLookup);
+      repo.pages = [many('a', 30), many('b', 3)];
+      await open(tester);
+      repo.failOnce = Exception('unavailable');
+      await tester.drag(find.byType(ListView), const Offset(0, -20000));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView), const Offset(0, -20000));
+      await tester.pumpAndSettle();
+
+      expect(find.text('활동 a30'), findsOneWidget);
+      expect(find.text(loadFailedMessage), findsOneWidget);
+      expect(repo.asked, hasLength(2), reason: '밀 때마다 부르지 않는다');
+
+      await tester.tap(find.text('다시 불러오기'));
+      await tester.pumpAndSettle();
+      expect(find.text(loadFailedMessage), findsNothing);
+      expect(find.text(activityCountLabel('board', 'written', 33)),
+          findsOneWidget);
     });
 
     testWidgets('이어 읽는 동안 목록 끝에 도는 표시가 있다', (tester) async {

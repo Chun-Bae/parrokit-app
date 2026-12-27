@@ -42,6 +42,30 @@ void main() {
     expect(left, {'new', 'other'});
   });
 
+  // 기기 안 번호는 폰마다 1번부터 매긴다. 앱을 다시 깔거나 폰을 바꾸면 새 클립의
+  // 번호가 옛 폰에서 올린 클립의 번호와 겹치는데, 그 문서까지 지워 다음 동기화
+  // 때 모든 기기에서 그 클립이 사라졌다(안드로이드 점검 209번).
+  test('번호가 같아도 영상이 붙은 문서는 지우지 않는다', () async {
+    final db = AppDatabase.withExecutor(NativeDatabase.memory());
+    addTearDown(db.close);
+    final firestore = FakeFirebaseFirestore();
+    final meta = ClipFirestoreMetadataDatasource(db, firestore: firestore);
+    final clips = meta.libraryClipsRef('u1');
+    await clips.doc('phone-a').set({
+      'localId': 7,
+      'remoteDocId': 'phone-a',
+      'storagePath': 'users/u1/clips/phone-a/video.mp4',
+    });
+    await clips.doc('only-id').set({'localId': 7, 'remoteDocId': 'only-id'});
+    await clips.doc('only-url').set({'localId': 7, 'downloadUrl': 'https://x'});
+
+    await meta.cleanupLegacyLibraryClipDocs(
+        uid: 'u1', clipId: 7, keepDocId: 'new');
+
+    final left = (await clips.get()).docs.map((d) => d.id).toSet();
+    expect(left, {'phone-a', 'only-id', 'only-url'});
+  });
+
   test('쓰는 쪽 둘이 같은 이름으로 쓴다', () {
     for (final path in [
       'lib/core/domain/collection_clip/data/datasources/clip_cloud_metadata_datasource.dart',

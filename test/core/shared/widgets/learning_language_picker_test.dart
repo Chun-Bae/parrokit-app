@@ -100,4 +100,41 @@ void main() {
     expect(find.text('학습 언어'), findsNothing);
     expect(find.text('영어'), findsOneWidget);
   });
+
+  // 화면 읽기(12-25). 작은 꼴에서는 국기와 '영어'만 들리고 버튼이라는 말도
+  // 없었다. 어느 꼴이든 무엇의 단추인지와 지금 고른 언어가 한 번에 들린다.
+  testWidgets('화면 읽기에는 학습 언어 버튼 하나로 들린다', (tester) async {
+    final handle = tester.ensureSemantics();
+    for (final compact in [true, false]) {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: LearningLanguagePicker(
+                value: '영어', compact: compact, onChanged: (_) {}),
+          ),
+        ),
+      ));
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('학습 언어 영어')),
+        containsSemantics(
+            isButton: true, hasTapAction: true, label: '학습 언어 영어'),
+        reason: 'compact: $compact',
+      );
+    }
+    handle.dispose();
+  });
+
+  // 전에는 '검색 결과가 없어요.'뿐이라 못 배우는 것인지 알 수 없었다(12-27).
+  testWidgets('없는 언어를 찾으면 배울 수 있는 언어를 말한다', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: LearningLanguagePicker(value: '영어', onChanged: (_) {}),
+      ),
+    ));
+    await tester.tap(find.byType(LearningLanguagePicker));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '프랑스어');
+    await tester.pump();
+    expect(find.text('영어, 일본어, 중국어를 배울 수 있어요.'), findsOneWidget);
+  });
 }

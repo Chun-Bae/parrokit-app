@@ -124,6 +124,15 @@ class _ClipSentenceMatchesSectionState
   }
 }
 
+/// 창 안에서 자막 줄 [line]을 눌렀을 때, 떠 있는 창을 **모두** 닫고 그 클립을 그
+/// 줄에서 연다. 맨 위 창만 닫으면 검색 창이나 단어 상세 위에서 연 문장 상세일 때
+/// 밑의 창이 남아 플레이어를 가린다(12-27).
+void openClipLineFromSheet(BuildContext context, ClipSegmentRef line) {
+  final router = GoRouter.of(context);
+  Navigator.of(context).popUntil((route) => route is! PopupRoute);
+  router.push(AppRoutes.clipsPlayPathOf(line.clipId, segment: line.line));
+}
+
 class _ClipMatchTile extends StatelessWidget {
   const _ClipMatchTile({required this.match});
   final ClipSentenceMatch match;
@@ -144,11 +153,9 @@ class _ClipMatchTile extends StatelessWidget {
       trailing: Icon(Icons.play_circle_outline_rounded, color: colors.primary),
       // 누르면 이 상세 창을 닫고 그 클립 플레이어를 연다. 창을 연 채로 열면
       // 플레이어가 창 아래에 깔린다.
-      onTap: () {
-        final router = GoRouter.of(context);
-        Navigator.of(context).pop();
-        router.push(AppRoutes.clipsPlayPathOf(match.segment.clipId));
-      },
+      // 찾은 그 줄에서 연다. 전에는 첫 줄이 열려 문장을 다시 찾아야 했다
+      // (손님 눈 목록 40 '자3', 12-26).
+      onTap: () => openClipLineFromSheet(context, match.segment),
       title: Text(match.segment.original,
           maxLines: 2, overflow: TextOverflow.ellipsis),
       subtitle: Text('${match.segment.clipTitle} · $time · ${match.kind.label}',

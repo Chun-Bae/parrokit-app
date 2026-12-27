@@ -27,6 +27,9 @@ class _FakeUserProvider extends ChangeNotifier implements UserProvider {
   final calls = <String>[];
 
   @override
+  bool createdAccount = false;
+
+  @override
   bool get isLoading => false;
 
   @override
@@ -85,34 +88,44 @@ void main() {
 
   buttons.forEach((name, b) {
     final (label, call) = b;
+    // 애플 단추는 아이폰에만 있다(안드로이드 점검 12-23).
+    final iPhone = TargetPlatformVariant.only(TargetPlatform.iOS);
     group('$name 단추', () {
       testWidgets('되면 그 이름으로 로그인했다고', (tester) async {
         await pump(tester);
         await tap(tester, label);
         expect(users.calls, [call]);
         expect(find.text(signedInMessage(name)), findsOneWidget);
-      });
+      }, variant: iPhone);
+
+      testWidgets('계정이 새로 생겼으면 새로 가입했다고', (tester) async {
+        await pump(tester);
+        users.createdAccount = true;
+        await tap(tester, label);
+        expect(find.text('$name로 새로 가입했어요.'), findsOneWidget);
+        expect(find.text(signedInMessage(name)), findsNothing);
+      }, variant: iPhone);
 
       testWidgets('취소면 아무 말도 없다', (tester) async {
         await pump(tester);
         users.next = 'cancel';
         await tap(tester, label);
         expect(find.byType(SnackBar), findsNothing);
-      });
+      }, variant: iPhone);
 
       testWidgets('Firebase 오류면 코드에 맞는 글', (tester) async {
         await pump(tester);
         users.next = FirebaseAuthException(code: 'user-disabled');
         await tap(tester, label);
         expect(find.text('이용이 정지된 계정이에요. 문의해 주세요.'), findsOneWidget);
-      });
+      }, variant: iPhone);
 
       testWidgets('그 밖의 오류면 그 이름으로 못 했다고', (tester) async {
         await pump(tester);
         users.next = StateError('boom');
         await tap(tester, label);
         expect(find.text(signInFailedMessage(name)), findsOneWidget);
-      });
+      }, variant: iPhone);
     });
   });
 

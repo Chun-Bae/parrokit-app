@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -19,6 +21,9 @@ import 'package:parrokit/core/shared/theme/app_radius.dart';
 /// 한 말을 쓴다(5차 497).
 const String cachedScreenTitle = '받아 둔 영상';
 
+/// 서버에만 있고 이 기기로 아직 안 받은 영상.
+const String notKeptTitle = '아직 안 받은 영상';
+
 const String cachedEmptyTitle = '받아 둔 영상이 아직 없어요';
 const String cachedEmptyBody =
     '서버에 둔 영상을 한 번 보면 이 기기에 받아 둬요. 그다음부터는 인터넷이 없어도 열려요.';
@@ -38,12 +43,20 @@ class _StorageCacheManagementScreenState
   bool _isRefreshing = false;
   String? _error;
   List<ClipItem> _items = [];
+
+  /// 서버에만 있고 이 기기로 아직 안 받은 클립.
+  List<ClipItem> _notKept = [];
+  bool _wasKeeping = false;
   final Set<int> _deletingIds = {};
   bool _didLoadOnce = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // 다 받았거나 멈췄으면 목록을 다시 읽는다.
+    final keeping = context.watch<ClipProvider>().keepProgress != null;
+    if (_wasKeeping && !keeping) unawaited(_load(showSpinner: false));
+    _wasKeeping = keeping;
     if (_didLoadOnce) return;
     _didLoadOnce = true;
     _load();
@@ -61,9 +74,11 @@ class _StorageCacheManagementScreenState
     try {
       final provider = context.read<ClipProvider>();
       final items = await provider.fetchCachedRemoteClipItems();
+      final notKept = await provider.fetchServerOnlyClips();
       if (!mounted) return;
       setState(() {
         _items = items;
+        _notKept = notKept;
         _error = null;
         _isLoading = false;
         _isRefreshing = false;
@@ -216,6 +231,68 @@ class _StorageCacheManagementScreenState
     );
   }
 
+  /// 서버에만 있는 영상을 한꺼번에 받는 칸. 하나씩 열어 볼 필요가 없다.
+  Widget _buildKeepCard(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final provider = context.watch<ClipProvider>();
+    final progress = provider.keepProgress;
+    final bytes =
+        _notKept.fold<int>(0, (sum, item) => sum + item.clip.storageBytes);
+    return CardContainer(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.cloud_download_outlined, color: cs.primary, size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  progress == null ? notKeptTitle : '영상 받는 중',
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w800),
+                ),
+              ),
+              Text(
+                progress == null
+                    ? '${_notKept.length}개 · ${formatBytes(bytes)}'
+                    : '${progress.done} / ${progress.total}',
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: cs.onSurfaceVariant,
+                    ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (progress != null) ...[
+            LinearProgressIndicator(value: progress.done / progress.total),
+            const SizedBox(height: 12),
+          ],
+          SizedBox(
+            width: double.infinity,
+            child: progress == null
+                ? FilledButton.icon(
+                    key: const ValueKey('keep-all-on-device'),
+                    onPressed: () => unawaited(provider
+                        .keepOnDevice([for (final i in _notKept) i.clip.id])),
+                    icon: const Icon(Icons.download_rounded, size: 18),
+                    label: const Text('모두 받기'),
+                  )
+                : OutlinedButton(
+                    key: const ValueKey('keep-stop'),
+                    onPressed:
+                        provider.isKeepStopping ? null : provider.stopKeeping,
+                    child: Text(provider.isKeepStopping ? '멈추는 중' : '멈추기'),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildItemCard(BuildContext context, ClipItem item) {
     final cs = Theme.of(context).colorScheme;
     final label = _storageLabel(item.clip.storageMode);
@@ -322,6 +399,10 @@ class _StorageCacheManagementScreenState
             ),
             physics: const AlwaysScrollableScrollPhysics(),
             children: [
+              if (_notKept.isNotEmpty || _wasKeeping) ...[
+                _buildKeepCard(context),
+                const SizedBox(height: AppSpacing.md),
+              ],
               _buildTopSummary(context),
               const SizedBox(height: AppSpacing.md),
               // 위 카드와 같은 말을 분홍 상자로 한 번 더 하던 안내는 뺐다(5차).
@@ -340,6 +421,9 @@ class _StorageCacheManagementScreenState
                     ),
                   ),
                 )
+              else if (_items.isEmpty && (_notKept.isNotEmpty || _wasKeeping))
+                // 위 칸의 '모두 받기'가 할 일을 이미 말한다.
+                const SizedBox.shrink()
               else if (_items.isEmpty)
                 // 전에는 '아직 없어요.' 한 줄뿐이라, 어떻게 하면 생기는지도
                 // 어디로 가야 하는지도 알 수 없었다(5차 451).
@@ -368,7 +452,8 @@ class _StorageCacheManagementScreenState
                           onPressed: () {
                             // 영상 이야기를 하고 보내므로 클립 탭으로 연다.
                             // 그냥 보내면 마지막에 본 탭(단어 등)이 열렸다(5차 451).
-                            CollectionShellScreen.openTab(CollectionShellScreen.clipTab);
+                            CollectionShellScreen.openTab(
+                                CollectionShellScreen.clipTab);
                             context.go(AppRoutes.collectionPath);
                           },
                           child: const Text(cachedEmptyActionLabel),

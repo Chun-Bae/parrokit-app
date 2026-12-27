@@ -29,8 +29,8 @@ void main() {
 
   test('누른 알림의 길로 옮긴다', () {
     final moved = <String>[];
-    FirebaseMessagingService.go = moved.add;
-    addTearDown(() => FirebaseMessagingService.go = (_) {});
+    FirebaseMessagingService.go = (route, _) => moved.add(route);
+    addTearDown(() => FirebaseMessagingService.go = (_, __) {});
 
     FirebaseMessagingService.handleOpened(
         const RemoteMessage(data: {'routePath': '/community/question/q1'}));
@@ -39,6 +39,21 @@ void main() {
     FirebaseMessagingService.handleOpened(const RemoteMessage(data: {}));
     FirebaseMessagingService.handleOpened(null);
     expect(moved.length, 1);
+  });
+
+  test('어느 알림을 눌렀는지도 넘긴다', () {
+    final ids = <String?>[];
+    final realGo = FirebaseMessagingService.go;
+    FirebaseMessagingService.go = (_, noticeId) => ids.add(noticeId);
+    addTearDown(() => FirebaseMessagingService.go = realGo);
+
+    for (final id in ['comment_p1_c1_me', '  ', null]) {
+      FirebaseMessagingService.handleOpened(RemoteMessage(data: {
+        'routePath': '/community/board/p1',
+        if (id != null) 'notificationId': id,
+      }));
+    }
+    expect(ids, ['comment_p1_c1_me', null, null]);
   });
 
   test('앱이 켜질 때 누름을 듣는다', () {
@@ -51,10 +66,20 @@ void main() {
     final bootstrap =
         File('lib/core/app/bootstrap/bootstrap.dart').readAsStringSync();
     expect(bootstrap, contains('listenForNotificationTaps'));
+    expect(bootstrap, contains('releaseLeftoverToken'));
+  });
+
+  // 읽는 곳이 알림 화면(종)뿐이면 종을 안 누른 사람은 푸시 토큰이 없다
+  // (안드로이드 점검 195번).
+  test('앱을 켜면 푸시 토큰을 맞추는 공급자를 만든다', () {
+    expect(File('lib/core/app/app.dart').readAsStringSync(),
+        contains('context.read<CommunityNotificationProvider>()'));
   });
 
   test('서버가 보내는 값 이름과 같다', () {
-    final fn = File('functions/src/communityNotifications.ts').readAsStringSync();
+    final fn =
+        File('functions/src/communityNotifications.ts').readAsStringSync();
     expect(fn, contains('routePath: payload.routePath'));
+    expect(fn, contains('notificationId: buildNotificationId(payload)'));
   });
 }

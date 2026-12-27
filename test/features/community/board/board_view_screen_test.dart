@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:parrokit/core/shared/utils/action_failed_text.dart';
 import 'package:parrokit/core/infrastructure/services/firebase/firebase_user_service.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
@@ -67,12 +68,19 @@ class _Repo extends CommunityRepository {
   @override
   Future<Post?> getPostById(String postId) async {
     calls.add('post $postId');
+    final error = postFailure;
+    if (error != null) throw error;
     return post;
   }
+
+  Object? postFailure;
+  Object? commentsFailure;
 
   @override
   Future<List<Comment>> getComments(String postId) async {
     calls.add('comments $postId');
+    final error = commentsFailure;
+    if (error != null) throw error;
     return comments;
   }
 
@@ -241,6 +249,36 @@ void main() {
     });
 
     // 전에는 제목 없는 가짜 글로 그려, 공감·스크랩·댓글칸이 살아 있었다(5차).
+    // 손님 눈 목록 28 '포2': 끊긴 채로 열면 댓글이 있는 글도 '댓글 0'이었고,
+    // 처음 여는 글은 지워졌다고 했다.
+    testWidgets('댓글을 못 불러왔으면 없다고 하지 않고, 다시 부를 수 있다', (tester) async {
+      repo
+        ..commentsFailure = Exception('unavailable')
+        ..comments = [];
+      await open(tester);
+      expect(find.textContaining('첫 댓글을 남겨 보세요'), findsNothing);
+      expect(find.text(loadFailedMessage), findsOneWidget);
+
+      repo.commentsFailure = null;
+      await tester.ensureVisible(find.text('다시 불러오기'));
+      await tester.tap(find.text('다시 불러오기'));
+      await tester.pumpAndSettle();
+      expect(find.text(loadFailedMessage), findsNothing);
+      expect(find.textContaining('첫 댓글을 남겨 보세요'), findsOneWidget);
+    });
+
+    testWidgets('끊겨서 못 연 글은 지워졌다고 하지 않고, 다시 부르면 열린다', (tester) async {
+      repo.postFailure = Exception('unavailable');
+      await open(tester);
+      expect(find.text(missingPostDescription), findsNothing);
+      expect(find.text(loadFailedMessage), findsOneWidget);
+
+      repo.postFailure = null;
+      await tester.tap(find.text('다시 불러오기'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MissingPostView), findsNothing);
+    });
+
     testWidgets('없는 글이면 글처럼 그리지 않고 댓글칸도 없다', (tester) async {
       repo.post = null;
       await open(tester);
@@ -371,6 +409,22 @@ void main() {
       await settle(tester);
       expect(find.text(commentBlockedReason(hasText: false, replying: true)!),
           findsOneWidget);
+    });
+
+    // 가로로 눕힌 작은 폰(12-25). 머리줄·답글 줄·적는 칸이 자판 위 자리를 넘쳐
+    // 적는 칸이 자판 뒤로 밀렸다.
+    testWidgets('가로에서 자판을 올려도 답글 칸이 자판 위에 있다', (tester) async {
+      await open(tester);
+      community.setReplyingTo('p1', _comment('c1'));
+      tester.view.physicalSize = const Size(640, 360);
+      tester.view.padding = const FakeViewPadding(top: 24);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+      await settle(tester);
+
+      expect(tester.takeException(), isNull);
+      expect(tester.getRect(find.byType(BoardCommentInputBar)).bottom,
+          lessThanOrEqualTo(160));
+      expect(find.byType(TextField).hitTestable(), findsOneWidget);
     });
 
     testWidgets('보내면 그 댓글의 답글로 올라가고 답글 상태가 풀린다', (tester) async {

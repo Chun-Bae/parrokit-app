@@ -10,14 +10,19 @@
 // 구간 로직은 진짜(`EditSegmentMixin`)를 쓰고, 나머지 Provider는 비워 둔다.
 //
 // 실행: flutter test test/features/content_studio/segments_section_test.dart
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:video_player/video_player.dart';
 
 import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
+import 'package:parrokit/features/content-studio/captioning/domain/utils/timecode_service.dart';
 import 'package:parrokit/features/content-studio/captioning/presentation/providers/captioning_provider.dart';
 import 'package:parrokit/features/content-studio/captioning/presentation/providers/mixins/edit_segment_mixin.dart';
+import 'package:parrokit/features/content-studio/captioning/presentation/screens/subtitle_sync_screen.dart';
 import 'package:parrokit/features/content-studio/captioning/presentation/sections/segments_section.dart';
 import 'package:parrokit/features/content-studio/captioning/presentation/widgets/segment_card.dart';
 import 'package:parrokit/features/content-studio/captioning/presentation/widgets/labeled_text_field.dart';
@@ -53,6 +58,30 @@ class _Vm extends ChangeNotifier
       throw UnsupportedError('${i.memberName}');
 }
 
+class _Picker extends FilePicker {
+  String? path;
+
+  @override
+  Future<FilePickerResult?> pickFiles({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    bool allowCompression = false,
+    int compressionQuality = 0,
+    bool allowMultiple = false,
+    bool withData = false,
+    bool withReadStream = false,
+    bool lockParentWindow = false,
+    bool readSequential = false,
+  }) async {
+    final path = this.path;
+    if (path == null) return null;
+    return FilePickerResult([PlatformFile(name: 'a.srt', size: 1, path: path)]);
+  }
+}
+
 /// 지금 보고 있는 자리만 알려 주는 플레이어.
 class _Player implements VideoPlayerController {
   _Player(int positionMs, {bool ready = true})
@@ -64,6 +93,18 @@ class _Player implements VideoPlayerController {
 
   @override
   VideoPlayerValue value;
+
+  final seeks = <Duration>[];
+  @override
+  Future<void> seekTo(Duration position) async => seeks.add(position);
+  @override
+  Future<void> play() async {}
+  @override
+  Future<void> pause() async {}
+  @override
+  void addListener(VoidCallback listener) {}
+  @override
+  void removeListener(VoidCallback listener) {}
 
   @override
   dynamic noSuchMethod(Invocation i) =>
@@ -174,10 +215,73 @@ void main() {
               matching: find.byType(TextField)))
           .controller;
       final form = vm.segmentForms[1];
-      expect(under('원문'), same(form.originalCtl));
-      expect(under('해석'), same(form.koCtl));
+      expect(under('원문 *'), same(form.originalCtl));
+      expect(under('해석 *'), same(form.koCtl));
       expect(under('발음'), same(form.pronCtl));
       expect(find.text('투'), findsOneWidget);
+    });
+  });
+
+  // 5분 영상이면 줄이 백 개쯤 된다. 고칠 줄을 찾아 구간 줄을 끝까지 밀어야
+  // 했다(손님 눈 목록 29 '무2', 12-26).
+  group('줄이 백 개일 때', () {
+    setUp(() {
+      vm.ensureSegmentFormsLength(100);
+      for (var i = 0; i < 100; i++) {
+        String at(int ms) =>
+            '${'${ms ~/ 60000}'.padLeft(2, '0')}:${'${ms ~/ 1000 % 60}'.padLeft(2, '0')}.000';
+        vm.setSegmentAt(i,
+            start: at(i * 3000),
+            end: at(i * 3000 + 2000),
+            original: 'line ${i + 1}',
+            pron: '',
+            ko: '줄');
+      }
+    });
+
+    /// 그 구간 칩이 화면 안에 있는지.
+    bool chipOnScreen(WidgetTester tester, int number) {
+      final x = tester.getCenter(find.text('구간 #$number')).dx;
+      return x > 0 && x < tester.getSize(find.byType(SegmentsSection)).width;
+    }
+
+    testWidgets('듣던 구간부터 열리고, 영상도 그 줄의 처음으로 간다', (tester) async {
+      vm.segmentToShow.value = 86;
+      final player = _Player(0);
+      await open(tester);
+      await tester.pumpAndSettle();
+      expect(shown(), 86);
+      expect(chipOnScreen(tester, 87), isTrue);
+      expect(vm.segmentToShow.value, isNull);
+
+      // 영상이 늦게 준비돼도 한 번만 옮긴다.
+      await open(tester, player: player);
+      expect(player.seeks, [const Duration(seconds: 258)]);
+      await open(tester, player: player);
+      expect(player.seeks, hasLength(1));
+    });
+
+    testWidgets('보여 달라고 하면 그 구간으로 간다. 같은 것을 또 청해도 된다', (tester) async {
+      final player = _Player(0);
+      await open(tester, player: player);
+      for (final _ in [1, 2]) {
+        vm.segmentToShow.value = 41;
+        await tester.pumpAndSettle();
+        expect(shown(), 41);
+        expect(chipOnScreen(tester, 42), isTrue);
+        await select(tester, 41);
+        expect(shown(), 40);
+      }
+      expect(player.seeks, hasLength(2), reason: '칩을 손으로 누를 때는 멈춘 자리를 잃지 않는다');
+    });
+
+    testWidgets('없는 구간을 청하면 보던 것을 그대로 둔다', (tester) async {
+      vm.segmentToShow.value = 100;
+      await open(tester);
+      expect(shown(), 0);
+      vm.segmentToShow.value = -1;
+      await tester.pumpAndSettle();
+      expect(shown(), 0);
     });
   });
 
@@ -202,6 +306,189 @@ void main() {
 
       expect(originals(), ['one', 'two', 'three', '']);
       expect(shown(), 3);
+    });
+  });
+
+  // 자막 파일이 있어도 넣을 길이 없어 줄마다 손으로 옮겨야 했다(손님 눈 목록 42
+  // '버3', 12-27).
+  group('자막 파일', () {
+    late _Picker picker;
+    late Directory dir;
+
+    setUp(() {
+      picker = _Picker();
+      FilePicker.platform = picker;
+      dir = Directory.systemTemp.createTempSync('subtitle');
+      vm.durationCtl.text = '10000';
+    });
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    /// 알리거나 물을 때까지 기다린다.
+    Future<void> answered(WidgetTester tester, {int tries = 100}) async {
+      for (var i = 0; i < tries; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump();
+        if (find.byType(SnackBar).evaluate().isNotEmpty ||
+            find.byType(SubtitleSyncScreen).evaluate().isNotEmpty) {
+          break;
+        }
+      }
+      await tester.pumpAndSettle();
+    }
+
+    /// [text]가 든 파일을 고른다. 파일을 읽는 일은 진짜 시간이 든다.
+    Future<void> import(WidgetTester tester, String? text) async {
+      if (text != null) {
+        picker.path = (File('${dir.path}/a.srt')..writeAsStringSync(text)).path;
+      }
+      await tester.runAsync(() => tester.tap(find.text('자막 파일')));
+      // 컴퓨터가 바쁘면 파일 읽기가 0.2초를 넘기도 한다. 고르지 않았거나 막혔으면 아무 일도 없다.
+      final quiet = picker.path == null || vm.stt;
+      await answered(tester, tries: quiet ? 4 : 100);
+    }
+
+    List<String> kos() => [for (final f in vm.segmentForms) f.koCtl.text];
+
+    const english = '1\n00:00:01,000 --> 00:00:02,000\nHello.\n\n'
+        '2\n00:00:03,000 --> 00:00:04,000\nBye.\n\n'
+        '3\n00:01:03,000 --> 00:01:04,000\nLater.\n';
+    const korean = '1\n00:00:01,000 --> 00:00:02,000\n안녕.\n\n'
+        '2\n00:00:03,000 --> 00:00:04,000\n잘 가.\n';
+
+    testWidgets('영어 파일은 구간을 채우고, 한국어 파일은 그 옆 해석이 된다', (tester) async {
+      await open(tester);
+      await select(tester, 3);
+      await import(tester, english);
+
+      expect(originals(), ['Hello.', 'Bye.']);
+      expect(vm.segmentForms[1].startCtl.text, '00:03.000');
+      expect(shown(), 0);
+      expect(find.text('자막 2개를 넣었어요. 영상보다 뒤에 있는 1개는 뺐어요.'), findsOneWidget);
+
+      // 진짜 시간으로 도는 동안 앞 알림이 물러나면 테스트가 끝난 뒤에 터진다.
+      scaffoldMessengerKey.currentState!.removeCurrentSnackBar();
+      await tester.pumpAndSettle();
+      await import(tester, korean);
+      expect(originals(), ['Hello.', 'Bye.']);
+      expect(kos(), ['안녕.', '잘 가.']);
+
+      // 두 번 넣은 것을 차례로 되돌린다.
+      await tapLabel(tester, '되돌리기');
+      expect(kos(), ['', '']);
+    });
+
+    testWidgets('바뀐 구간은 되돌리기로 살린다', (tester) async {
+      await open(tester);
+      await import(tester, english);
+      await tapLabel(tester, '되돌리기');
+      expect(originals(), ['one', 'two', 'three']);
+      expect(kos(), ['하나', '둘', '셋']);
+    });
+
+    testWidgets('닫거나 자막이 아닌 파일이면 적어 둔 것이 그대로다', (tester) async {
+      await open(tester);
+      await import(tester, null);
+      expect(originals(), ['one', 'two', 'three']);
+
+      await import(tester, '그냥 글');
+      expect(originals(), ['one', 'two', 'three']);
+      expect(find.text(subtitleUnreadableMessage), findsOneWidget);
+    });
+
+    testWidgets('시각이 이 영상과 안 맞으면 알리고 그대로 둔다', (tester) async {
+      await open(tester);
+      await import(tester, '1\n01:00:01,000 --> 01:00:02,000\nHello.\n');
+      expect(originals(), ['one', 'two', 'three']);
+      expect(find.text(subtitleOutOfRangeMessage), findsOneWidget);
+    });
+
+    group('다른 앱에서 잘라 온 영상', () {
+      // 영화의 12분부터 10초를 잘라 왔다. 자막 파일은 영화 전체의 것이다.
+      String movie(List<String> texts) => [
+            for (final (i, text) in texts.indexed)
+              '${i + 1}\n00:1$i:00,000 --> 00:1$i:02,000\n$text\n',
+            '90\n00:12:04,000 --> 00:12:05,000\n${texts[2]} 2\n',
+          ].join('\n');
+      final english = movie(['Ten.', 'Eleven.', 'Twelve.', 'Thirteen.']);
+      final korean = movie(['열.', '열하나.', '열둘.', '열셋.']);
+
+      /// 파일을 고른 뒤의 일은 진짜 시간으로 돌고 있다.
+      Future<void> use(WidgetTester tester) async {
+        await tester.tap(find.byKey(const ValueKey('subtitle-sync-use')));
+        await tester.pumpAndSettle();
+        await answered(tester);
+        scaffoldMessengerKey.currentState!.removeCurrentSnackBar();
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> match(WidgetTester tester, String line) async {
+        await tester.tap(find.widgetWithText(ListTile, line));
+        await tester.pumpAndSettle();
+        await use(tester);
+      }
+
+      List<String> rows() => [
+            for (final f in vm.segmentForms)
+              '${f.startCtl.text} ${f.originalCtl.text}|${f.koCtl.text}',
+          ];
+
+      testWidgets('들리는 줄을 누르면 그 자리에 맞게 들어가고, 해석 파일은 맞춘 채로 열린다', (tester) async {
+        final player = _Player(3000);
+        await open(tester, player: player);
+        await import(tester, english);
+        expect(find.text(subtitleSyncTitle), findsOneWidget);
+        await match(tester, 'Twelve.');
+        expect(rows(), ['00:03.000 Twelve.|', '00:07.000 Twelve. 2|']);
+
+        player.value = player.value.copyWith(position: Duration.zero);
+        await import(tester, korean);
+        expect(find.text('이대로 쓰기 · 자막 2개'), findsOneWidget);
+        await use(tester);
+        expect(rows(), ['00:03.000 Twelve.|열둘.', '00:07.000 Twelve. 2|열둘. 2']);
+      });
+
+      testWidgets('그냥 나오면 적어 둔 것이 그대로다', (tester) async {
+        await open(tester, player: _Player(3000));
+        await import(tester, english);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(originals(), ['one', 'two', 'three']);
+      });
+    });
+
+    testWidgets('적어 둔 구간을 통째로 밀고, 되돌린다', (tester) async {
+      await open(tester, player: _Player(3000));
+      await tapLabel(tester, subtitleSyncTitle);
+      await tester.tap(find.byKey(const ValueKey('subtitle-sync-later')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('subtitle-sync-use')));
+      await tester.pumpAndSettle();
+      expect([for (final f in vm.segmentForms) f.startCtl.text],
+          ['00:00.700', '00:02.200', '00:04.200']);
+      expect(kos(), ['하나', '둘', '셋']);
+      await tapLabel(tester, '되돌리기');
+      expect(vm.segmentForms.first.startCtl.text, '00:00.500');
+    });
+
+    testWidgets('좁은 화면에 큰 글씨여도 넘치지 않고, 구간이 많아도 보인다', (tester) async {
+      tester.view.physicalSize = const Size(320, 900);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      vm.ensureSegmentFormsLength(30);
+      await open(tester);
+      expect(tester.takeException(), isNull);
+      expect(tester.getRect(find.text('자막 파일')).right, lessThan(320));
+    });
+
+    testWidgets('자동 자막이 도는 동안에는 막힌다', (tester) async {
+      await open(tester);
+      vm.setStt(true);
+      await tester.pumpAndSettle();
+      await import(tester, english);
+      expect(originals(), ['one', 'two', 'three']);
     });
   });
 
@@ -406,5 +693,113 @@ void main() {
     vm.ensureSegmentFormsLength(3);
     await tester.pumpAndSettle();
     expect(shown(), 0);
+  });
+
+  // 자동 자막이 틀려서 손으로 고치는 사람(손님 눈 목록 32 '츠2', 12-26).
+  group('나누기·합치기·되돌리기', () {
+    testWidgets('보고 있는 자리에서 나누고, 되돌리면 그대로다', (tester) async {
+      vm.segmentForms[1].originalCtl.text = 'two. again';
+      await open(tester, player: _Player(3000));
+      await select(tester, 2);
+      expect(find.text('되돌리기'), findsNothing);
+
+      await tapLabel(tester, '나누기');
+      expect(originals(), ['one', 'two.', 'again', 'three']);
+      expect(shown(), 1);
+
+      await tapLabel(tester, '되돌리기');
+      expect(originals(), ['one', 'two. again', 'three']);
+      expect(find.text('되돌리기'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('다른 자리에 멈춰 있으면 나누지 않고 알린다', (tester) async {
+      await open(tester, player: _Player(3000));
+      await tapLabel(tester, '나누기');
+      expect(originals(), hasLength(3));
+      expect(find.text('구간 안에서 나눌 자리에 멈추고 눌러 주세요.'), findsOneWidget);
+    });
+
+    testWidgets('다음과 합치고, 마지막 구간에는 그 단추가 없다', (tester) async {
+      await open(tester);
+      await tapLabel(tester, '다음과 합치기');
+      expect(originals(), ['one two', 'three']);
+      await select(tester, 2);
+      expect(find.text('다음과 합치기'), findsNothing);
+      expect(find.text('되돌리기'), findsOneWidget);
+    });
+
+    testWidgets('지운 구간을 되돌리면 그 구간이 보인다', (tester) async {
+      await open(tester);
+      await select(tester, 2);
+      await delete(tester);
+      expect(shown(), 0);
+      await tapLabel(tester, '되돌리기');
+      expect(originals(), ['one', 'two', 'three']);
+      expect(shown(), 1);
+    });
+
+    testWidgets('나눈 줄을 고치면 되돌리기가 사라진다', (tester) async {
+      await open(tester, player: _Player(1200));
+      await tapLabel(tester, '나누기');
+      expect(find.text('되돌리기'), findsOneWidget);
+      await tester.enterText(originalField(0), 'won');
+      await tester.pump();
+      expect(find.text('되돌리기'), findsNothing);
+    });
+
+    testWidgets('빠진 줄을 더해 A를 누르면 제 차례로 가고, 보던 구간을 따라간다', (tester) async {
+      vm.segmentForms[1].startCtl.text = '00:03.000';
+      await open(tester, player: _Player(2200));
+      await tapLabel(tester, '+ 추가');
+      await tapLabel(tester, 'A');
+      expect(originals(), ['one', '', 'two', 'three']);
+      expect(shown(), 1);
+      expect(find.text('시각 차례에 맞춰 구간 #2 자리로 옮겼어요.'), findsOneWidget);
+      expect(vm.segmentForms[1].startCtl.text, '00:02.200');
+    });
+
+    // 손으로 적는 사람(손님 눈 목록 34 '디2', 12-26).
+    testWidgets('새 줄에 A만 누르면 끝은 비워 두고, B를 누르면 다 찬다', (tester) async {
+      final player = _Player(8000);
+      await open(tester, player: player);
+      await tapLabel(tester, '+ 추가');
+      await tapLabel(tester, 'A');
+      final form = vm.segmentForms[3];
+      expect(form.startCtl.text, '00:08.000');
+      expect(TimecodeService.tryParseToMs(form.endCtl.text) ?? 0, 0);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.text('나누기'), findsNothing);
+
+      player.value =
+          player.value.copyWith(position: const Duration(seconds: 9));
+      await tapLabel(tester, 'B');
+      expect(form.endCtl.text, '00:09.000');
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.text('나누기'), findsOneWidget);
+    });
+
+    testWidgets('영상 끝까지를 누르면 끝이 영상 길이가 되고 단추가 사라진다', (tester) async {
+      await open(tester, player: _Player(0));
+      expect(find.text('영상 끝까지'), findsNothing);
+      await tapLabel(tester, '+ 추가');
+      await tapLabel(tester, '영상 끝까지');
+      final form = vm.segmentForms[3];
+      expect(
+          (form.startCtl.text, form.endCtl.text), ('00:06.550', '05:00.000'));
+      expect(find.text('영상 끝까지'), findsNothing);
+      // 영상 끝에서 더한 줄은 더 갈 데가 없다.
+      await tapLabel(tester, '+ 추가');
+      expect(find.text('영상 끝까지'), findsNothing);
+    });
+
+    testWidgets('새 줄이 다른 구간 위면 옮기지 않고 알린다', (tester) async {
+      await open(tester, player: _Player(3000));
+      await tapLabel(tester, '+ 추가');
+      await tapLabel(tester, 'A');
+      expect(originals(), ['one', 'two', 'three', '']);
+      expect(find.text('구간 #2 시각과 겹쳐요. 그 구간을 나누거나 줄여 주세요.'), findsOneWidget);
+      expect(vm.segmentForms[3].startCtl.text, '00:03.000');
+    });
   });
 }

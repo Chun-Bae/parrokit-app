@@ -7,13 +7,15 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/content/my_sentence_store.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
+import 'package:parrokit/core/shared/utils/system_settings.dart';
 import 'package:parrokit/core/shared/widgets/speak_controls.dart'
-    show ttsNoVoiceHint;
+    show ttsNoVoiceHint, ttsVoiceNotDownloadedHint, voiceDownloadLabel;
 import 'package:parrokit/features/home/dashboard/presentation/stage_preview_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   setUp(() async {
+    StageMemory.forgetAll();
     SharedPreferences.setMockInitialValues(
         {'parrokit.speaking.auto_listen.v1.guest': false});
     MySentenceStore.cloud = null;
@@ -36,8 +38,8 @@ void main() {
       home: const MediaQuery(
         data: MediaQueryData(disableAnimations: true),
         child: Scaffold(
-          body: SingleChildScrollView(
-              child: StagePreviewScreen(embedded: true)),
+          body:
+              SingleChildScrollView(child: StagePreviewScreen(embedded: true)),
         ),
       ),
     ));
@@ -56,24 +58,73 @@ void main() {
     await open(tester);
     await turnOnListening(tester);
     expect(find.text(ttsNoVoiceHint), findsOneWidget);
+
+    // 받는 화면으로 바로 갈 수 있다(손님 눈 목록 43 '터3', 12-27).
+    final opened = <String>[];
+    tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(systemSettingsChannel, (call) async {
+      opened.add(call.method);
+      return true;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(systemSettingsChannel, null));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text(voiceDownloadLabel));
+    expect(opened, ['openVoiceDownload']);
   });
 
-  testWidgets('같은 언어로 되풀이해서 알리지는 않는다', (tester) async {
+  testWidgets('다음 문장으로 넘어가도 되풀이하지 않고, 듣기를 다시 켜면 또 알린다', (tester) async {
     await open(tester);
     await turnOnListening(tester);
     expect(find.text(ttsNoVoiceHint), findsOneWidget);
 
-    // 첫 안내를 치운다.
-    await tester.tap(find.byTooltip('듣기 모드 끄기'));
-    await tester.pump();
+    // 첫 안내를 치우고 다음 문장으로 넘긴다.
     scaffoldMessengerKey.currentState!.removeCurrentSnackBar();
     await tester.pump();
     expect(find.text(ttsNoVoiceHint), findsNothing);
 
-    // 껐다 켜도(=다시 말하려 해도) 같은 말을 또 띄우지 않는다.
-    await turnOnListening(tester);
+    await tester.tap(find.byTooltip('다음 문장'));
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text(ttsNoVoiceHint), findsNothing);
+
+    await tester.tap(find.byTooltip('듣기 모드 끄기'));
+    await tester.pump();
+    await turnOnListening(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text(ttsNoVoiceHint), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  // 구글 음성은 받지 않은 언어도 '있다'고 답하고, 인터넷이 없으면 읽기를 시작한
+  // 뒤에 실패만 온다. 전에는 앵무새가 입만 움직이고 까닭을 말하지 않았다(손님 눈
+  // 목록 26 '노2', 12-25).
+  testWidgets('음성을 아직 못 받아 읽기에 실패하면 한 번 알린다', (tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+            const MethodChannel('flutter_tts'),
+            (call) async => switch (call.method) {
+                  'isLanguageAvailable' => true,
+                  'isLanguageInstalled' => false,
+                  _ => 1,
+                });
+    Future<void> fail() async {
+      await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .handlePlatformMessage(
+        'flutter_tts',
+        const StandardMethodCodec().encodeMethodCall(const MethodCall(
+            'speak.onError', 'Error from TextToSpeech (speak) - -7')),
+        (_) {},
+      );
+      await tester.pump();
+      await tester.pump();
+    }
+
+    await open(tester);
+    await turnOnListening(tester);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text(ttsVoiceNotDownloadedHint), findsNothing);
+    await fail();
+    expect(find.text(ttsVoiceNotDownloadedHint), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

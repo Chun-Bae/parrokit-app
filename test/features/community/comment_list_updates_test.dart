@@ -106,7 +106,7 @@ void main() {
     expect(repo.calls, ['add q2 question']);
     expect(countOf('q2'), 8);
     expect(countOf('q1'), 4);
-    expect(provider.currentPostComments.last.id, 'new');
+    expect(provider.commentsOf('q2').last.id, 'new');
   });
 
   test('지운 댓글은 고치지 않는다', () async {
@@ -114,7 +114,7 @@ void main() {
 
     expect(ok, isFalse);
     expect(repo.calls, isEmpty);
-    expect(provider.currentPostComments.first.content, '글 gone');
+    expect(provider.commentsOf('q2').first.content, '글 gone');
   });
 
   test('고친 글은 그 댓글에만 들어간다', () async {
@@ -122,7 +122,7 @@ void main() {
 
     expect(ok, isTrue);
     expect(repo.calls, ['update live 고친 글']);
-    expect([for (final c in provider.currentPostComments) c.content],
+    expect([for (final c in provider.commentsOf('q2')) c.content],
         ['글 gone', '고친 글']);
   });
 
@@ -133,8 +133,8 @@ void main() {
     final ok = await provider.deleteComment('q2', 'b');
 
     expect(ok, isTrue);
-    expect([for (final c in provider.currentPostComments) c.isDeleted],
+    expect([for (final c in provider.commentsOf('q2')) c.isDeleted],
         [false, true]);
-    expect(provider.currentPostComments.last.content, deletedCommentContent);
+    expect(provider.commentsOf('q2').last.content, deletedCommentContent);
   });
 }

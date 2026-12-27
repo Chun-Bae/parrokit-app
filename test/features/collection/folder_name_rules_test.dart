@@ -13,23 +13,35 @@ void main() {
     expect(folderNameBlockedReason(''), '폴더 이름을 적어 주세요.');
     expect(folderNameBlockedReason('   '), '폴더 이름을 적어 주세요.');
     expect(folderNameBlockedReason('영어/회화'), contains("'/'"));
-    expect(
-        folderNameBlockedReason('일상회화',
-            renaming: true, initialName: '일상회화'),
+    expect(folderNameBlockedReason('일상회화', renaming: true, initialName: '일상회화'),
         contains('그대로'));
   });
 
   test('쓸 수 있는 이름이면 막지 않는다', () {
     expect(folderNameBlockedReason('일상회화'), isNull);
-    expect(
-        folderNameBlockedReason('새 이름',
-            renaming: true, initialName: '일상회화'),
+    expect(folderNameBlockedReason('새 이름', renaming: true, initialName: '일상회화'),
         isNull);
     // 앞뒤 공백만 다른 것은 그대로로 본다.
     expect(
-        folderNameBlockedReason(' 일상회화 ',
-            renaming: true, initialName: '일상회화'),
+        folderNameBlockedReason(' 일상회화 ', renaming: true, initialName: '일상회화'),
         contains('그대로'));
+  });
+
+  // 전에는 'QA'가 있는데 'qa'가 또 만들어졌다(손님 눈 목록 38 '헤2').
+  test('같은 자리에 있는 이름은 대소문자만 달라도 막고, 있는 이름을 말한다', () {
+    const taken = ['QA', '여행'];
+    expect(folderNameBlockedReason('여행', taken: taken), "'여행' 폴더가 이미 있어요.");
+    expect(folderNameBlockedReason(' qa ', taken: taken), "'QA' 폴더가 이미 있어요.");
+    expect(folderNameBlockedReason('여행 2', taken: taken), isNull);
+    expect(
+        folderNameBlockedReason('qa',
+            renaming: true, initialName: 'QA', taken: taken),
+        isNull,
+        reason: '자기 이름의 대소문자만 고친다');
+    expect(
+        folderNameBlockedReason('qa',
+            renaming: true, initialName: '여행', taken: taken),
+        "'QA' 폴더가 이미 있어요.");
   });
 
   test('폴더 창은 꺼진 채 두지 않고 까닭을 적는다', () {
@@ -46,6 +58,7 @@ void main() {
     // 바텀시트라 토스트는 가려진다. 시트 안에 적는다(5차 369).
     expect(code, contains("ValueKey('import-pick-hint')"));
     expect(code, contains('_showPickHint = true'));
-    expect(code.contains('onPressed: _selected.isEmpty ? null : _start'), isFalse);
+    expect(
+        code.contains('onPressed: _selected.isEmpty ? null : _start'), isFalse);
   });
 }

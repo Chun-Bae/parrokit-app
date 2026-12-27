@@ -58,3 +58,19 @@ String displayNotificationBody(String body, String boardType) {
 /// 같은 파일에 둬서 다음에 또 갈리지 않게 한다.
 const String voteEndPrefTitle = '참여한 투표 마감';
 const String voteEndPrefSubtitle = '내가 참여한 투표가 마감돼 결과가 나오면';
+
+/// 읽지 않은 알림 수를 적는 말. 알림 화면 윗줄과 커뮤니티 탭의 종이 같이 쓴다.
+///
+/// 종 위의 수는 '3'처럼 숫자만 그려서, 화면 읽기(TalkBack)가 '알림' 단추 다음에
+/// 뜻 없는 '3'을 따로 읽었다(손님 눈 목록 9 '쿠', 12-24). 종에는 이 말을 붙인다.
+String unreadNotificationsLabel(int count) => '읽지 않은 알림 $count개';
+
+/// 커뮤니티 탭의 종 단추 이름. 안 읽은 것이 있으면 그 수를 붙인다.
+String communityBellLabel(int unread) =>
+    unread > 0 ? '알림, ${unreadNotificationsLabel(unread)}' : '알림';
+
+/// 화면 읽기가 읽지 않은 알림 줄에서 읽어 주는 말.
+///
+/// 읽지 않은 알림은 굵은 제목·작은 점·옅은 바탕으로만 갈려서, 화면을 못 보면
+/// 읽은 것과 구별할 길이 없었다(같은 날).
+const String unreadNotificationMark = '읽지 않음';

@@ -46,13 +46,6 @@ Future<UserProvider> createUserProvider() async {
   }
 }
 
-// IAP provider를 생성하고 결제 상태를 초기화한다.
-Future<IapProvider> createIapProvider() async {
-  final iapProvider = IapProvider();
-  await iapProvider.init();
-  return iapProvider;
-}
-
 // IAP 상태를 반영한 광고 provider를 생성한다.
 AdProvider createAdProvider({required IapProvider iapProvider}) {
   final adRepository = ShortsAdRepository();

@@ -20,12 +20,13 @@ void main() {
           isTrue);
     });
 
-    test('발음이 비어도 빈 칸으로 본다', () {
+    // 발음은 없어도 저장된다(12-24).
+    test('발음만 비면 빈 칸으로 보지 않는다', () {
       expect(
           draftHasBlankFields(const [
             SegmentInput(original: 'Hello', pron: '', ko: '안녕'),
           ]),
-          isTrue);
+          isFalse);
     });
 
     test('셋이 다 차 있으면 아니다', () {
@@ -67,7 +68,7 @@ void main() {
     test('빈 공백만 있는 것도 빈 칸이다', () {
       expect(
           draftHasBlankFields(const [
-            SegmentInput(original: 'Hello', pron: '  ', ko: '안녕'),
+            SegmentInput(original: 'Hello', pron: '헬로', ko: '  '),
           ]),
           isTrue);
     });
@@ -86,7 +87,7 @@ void main() {
     test('빈 칸이 있으면 채워야 저장된다고 말한다', () {
       final text = captionDraftToast(charged: 1, hasBlank: true);
       expect(text, contains('1패롯 소모'));
-      expect(text, contains('해석·발음이 빈 구간이 있어요'));
+      expect(text, contains('해석이 빈 구간이 있어요'));
       expect(text, contains('저장'));
     });
   });

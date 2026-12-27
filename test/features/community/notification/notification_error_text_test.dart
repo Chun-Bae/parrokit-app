@@ -4,6 +4,10 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/core/shared/utils/action_failed_text.dart';
+import 'package:parrokit/core/shared/utils/has_internet.dart';
+import 'package:parrokit/core/shared/utils/network_error.dart';
+import 'package:parrokit/core/shared/widgets/load_failed_state.dart';
 import 'package:parrokit/features/community/notification/domain/entities/community_notification_item.dart';
 import 'package:parrokit/features/community/notification/presentation/notification_error_text.dart';
 import 'package:parrokit/features/community/notification/presentation/providers/community_notification_provider.dart';
@@ -20,14 +24,21 @@ class _EmptyProvider extends ChangeNotifier
   List<CommunityNotificationItem> get notifications => const [];
 
   @override
-  String? get errorMessage => null;
+  String? get errorMessage => failed ? offlineMessage : null;
+
+  bool failed = false;
+
+  @override
+  bool get loadFailed => failed;
+
+  @override
+  bool get failedOffline => failed;
 
   @override
   Future<void> refresh() async => refreshCount++;
 
   @override
-  dynamic noSuchMethod(Invocation invocation) =>
-      super.noSuchMethod(invocation);
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void main() {
@@ -44,8 +55,8 @@ void main() {
   test('인터넷이 끊긴 것이면 그렇게 말한다', () {
     const offline = '[cloud_firestore/unavailable] Failed to get document '
         'because the client is offline.';
-    expect(notificationErrorText(NotificationJob.load, offline),
-        contains('인터넷'));
+    expect(
+        notificationErrorText(NotificationJob.load, offline), contains('인터넷'));
     expect(notificationErrorText(NotificationJob.delete, offline),
         contains('인터넷'));
   });
@@ -85,5 +96,32 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(provider.refreshCount, 1);
+  });
+
+  // 손님 눈 목록 28 '포2': 지하철 터널에서 열면 '알림이 없어요'라고 했다.
+  testWidgets('못 불러왔으면 알림이 없다고 하지 않고, 인터넷이 돌아오면 스스로 다시 부른다', (tester) async {
+    var online = false;
+    final original = internetLookup;
+    internetLookup = () async => online;
+    addTearDown(() => internetLookup = original);
+
+    final provider = _EmptyProvider()..failed = true;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: CommunityNotificationListSection(provider: provider),
+      ),
+    ));
+    expect(find.text('알림이 없어요.'), findsNothing);
+    expect(find.text(loadFailedMessage), findsOneWidget);
+
+    await tester.pump(LoadFailedState.checkEvery);
+    expect(provider.refreshCount, 0, reason: '아직 끊겨 있다');
+
+    online = true;
+    await tester.pump(LoadFailedState.checkEvery);
+    await tester.pump();
+    expect(provider.refreshCount, 1);
+
+    await tester.pumpWidget(const SizedBox());
   });
 }

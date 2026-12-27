@@ -16,9 +16,11 @@ String _code() => File(_card)
     .join('\n');
 
 void main() {
-  test("A·B 아래 글은 '추가'가 아니라 '지금'이다", () {
+  // '지금'은 옆 숫자가 시작인지 끝인지 말하지 않았다(12-26).
+  test("A·B 아래 글은 '추가'가 아니라 '시작'·'끝'이다", () {
     final code = _code();
-    expect(code, contains("'지금'"));
+    expect(code, contains("caption: '시작'"));
+    expect(code, contains("caption: '끝'"));
     expect(code.contains("          '추가',"), isFalse);
   });
 

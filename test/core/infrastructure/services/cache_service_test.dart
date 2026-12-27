@@ -68,7 +68,8 @@ void main() {
     temp.deleteSync(recursive: true);
     cache.sizeBytes.value = 99;
     expect(await cache.getCacheSize(), 0);
-    expect(cache.sizeBytes.value, 99, reason: '재기는 없는 폴더에서 칸을 안 바꾼다');
+    expect(cache.sizeBytes.value, 0, reason: '없으면 0이다. 예전 크기를 두지 않는다');
+    cache.sizeBytes.value = 99;
     expect(await cache.clearCache(), 0);
     expect(cache.sizeBytes.value, 0, reason: '지우기는 0으로 적는다');
   });

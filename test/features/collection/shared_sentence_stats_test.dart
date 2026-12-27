@@ -36,6 +36,26 @@ void main() {
         reason: '목록 카드와 상세 둘 다');
   });
 
+  // 화면 읽기에는 숫자가 '0', '1'로만 나왔다. 안드로이드는 툴팁 글을 이름에
+  // 넣지 않는다(손님 눈 목록 6 '노', 12-24 에뮬레이터).
+  test('숫자에 무슨 수인지 이름을 붙인다', () {
+    expect(likeCountLabel(0), '좋아요 0');
+    expect(importCountLabel(3), '가져간 사람 수 3');
+    final code = _code();
+    expect(
+        RegExp(r'semanticsLabel:\s*likeCountLabel\(').allMatches(code).length,
+        3,
+        reason: '둘러보기 카드, 보관함 가로 줄 카드, 상세');
+    expect(
+        RegExp(r'semanticsLabel:\s*importCountLabel\(').allMatches(code).length,
+        2,
+        reason: '둘러보기 카드와 상세');
+    final home = File('lib/features/home/dashboard/presentation/widgets/'
+            'trending_sentences_preview.dart')
+        .readAsStringSync();
+    expect(home, contains('semanticsLabel: likeCountLabel('));
+  });
+
   test('상세가 가져오기 버튼 위에 그 줄을 보여 준다', () {
     final code = _code();
     expect(code, contains('detail-import-line'));

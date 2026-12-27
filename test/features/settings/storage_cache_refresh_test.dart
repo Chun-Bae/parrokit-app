@@ -54,6 +54,40 @@ class _Clips extends ChangeNotifier implements ClipProvider {
     return [...items];
   }
 
+  /// 서버에만 있고 아직 안 받은 것.
+  List<ClipItem> notKept = [];
+
+  @override
+  ({int done, int total})? keepProgress;
+
+  @override
+  bool isKeepStopping = false;
+
+  @override
+  Future<List<ClipItem>> fetchServerOnlyClips() async => notKept;
+
+  @override
+  Future<void> keepOnDevice(Iterable<int> clipIds) async {
+    calls.add('keep ${clipIds.join(',')}');
+    keepProgress = (done: 0, total: clipIds.length);
+    notifyListeners();
+  }
+
+  @override
+  void stopKeeping() {
+    calls.add('stop');
+    isKeepStopping = true;
+    notifyListeners();
+  }
+
+  void finishKeeping() {
+    items = [...items, ...notKept];
+    notKept = [];
+    keepProgress = null;
+    isKeepStopping = false;
+    notifyListeners();
+  }
+
   @override
   Future<void> refreshStorageUsage() async => calls.add('usage');
 

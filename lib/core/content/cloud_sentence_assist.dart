@@ -4,7 +4,9 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb;
 import 'package:flutter/foundation.dart';
 
+import 'kst_day.dart';
 import 'sentence_assist.dart';
+import 'package:parrokit/core/shared/utils/new_day_on_resume.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
 
 /// 이 부름이 예문 한도를 쓰는지(5차 517).
@@ -20,10 +22,7 @@ bool assistCallWantsExamples(Map<String, Object> data) {
 
 /// 서버가 날을 가르는 기준(sentenceAssist.ts의 todayKst). 한도는 한국
 /// 자정에 새로 찬다.
-String _todayKst() {
-  final kst = DateTime.now().toUtc().add(const Duration(hours: 9));
-  return '${kst.year}-${kst.month}-${kst.day}';
-}
+String _todayKst() => kstDayKey(newDayClock());
 
 /// 서버 함수 `suggestSentenceInfo`(Gemini 2.5 Flash-Lite)를 부르는 도우미.
 /// 두 기능이 같은 하루 횟수를 나눠 쓰고, 남은 횟수는 응답으로 받는다.
@@ -51,14 +50,29 @@ class CloudSentenceAssist extends ChangeNotifier implements SentenceAssist {
   int? _exampleCredits;
   int? _assistCredits;
 
+  /// 채우기에 보낼 수 있는 글자 수. 서버가 알려 주지 않으면 null.
+  int? _maxTextLength;
+
+  /// 글자 수를 알려 주지 않는 예전 서버가 받는 길이. 넘는 글은 말없이 앞부분만
+  /// 보고 뜻을 지었다. 문장은 200자까지 적을 수 있어, 뒤쪽 뜻이 빠진 채 채워졌다
+  /// (손님 눈 목록 31 '그2').
+  static const _oldServerTextLength = 80;
+
+  /// 남은 횟수는 받은 날에만 맞다. 자정이 지나면 모르는 것으로 친다.
+  ///
+  /// 전에는 어제 다 쓴 사람이 다음 날 열면, 서버가 새 횟수를 알려 줄 때까지
+  /// '오늘 횟수를 다 썼어요'로 단추가 막혀 있었다. 인터넷이 끊겨 못 물어보면
+  /// 내내 그랬다(손님 눈 목록 31 '르2', 12-26).
+  bool get _isToday => _fetchedDate == _todayKst();
+
   @override
-  int? get remainingToday => _remainingToday;
+  int? get remainingToday => _isToday ? _remainingToday : null;
 
   @override
   int? get dailyLimit => _dailyLimit;
 
   @override
-  int? get examplesRemainingToday => _examplesRemainingToday;
+  int? get examplesRemainingToday => _isToday ? _examplesRemainingToday : null;
 
   @override
   int? get exampleDailyLimit => _exampleDailyLimit;
@@ -104,7 +118,7 @@ class CloudSentenceAssist extends ChangeNotifier implements SentenceAssist {
     final at = _fetchedAt;
     if (at == null || _fetchedDate != _todayKst()) return false;
     if (_fetchedUid != _uid) return false;
-    return DateTime.now().difference(at) < usageFresh;
+    return newDayClock().difference(at) < usageFresh;
   }
 
   /// 받아 둔 숫자를 버린다. 다음 [refreshUsage]는 서버에 다시 묻는다.
@@ -115,10 +129,20 @@ class CloudSentenceAssist extends ChangeNotifier implements SentenceAssist {
     _fetchedAt = null;
   }
 
+  /// 어제 받은 횟수를 버리고 오늘 것을 적을 채비를 한다. 한쪽 횟수만 새로
+  /// 알게 됐을 때 다른 쪽의 어제 수가 오늘 것으로 되살아나지 않게 한다.
+  void _dropYesterday() {
+    if (_isToday) return;
+    _remainingToday = null;
+    _examplesRemainingToday = null;
+    _fetchedDate = _todayKst();
+    _fetchedAt = null;
+  }
+
   /// 지금 받은 숫자가 누구 것이고 언제 것인지 적어 둔다.
   void _mark() {
     _fetchedDate = _todayKst();
-    _fetchedAt = DateTime.now();
+    _fetchedAt = newDayClock();
     _fetchedUid = _uid;
   }
 
@@ -165,6 +189,7 @@ class CloudSentenceAssist extends ChangeNotifier implements SentenceAssist {
       final body = result.data;
       if (body is! Map) throw StateError('unexpected response');
       final map = Map<String, dynamic>.from(body);
+      _dropYesterday();
       final remaining = map['remainingToday'];
       if (remaining is num) _remainingToday = remaining.toInt();
       final limit = map['dailyLimit'];
@@ -181,6 +206,8 @@ class CloudSentenceAssist extends ChangeNotifier implements SentenceAssist {
       // 있고, 이 값은 '하루 한도와 따로 가진 것'을 따로 보여 줄 때 쓴다.
       final credits = map['exampleCredits'];
       if (credits is num) _exampleCredits = credits.toInt();
+      final maxText = map['maxTextLength'];
+      if (maxText is num) _maxTextLength = maxText.toInt();
       final assistCredits = map['assistCredits'];
       if (assistCredits is num) _assistCredits = assistCredits.toInt();
       AppLogger.d('[assist] ${data['mode']} ok, remaining=$_remainingToday');
@@ -199,6 +226,7 @@ class CloudSentenceAssist extends ChangeNotifier implements SentenceAssist {
           // 부름이었으면 예문 쪽을 0으로 적는다. 전에는 늘 뜻·발음
           // 횟수를 0으로 적어서, 예문을 다 쓴 사람의 '뜻·발음 채우기'가
           // 멀쩡한데도 꺼지고, 정작 예문 단추는 열린 채로 남았다(5차 517).
+          _dropYesterday();
           if (wantsExamples) {
             // 서버가 거절했다는 것은 하루 몫도 사 둔 몫도 없다는 뜻이다.
             _examplesRemainingToday = 0;
@@ -241,6 +269,7 @@ class CloudSentenceAssist extends ChangeNotifier implements SentenceAssist {
     String pronunciation = '',
     bool word = false,
   }) async {
+    await _checkLength([text, translation, pronunciation]);
     final map = await _call({
       'mode': 'complete',
       'language': language,
@@ -254,6 +283,19 @@ class CloudSentenceAssist extends ChangeNotifier implements SentenceAssist {
       translation: map['translation'] as String?,
       pronunciation: map['pronunciation'] as String?,
     );
+  }
+
+  /// 재료가 서버가 받는 길이를 넘으면 부르기 전에 막는다. 맨 앞에 적힌 칸이
+  /// 재료다(원문 → 뜻 → 발음).
+  Future<void> _checkLength(List<String> fields) async {
+    final source = fields
+        .map((field) => field.trim())
+        .firstWhere((field) => field.isNotEmpty, orElse: () => '');
+    if (source.length <= _oldServerTextLength) return;
+    if (_maxTextLength == null) await refreshUsage();
+    // 서버에 못 물어봤으면 막지 않는다. 진짜 부름이 까닭을 말한다.
+    final max = _maxTextLength ?? (_usageFresh ? _oldServerTextLength : null);
+    if (max != null && source.length > max) throw SentenceAssistTooLong(max);
   }
 
   @override

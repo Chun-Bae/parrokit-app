@@ -3,7 +3,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:parrokit/core/content/word_grade.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/core/shared/widgets/sentence_affinity_bar.dart'
-    show affinityChipColors;
+    show affinityTextColor;
 
 /// 단어 목록 줄에 적는 등급. 문장 목록의 'Lv.2 익숙한'과 같은 모양(작은 점과
 /// 글자)이다(사용자 요청 2026-12-03).
@@ -14,7 +14,7 @@ class WordGradeLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (_, color) = affinityChipColors(grade.level);
+    final color = affinityTextColor(context, grade.level);
     return Row(mainAxisSize: MainAxisSize.min, children: [
       Container(
         width: 6,

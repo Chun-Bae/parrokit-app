@@ -11,6 +11,7 @@
 //
 // 실행: flutter test test/features/content_studio/metadata_inputs_section_test.dart
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:parrokit/core/shared/theme/app_theme.dart';
@@ -43,10 +44,13 @@ void main() {
 
   setUp(() => vm = _Vm());
 
-  Future<void> open(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(440, 1000);
+  Future<void> open(WidgetTester tester,
+      {double width = 440, double textScale = 1}) async {
+    tester.view.physicalSize = Size(width, 1000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = textScale;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await tester.pumpWidget(MaterialApp(
       theme: AppTheme.light,
       scaffoldMessengerKey: scaffoldMessengerKey,
@@ -82,10 +86,11 @@ void main() {
       expect(find.text(EditStrings.collectionHint), findsOneWidget);
     });
 
-    testWidgets('고른 길은 단계로 풀어 보여 준다', (tester) async {
-      vm.collectionNameCtl.text = ' 여행 / 일본 ';
+    testWidgets('고른 폴더를 적고 그 위의 길은 아래에 적는다', (tester) async {
+      vm.collectionNameCtl.text = ' 여행 / 일본 / 오사카 ';
       await open(tester);
 
+      expect(find.text('오사카'), findsOneWidget);
       expect(find.text('여행 › 일본'), findsOneWidget);
       expect(find.text(EditStrings.collectionHint), findsNothing);
     });
@@ -123,7 +128,8 @@ void main() {
 
       expect(vm.collectionNameCtl.text, '여행/일본');
       expect(find.text('폴더 고르기'), findsNothing);
-      expect(find.text('여행 › 일본'), findsOneWidget);
+      expect(find.text('일본'), findsOneWidget);
+      expect(find.text('여행'), findsOneWidget);
     });
 
     testWidgets('안 고르고 닫으면 골라 둔 폴더가 그대로다', (tester) async {
@@ -147,7 +153,22 @@ void main() {
       await tapKey(tester, 'confirm-new-folder');
 
       expect(vm.collectionNameCtl.text, '여행/유럽');
-      expect(find.text('여행 › 유럽'), findsOneWidget);
+      expect(find.text('유럽'), findsOneWidget);
+      expect(find.text('여행'), findsOneWidget);
+
+      // 첫 클립을 저장하기 전이라도 다시 열면 고른 채로 있고, 그 안에 또 만들 수
+      // 있다.
+      await openPicker(tester);
+      expect(
+          find.descendant(
+              of: find.byKey(const ValueKey('pick-folder-여행/유럽')),
+              matching: find.byIcon(Icons.check_rounded)),
+          findsOneWidget);
+      await tapKey(tester, 'new-folder-in-여행/유럽');
+      await tester.enterText(
+          find.byKey(const ValueKey('new-folder-name')), '파리');
+      await tapKey(tester, 'confirm-new-folder');
+      expect(vm.collectionNameCtl.text, '여행/유럽/파리');
     });
 
     testWidgets('맨 위에 새 폴더를 만들면 그 이름이 들어간다', (tester) async {
@@ -235,6 +256,48 @@ void main() {
       expect(find.text(EditStrings.duplicateTagMessage), findsNothing);
     });
 
+    // 하나 넣을 때마다 자판이 닫혀 칸을 다시 눌러야 했다(손님 눈 목록 39 '라3').
+    testWidgets('넣은 뒤에도 자판이 열려 있어 이어서 적고, 빈 칸에서 완료면 닫힌다', (tester) async {
+      await open(tester);
+      bool focused() => tester
+          .widget<TextField>(fieldOf(EditStrings.tagsLabel))
+          .focusNode!
+          .hasFocus;
+      await tester.showKeyboard(fieldOf(EditStrings.tagsLabel));
+      await type(tester, '풍경');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(focused(), isTrue);
+
+      await type(tester, '야경');
+      await tapKey(tester, 'caption-add-tag');
+      expect(vm.tags, ['풍경', '야경']);
+      expect(focused(), isTrue);
+
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(focused(), isFalse);
+      expect(vm.tags, hasLength(2));
+    });
+
+    testWidgets('#과 쉼표로 적은 태그는 나눠 붙이고, 대소문자만 다르면 겹친 것이다', (tester) async {
+      await open(tester);
+      await type(tester, '#가족, trip');
+      await tapKey(tester, 'caption-add-tag');
+      expect(vm.tags, ['가족', 'trip']);
+
+      await type(tester, 'Trip');
+      await tapKey(tester, 'caption-add-tag');
+      expect(vm.tags, ['가족', 'trip']);
+      expect(find.text(EditStrings.duplicateTagMessage), findsOneWidget);
+    });
+
+    testWidgets('빼기 단추는 어느 태그인지 읽어 준다', (tester) async {
+      vm.addTag('풍경');
+      await open(tester);
+      expect(find.byTooltip('풍경 태그 빼기'), findsOneWidget);
+    });
+
     testWidgets('태그의 x를 누르면 그 태그만 지운다', (tester) async {
       for (final tag in ['풍경', '야경', '성']) {
         vm.addTag(tag);
@@ -249,6 +312,48 @@ void main() {
 
       expect(vm.tags, ['풍경', '성']);
       expect(find.widgetWithText(Chip, '야경'), findsNothing);
+    });
+  });
+
+  // 너비 320dp에 큰 글씨(1.3배)면 흐린 안내 글이 '눌러서 폴더 고…', '클립 제목을
+  // 적어 주…', '태그를 적…'으로 잘렸다(손님 눈 목록 15 '히', 12-24 에뮬레이터 —
+  // 실제 화면은 양옆 여백 16씩이 있어 여기서는 288로 잰다).
+  group('좁고 글씨가 클 때의 안내 글', () {
+    for (final hint in [
+      EditStrings.collectionHint,
+      EditStrings.clipTitleHint,
+      EditStrings.tagsHint,
+    ]) {
+      testWidgets('자르지 않고 줄여서 다 보인다: $hint', (tester) async {
+        await open(tester, width: 288, textScale: 1.3);
+        expect(tester.takeException(), isNull);
+
+        final text = find.text(hint);
+        final paragraph = tester.renderObject<RenderParagraph>(text);
+        expect(paragraph.didExceedMaxLines, isFalse, reason: '…으로 잘렸다');
+        expect(paragraph.size.height, lessThan(40), reason: '두 줄로 꺾였다');
+        // 줄어든 글이 제 칸 안에 다 들어 있다.
+        final row = tester
+            .getRect(find.ancestor(of: text, matching: find.byType(Row)).first);
+        expect(tester.getRect(text).right, lessThanOrEqualTo(row.right + 0.5));
+        expect(tester.getRect(text).left, greaterThanOrEqualTo(row.left));
+      });
+    }
+
+    testWidgets('넓으면 안내 글 크기는 전과 같다', (tester) async {
+      await open(tester);
+      for (final hint in [
+        EditStrings.collectionHint,
+        EditStrings.clipTitleHint,
+        EditStrings.tagsHint,
+      ]) {
+        final text = find.text(hint);
+        expect(
+            tester.getRect(text).width,
+            closeTo(
+                tester.renderObject<RenderParagraph>(text).size.width, 0.01),
+            reason: hint);
+      }
     });
   });
 }

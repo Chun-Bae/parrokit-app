@@ -167,4 +167,45 @@ void main() {
     expect(await cloud.add('u1', _word('APPLE')), isFalse);
     expect((await firestore.collection('words').get()).docs, hasLength(1));
   });
+
+  test('한꺼번에 올려도 넣은 때가 그대로 남는다(차례가 안 섞인다)', () async {
+    final firestore = FakeFirebaseFirestore();
+    final cloud = FirestoreWordCloud(firestore: firestore);
+    final base = DateTime(2026, 12, 24, 2);
+
+    await cloud.addAll('me', [
+      for (var i = 0; i < 450; i++)
+        MyWord(
+          id: 'w$i',
+          language: '영어',
+          word: 'word$i',
+          addedAt: base.add(Duration(microseconds: i)),
+        ),
+    ]);
+
+    final words = await cloud.load('me')
+      ..sort((a, b) => a.addedAt!.compareTo(b.addedAt!));
+    expect([for (final w in words) w.word],
+        [for (var i = 0; i < 450; i++) 'word$i']);
+  });
+
+  // 파일·백업 불러오기가 쓴다(손님 눈 목록 3 '더', 12-24).
+  test('한꺼번에 올리면 하나씩 올린 것과 같은 문서가 생기고 거절된 것은 없다', () async {
+    final firestore = FakeFirebaseFirestore();
+    final cloud = FirestoreWordCloud(firestore: firestore);
+
+    final rejected = await cloud.addAll('me', [
+      MyWord(id: 'a', language: '영어', word: 'first', meaning: '첫째'),
+      MyWord(id: 'b', language: '영어', word: 'second', pronunciation: '세컨드'),
+    ]);
+
+    expect(rejected, isEmpty);
+    final words = await cloud.load('me');
+    expect({for (final w in words) w.word}, {'first', 'second'});
+    expect(words.firstWhere((w) => w.word == 'first').meaning, '첫째');
+    expect(words.firstWhere((w) => w.word == 'second').pronunciation, '세컨드');
+    final raw = (await firestore.collection('words').get()).docs.first.data();
+    expect(raw['ownerId'], 'me');
+    expect(raw['createdAt'], isNotNull);
+  });
 }

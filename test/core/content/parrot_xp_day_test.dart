@@ -8,6 +8,8 @@
 // 실행: flutter test test/core/content/parrot_xp_day_test.dart
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/content/parrot_xp_day.dart';
+import 'package:parrokit/core/content/practice_calendar.dart';
+import 'package:parrokit/core/content/speaking_xp.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -27,6 +29,25 @@ void main() {
         {ParrotXpDay.key('tester'): '[1, 2]'});
 
     expect(await markDailyGoalToday('tester', now: now), isTrue);
+  });
+
+  // 전에는 홈에만 있어서 보관함에서 목표를 채운 사람은 못 받았다(12-26).
+  test('오늘 목표를 채운 그때 한 번만 준다', () async {
+    SharedPreferences.setMockInitialValues({});
+    final gains = <int>[];
+    for (var i = 0; i < 7; i++) {
+      final data = await PracticeCalendar.recordOne('me', now: now);
+      gains.add(await grantDailyGoalXp('me', data, now: now));
+    }
+    expect(gains, [0, 0, 0, 0, dailyGoalXp, 0, 0]);
+    expect(await loadParrotXp('me'), dailyGoalXp);
+
+    final next = now.add(const Duration(days: 1));
+    for (var i = 0; i < 5; i++) {
+      final data = await PracticeCalendar.recordOne('me', now: next);
+      gains.add(await grantDailyGoalXp('me', data, now: next));
+    }
+    expect(gains.last, dailyGoalXp, reason: '다음 날에는 또 준다');
   });
 
   test('계정마다 따로 센다', () async {

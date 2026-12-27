@@ -52,9 +52,8 @@ class _MemoryDrive extends GoogleDriveStorageService {
   }
 
   @override
-  Future<void> deleteFile(String fileId) async {
-    files.removeWhere((_, v) => v.$1 == fileId);
-  }
+  Future<void> deleteJsonFile(String storagePath) async =>
+      files.remove(storagePath);
 }
 
 void main() {
@@ -112,5 +111,16 @@ void main() {
     await a.deleteCollection(japan.id);
     await b.reconcileCloudAfterClips();
     expect(await names(dbB), {'여행/미국'});
+  });
+
+  // 파일이 있으면 있는 폴더다. 전에는 내용을 못 읽어도 '지워졌다'로 봤다
+  // (안드로이드 점검 210번).
+  test('내용을 못 읽은 폴더 파일은 지워진 것이 아니다', () async {
+    await a.createCollection('여행/일본', 'gdrive');
+    await b.pullCloud();
+    final path = drive.files.keys.single;
+    drive.files[path] = (drive.files[path]!.$1, '{깨진 글');
+    expect(await b.reconcileCloudAfterClips(), 0);
+    expect(await names(dbB), {'여행/일본'});
   });
 }

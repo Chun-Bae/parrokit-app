@@ -86,6 +86,19 @@ void main() {
     expect(matches.single.kind, ClipMatchKind.contains);
   });
 
+  test('일본어·중국어는 세 글자 문장도 포함으로 찾는다', () {
+    for (final (mine, line) in [
+      ('你好吗？', '嗨，你好吗？我很好。'),
+      ('大丈夫？', 'ねえ、大丈夫？顔色が悪いよ。'),
+    ]) {
+      expect(matchClipSegments(mine, [seg(line)]).single.kind,
+          ClipMatchKind.contains,
+          reason: mine);
+    }
+    expect(matchClipSegments('我很', [seg('我很好。')]), isEmpty);
+    expect(matchClipSegments('Yes', [seg('Yes, I am fine')]), isEmpty);
+  });
+
   test('같은 클립의 같은 구간 중복은 한 번만, 개수는 제한한다', () {
     final dup = matchClipSegments('Hello there', [
       seg('Hello there', start: 500),

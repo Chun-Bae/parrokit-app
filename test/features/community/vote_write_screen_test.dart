@@ -19,10 +19,12 @@ import 'package:provider/provider.dart';
 import 'package:parrokit/features/community/shared/presentation/comment_input_text.dart';
 import 'package:parrokit/core/infrastructure/services/firebase/firebase_user_service.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
+import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/data/models/post.dart';
 import 'package:parrokit/data/models/user.dart';
+import 'package:parrokit/features/community/notification/presentation/providers/community_notification_provider.dart';
 import 'package:parrokit/features/community/shared/presentation/community_error_text.dart';
 import 'package:parrokit/features/community/shared/presentation/write_blocked_reason.dart';
 import 'package:parrokit/features/community/shell/data/repositories/community_repository.dart';
@@ -76,13 +78,31 @@ class _Images extends CommunityImageService {
   Future<void> deleteImagesQuietly(Iterable<String> imageUrls) async {}
 }
 
+/// 알림 허락을 물었는지만 센다(안드로이드 점검 197번).
+class _Notifications extends ChangeNotifier
+    implements CommunityNotificationProvider {
+  int asked = 0;
+
+  @override
+  Future<void> askAfterWrite() async => asked++;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// 항목마다 붙는 빼기 단추. 화면 읽기가 어느 것인지 알게 번호까지 이름이다.
+final _removeOption = find.byWidgetPredicate(
+    (w) => w is IconButton && RegExp(r'^항목 \d 빼기$').hasMatch(w.tooltip ?? ''));
+
 void main() {
   late _User user;
   late _Repo repo;
   late CommunityProvider community;
+  late _Notifications notifications;
 
   setUp(() {
     user = _User();
+    notifications = _Notifications();
     repo = _Repo();
     community = CommunityProvider(
       repository: repo,
@@ -100,6 +120,8 @@ void main() {
       providers: [
         ChangeNotifierProvider<UserProvider>.value(value: user),
         ChangeNotifierProvider<CommunityProvider>.value(value: community),
+        ChangeNotifierProvider<CommunityNotificationProvider>.value(
+            value: notifications),
       ],
       child: MaterialApp(
         theme: AppTheme.light,
@@ -166,11 +188,65 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  // 힌트가 진한 회색이라 이미 적힌 글처럼 보였다(손님 눈 목록 28 '구2', 12-26).
+  testWidgets('빈 칸의 힌트는 게시판·질문 쓰기처럼 흐리다', (tester) async {
+    await open(tester);
+    final faint =
+        tester.element(find.byType(VoteWriteScreen)).tokens.textDisabled;
+    final fields = tester.widgetList<TextField>(find.byType(TextField));
+    expect(fields, hasLength(4));
+    for (final field in fields) {
+      expect(field.decoration?.hintStyle?.color, faint,
+          reason: field.decoration?.hintText);
+      expect(field.style?.color, isNot(faint));
+    }
+  });
+
+  // 한 줄로 두면 앞부분이 왼쪽으로 밀려 나가, 올리기 전에 다시 읽을 수 없었다
+  // (손님 눈 목록 42 '머3', 12-27 에뮬레이터).
+  testWidgets('긴 제목과 항목은 접혀서 다 보인다', (tester) async {
+    await open(tester);
+    double height(int index) =>
+        tester.getSize(find.byType(TextField).at(index)).height;
+    final title = height(0), option = height(2);
+    await tester.enterText(find.byType(TextField).at(0),
+        'Which one helps your English more these days, movies or books?');
+    await writeOption(
+        tester, 0, 'Watching a whole movie without any subtitles at all\n');
+    expect(height(0), greaterThan(title));
+    expect(height(2), greaterThan(option));
+    // 줄바꿈 글자는 들어가지 않는다.
+    expect(find.text('Watching a whole movie without any subtitles at all'),
+        findsOneWidget);
+  });
+
+  testWidgets('같은 항목이 둘이면 까닭을 적고 올리지 않는다', (tester) async {
+    await open(tester);
+    await writeAll(tester, options: ['미드', ' 미드']);
+    expect(find.text(writeSameOptionsMessage), findsOneWidget);
+    await submit(tester);
+    expect(repo.added, isEmpty);
+
+    await writeOption(tester, 1, '영드');
+    expect(find.byKey(const ValueKey('vote-blocked-reason')), findsNothing);
+  });
+
+  testWidgets('마감을 고르러 가면 자판이 내려가고 다시 올라오지 않는다', (tester) async {
+    await open(tester);
+    await tester.tap(find.byType(TextField).at(2));
+    await tester.pump();
+    expect(tester.testTextInput.isVisible, isTrue);
+    await rollDeadline(tester, 2);
+    await tester.tap(find.widgetWithText(CupertinoButton, '완료'));
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isFalse);
+  });
+
   group('항목 넣고 빼기', () {
     testWidgets('두 칸으로 시작하고, 그때는 뺄 수 없다', (tester) async {
       await open(tester);
       expect(optionCount(tester), minVoteOptions);
-      expect(find.byTooltip('항목 빼기'), findsNothing);
+      expect(_removeOption, findsNothing);
       expect(find.text('항목 추가하기'), findsOneWidget);
     });
 
@@ -182,7 +258,7 @@ void main() {
       }
       expect(find.text('항목 추가하기'), findsNothing);
       // 둘을 넘으면 칸마다 빼는 단추가 붙는다.
-      expect(find.byTooltip('항목 빼기'), findsNWidgets(maxVoteOptions));
+      expect(_removeOption, findsNWidgets(maxVoteOptions));
     });
 
     testWidgets('가운데 칸을 빼면 그 칸만 빠지고 나머지 글은 그대로다', (tester) async {
@@ -192,7 +268,7 @@ void main() {
       await writeOption(tester, 1, '영드');
       await writeOption(tester, 2, '애니');
 
-      await tester.tap(find.byTooltip('항목 빼기').at(1));
+      await tester.tap(find.byTooltip('항목 2 빼기'));
       await tester.pump();
 
       expect(optionCount(tester), 2);
@@ -200,7 +276,7 @@ void main() {
       expect(find.text('영드'), findsNothing);
       expect(find.text('애니'), findsOneWidget);
       // 다시 둘이 되면 빼는 단추가 사라진다.
-      expect(find.byTooltip('항목 빼기'), findsNothing);
+      expect(_removeOption, findsNothing);
     });
 
     testWidgets('새로 더한 칸이 비어 있으면 채우라고 하고, 빼면 풀린다', (tester) async {
@@ -219,7 +295,7 @@ void main() {
       // 눌렀을 때도 까닭을 말한다(위 줄과 알림, 두 곳).
       expect(find.text(writeNeedsFilledOptionsMessage), findsNWidgets(2));
 
-      await tester.tap(find.byTooltip('항목 빼기').last);
+      await tester.tap(_removeOption.last);
       await tester.pump();
       expect(find.byKey(const ValueKey('vote-blocked-reason')), findsNothing);
     });
@@ -292,6 +368,7 @@ void main() {
 
       expect(find.byType(VoteWriteScreen), findsNothing);
       expect(find.text('투표 목록'), findsOneWidget);
+      expect(notifications.asked, 1);
     });
 
     testWidgets('고른 마감 날수로 간다', (tester) async {
@@ -316,7 +393,7 @@ void main() {
       await open(tester);
       await addOption(tester);
       await writeAll(tester, options: ['미드', '영드', '애니']);
-      await tester.tap(find.byTooltip('항목 빼기').first);
+      await tester.tap(find.byTooltip('항목 1 빼기'));
       await tester.pump();
       await submit(tester);
 
@@ -386,6 +463,14 @@ void main() {
       expect(find.text(' 영드  '), findsOneWidget);
       expect(find.widgetWithText(ElevatedButton, '투표 올리기'), findsOneWidget);
       expect(enabled(tester), isTrue);
+
+      // 다시 올려도 같은 투표가 둘이 되지 않는다(손님 눈 목록 30 '푸2').
+      repo.failure = null;
+      await submit(tester);
+      await tester.pumpAndSettle();
+      expect(repo.added, hasLength(2));
+      expect(repo.added.first.id, isNotEmpty);
+      expect(repo.added.last.id, repo.added.first.id);
     });
   });
 

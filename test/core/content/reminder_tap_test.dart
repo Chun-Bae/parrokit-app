@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/app/router/app_routes.dart';
 import 'package:parrokit/core/infrastructure/services/local_notification_service.dart';
+import 'package:parrokit/features/collection/shell/presentation/collection_shell_screen.dart';
 
 void main() {
   test('연습 알림 표는 홈으로 간다', () {
@@ -29,6 +30,21 @@ void main() {
 
     LocalNotificationService.handleTap('etc');
     expect(moved.length, 1);
+  });
+
+  test('단어 복습 알림은 보관함 단어 탭으로 간다', () {
+    final moved = <String>[];
+    LocalNotificationService.go = moved.add;
+    addTearDown(() {
+      LocalNotificationService.go = (_) {};
+      CollectionShellScreen.requestedTab.value = null;
+    });
+
+    LocalNotificationService.handleTap(wordReminderPayload);
+    expect(moved, [AppRoutes.collectionPath]);
+    expect(CollectionShellScreen.requestedTab.value,
+        CollectionShellScreen.wordTab);
+    expect(reminderSentenceIdFor(wordReminderPayload), isNull);
   });
 
   test('문장 id를 실은 표도 홈으로 간다(5차 508)', () {
@@ -78,7 +94,8 @@ void main() {
     final code =
         File('lib/core/infrastructure/services/local_notification_service.dart')
             .readAsStringSync();
-    expect(code, contains('payload: practiceReminderPayloadFor('));
+    expect(code, contains('? wordReminderPayload\n'));
+    expect(code, contains(': practiceReminderPayloadFor('));
     expect(code, contains('onDidReceiveNotificationResponse:'));
     // 알림을 눌러 앱이 켜진 경우도 본다.
     expect(code, contains('getNotificationAppLaunchDetails'));

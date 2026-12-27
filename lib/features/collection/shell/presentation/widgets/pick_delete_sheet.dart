@@ -1,0 +1,399 @@
+import 'package:flutter/material.dart';
+import 'package:parrokit/core/content/sentence_topic_label.dart';
+import 'package:parrokit/core/shared/widgets/sentence_topic_chips.dart';
+import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
+import 'package:parrokit/core/shared/utils/calendar_date_label.dart';
+import 'package:parrokit/core/shared/utils/undo_toast.dart';
+import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
+
+/// 문장·단어 탭의 '여러 개 지우기' 단추 이름.
+const String pickDeleteLabel = '여러 개 지우기';
+
+/// 문장·단어 탭의 '여러 개 주제 바꾸기' 단추 이름.
+const String pickTopicLabel = '여러 개 주제 바꾸기';
+
+/// 고르는 줄 하나.
+class PickDeleteItem {
+  const PickDeleteItem({
+    required this.id,
+    required this.title,
+    this.detail = '',
+    this.addedAt,
+    this.shared = false,
+  });
+
+  final String id;
+  final String title;
+  final String detail;
+  final DateTime? addedAt;
+
+  /// 지금 둘러보기에 공유 중인 문장인지.
+  final bool shared;
+}
+
+/// 여러 개를 골라 한 번에 지운다(손님 눈 목록 36 '데2', 12-26).
+///
+/// 파일로 수백 개를 잘못 들여오면 하나씩 밀고 확인하는 길뿐이었다. 넣은 날마다
+/// 묶어 두어, 그날 들여온 것을 한 번에 고른다.
+///
+/// [noun]은 '문장'·'단어', [lost]는 함께 사라지는 것이다. [remove]는 지운 id를
+/// 돌려준다. [items]는 화면에 보이던 차례 그대로 준다.
+Future<void> showPickDeleteSheet(
+  BuildContext context, {
+  required String noun,
+  required String lost,
+  required List<PickDeleteItem> items,
+  required Future<Set<String>> Function(Set<String> ids) remove,
+  required Future<void> Function(Set<String> ids) restore,
+  String sharedUndone = undoneMessage,
+}) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final result = await showAppSheet<({Set<String> removed, int failed})>(
+    context: context,
+    builder: (_) =>
+        _PickDeleteSheet(noun: noun, lost: lost, items: items, remove: remove),
+  );
+  if (result == null) return;
+  final (:removed, :failed) = result;
+  final sharedGone =
+      items.any((item) => item.shared && removed.contains(item.id));
+  showUndoToast(
+    messenger,
+    failed == 0
+        ? '$noun ${removed.length}개를 지웠어요.'
+        : '$noun ${removed.length}개를 지웠고, $failed개는 지우지 못했어요.',
+    undone: sharedGone ? sharedUndone : undoneMessage,
+    onUndo: () => restore(removed),
+  );
+}
+
+/// 여러 문장이나 단어를 골라 한 번에 주제를 붙인다(손님 눈 목록 43 '허3', 12-27).
+///
+/// [noun]은 '문장'·'단어', [none]은 주제가 없을 때의 값이다. [before]는 id와 지금
+/// 주제로, 되돌릴 때 쓴다. [apply]는 바꾼 id를 돌려준다.
+Future<void> showPickTopicSheet(
+  BuildContext context, {
+  String noun = '문장',
+  String none = myOwnSentenceTopic,
+  required List<PickDeleteItem> items,
+  required Map<String, String> before,
+  required Future<Set<String>> Function(Map<String, String> topics) apply,
+}) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final result =
+      await showAppSheet<({Set<String> changed, int failed, String topic})>(
+    context: context,
+    builder: (_) => _PickDeleteSheet(
+      noun: noun,
+      noTopic: none,
+      items: items,
+      setTopic: (ids, topic) => apply({for (final id in ids) id: topic}),
+    ),
+  );
+  if (result == null) return;
+  final (:changed, :failed, :topic) = result;
+  final count = '$noun ${changed.length}개';
+  final done =
+      topic == none ? '$count의 주제를 뗐어요.' : "$count를 '$topic' 주제로 옮겼어요.";
+  showUndoToast(
+    messenger,
+    failed == 0 ? done : '$done $failed개는 바꾸지 못했어요.',
+    onUndo: () async {
+      final back = await apply({for (final id in changed) id: before[id]!});
+      if (back.length < changed.length) throw StateError('undo rejected');
+    },
+  );
+}
+
+class _PickDeleteSheet extends StatefulWidget {
+  const _PickDeleteSheet({
+    required this.noun,
+    this.lost = '',
+    required this.items,
+    this.remove,
+    this.setTopic,
+    this.noTopic = myOwnSentenceTopic,
+  });
+
+  final String noun;
+  final String lost;
+  final List<PickDeleteItem> items;
+  final Future<Set<String>> Function(Set<String> ids)? remove;
+
+  /// 주면 지우는 대신 주제를 붙인다.
+  final Future<Set<String>> Function(Set<String> ids, String topic)? setTopic;
+
+  /// 주제를 떼면 넣을 값.
+  final String noTopic;
+
+  @override
+  State<_PickDeleteSheet> createState() => _PickDeleteSheetState();
+}
+
+class _PickDeleteSheetState extends State<_PickDeleteSheet> {
+  final _picked = <String>{};
+  bool _removing = false;
+  bool _failed = false;
+
+  /// 붙일 주제. 아직 고르지 않았으면 null이다.
+  String? _topic;
+
+  /// 넣은 날의 이름과 그날 넣은 것들. 날을 모르는 오래된 것은 맨 끝에 모은다.
+  late final Map<String, List<PickDeleteItem>> _days = _groupByDay();
+
+  /// 날 이름(String)과 줄([PickDeleteItem])을 보이는 차례로 편 것.
+  late final List<Object> _rows = [
+    for (final MapEntry(key: day, value: items) in _days.entries) ...[
+      day,
+      ...items,
+    ],
+  ];
+
+  Map<String, List<PickDeleteItem>> _groupByDay() {
+    final now = DateTime.now();
+    final days = <String, List<PickDeleteItem>>{};
+    final undated = <PickDeleteItem>[];
+    for (final item in widget.items) {
+      final at = item.addedAt;
+      if (at == null) {
+        undated.add(item);
+      } else {
+        (days[calendarDateLabel(at, now)] ??= []).add(item);
+      }
+    }
+    if (undated.isNotEmpty) days['그 전'] = undated;
+    return days;
+  }
+
+  void _pick(Iterable<PickDeleteItem> items, bool on) => setState(() {
+        _failed = false;
+        final ids = [for (final item in items) item.id];
+        on ? _picked.addAll(ids) : _picked.removeAll(ids);
+      });
+
+  Future<void> _remove() async {
+    if (!await _confirm() || !mounted) return;
+    setState(() {
+      _removing = true;
+      _failed = false;
+    });
+    var removed = <String>{};
+    try {
+      removed = await widget.remove!({..._picked});
+    } catch (_) {/* 아래에서 알린다 */}
+    if (!mounted) return;
+    if (removed.isEmpty) {
+      setState(() {
+        _removing = false;
+        _failed = true;
+      });
+      return;
+    }
+    Navigator.of(context)
+        .pop((removed: removed, failed: _picked.length - removed.length));
+  }
+
+  Future<void> _applyTopic() async {
+    final topic = _topic!;
+    setState(() {
+      _removing = true;
+      _failed = false;
+    });
+    var changed = <String>{};
+    try {
+      changed = await widget.setTopic!({..._picked}, topic);
+    } catch (_) {/* 아래에서 알린다 */}
+    if (!mounted) return;
+    if (changed.isEmpty) {
+      setState(() {
+        _removing = false;
+        _failed = true;
+      });
+      return;
+    }
+    Navigator.of(context).pop((
+      changed: changed,
+      failed: _picked.length - changed.length,
+      topic: topic,
+    ));
+  }
+
+  Future<bool> _confirm() async {
+    final shared = widget.items
+        .where((item) => item.shared && _picked.contains(item.id))
+        .length;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const ValueKey('pick-delete-confirm'),
+        title: Text('${widget.noun} ${_picked.length}개를 지울까요?'),
+        content: Text([
+          '${widget.lost}도 함께 사라져요.',
+          if (shared > 0) '공유 중인 $shared개는 둘러보기에서도 사라지고 좋아요 수와 가져간 수도 없어져요.',
+        ].join('\n')),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('취소')),
+          FilledButton(
+            key: const ValueKey('pick-delete-ok'),
+            style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(ctx).colorScheme.error,
+                foregroundColor: Theme.of(ctx).colorScheme.onError),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('지우기'),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final all = _picked.length == widget.items.length;
+    return PopScope(
+      canPop: !_removing,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 12, 6),
+            child: Row(children: [
+              Expanded(
+                child: Text(
+                    widget.setTopic != null
+                        ? '주제를 바꿀 ${widget.noun}'
+                        : '지울 ${widget.noun}',
+                    style: context.texts.titleLarge),
+              ),
+              TextButton(
+                key: const ValueKey('pick-delete-all'),
+                onPressed: _removing ? null : () => _pick(widget.items, !all),
+                child: Text(all ? '전체 해제' : '전체 선택'),
+              ),
+            ]),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: ListView.builder(
+              key: const ValueKey('pick-delete-list'),
+              itemCount: _rows.length,
+              itemBuilder: (context, index) => switch (_rows[index]) {
+                final PickDeleteItem item => _itemRow(item),
+                final row => _dayRow(row as String, colors),
+              },
+            ),
+          ),
+          const Divider(height: 1),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+              child: Column(children: [
+                if (_failed)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      widget.setTopic != null
+                          ? '주제를 바꾸지 못했어요. 다시 시도해 주세요.'
+                          : '지우지 못했어요. 다시 시도해 주세요.',
+                      key: const ValueKey('pick-delete-failed'),
+                      style:
+                          context.texts.bodySmall.copyWith(color: colors.error),
+                    ),
+                  ),
+                if (widget.setTopic != null)
+                  ..._topicButtons()
+                else
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      key: const ValueKey('pick-delete-go'),
+                      style: FilledButton.styleFrom(
+                          backgroundColor: colors.error,
+                          foregroundColor: colors.onError),
+                      onPressed: _picked.isEmpty || _removing ? null : _remove,
+                      child: Text(_removing
+                          ? '지우는 중…'
+                          : _picked.isEmpty
+                              ? '지우기'
+                              : '${_picked.length}개 지우기'),
+                    ),
+                  ),
+              ]),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _topicButtons() => [
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: SentenceTopicChips(
+            topic: _topic ?? '',
+            canClear: true,
+            none: widget.noTopic,
+            onChanged:
+                _removing ? null : (next) => setState(() => _topic = next),
+          ),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            key: const ValueKey('pick-topic-go'),
+            onPressed: _picked.isEmpty || _topic == null || _removing
+                ? null
+                : _applyTopic,
+            child: Text(_removing
+                ? '바꾸는 중…'
+                : _picked.isEmpty
+                    ? '바꾸기'
+                    : '${_picked.length}개 바꾸기'),
+          ),
+        ),
+      ];
+
+  Widget _dayRow(String day, ColorScheme colors) {
+    final items = _days[day]!;
+    final picked = items.where((item) => _picked.contains(item.id)).length;
+    return Material(
+      color: colors.surfaceContainerHighest,
+      child: CheckboxListTile(
+        key: ValueKey('pick-delete-day-$day'),
+        dense: true,
+        tristate: true,
+        controlAffinity: ListTileControlAffinity.leading,
+        value: picked == 0
+            ? false
+            : picked == items.length
+                ? true
+                : null,
+        onChanged:
+            _removing ? null : (_) => _pick(items, picked < items.length),
+        title: Text('$day · ${items.length}개',
+            style: context.texts.labelLarge.copyWith(color: colors.onSurface)),
+      ),
+    );
+  }
+
+  Widget _itemRow(PickDeleteItem item) => CheckboxListTile(
+        key: ValueKey('pick-delete-${item.id}'),
+        controlAffinity: ListTileControlAffinity.leading,
+        value: _picked.contains(item.id),
+        onChanged: _removing ? null : (value) => _pick([item], value == true),
+        title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: item.detail.isEmpty && !item.shared
+            ? null
+            : Text(
+                [
+                  if (item.shared) '공유 중',
+                  if (item.detail.isNotEmpty) item.detail,
+                ].join(' · '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis),
+      );
+}

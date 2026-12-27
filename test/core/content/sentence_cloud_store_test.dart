@@ -3,11 +3,43 @@
 // 내 문장과 공개 문장은 같은 문서이고 visibility로만 갈린다. 그 규칙이 조용히
 // 어긋나면 남의 문장이 보이거나 공개가 풀릴 수 있어 테스트로 묶어 둔다.
 
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/content/cloud_owner_field.dart';
+import 'package:parrokit/core/content/default_conversation_sentences.dart';
+import 'package:parrokit/core/content/my_sentence_store.dart';
 import 'package:parrokit/core/content/sentence_cloud_store.dart';
+
+/// 와이파이는 붙었는데 인터넷이 안 되는 폰: 서버에 물으면 답이 안 온다.
+class _NoAnswer extends SentenceCloudStore {
+  _NoAnswer(FakeFirebaseFirestore firestore) : super(firestore: firestore) {
+    addTearDown(() {
+      for (final wait in _waiting) {
+        wait();
+      }
+    });
+  }
+
+  /// 물은 것들. 끝에 답해 두지 않으면 다음 테스트도 '답이 없다'고 본다.
+  final _waiting = <void Function()>[];
+
+  Future<T> _hang<T>(T late) {
+    final answer = Completer<T>();
+    _waiting.add(() => answer.complete(late));
+    return answer.future;
+  }
+
+  @override
+  Future<Set<String>> textsIn(String ownerId, String language,
+          {bool cached = false}) =>
+      cached ? super.textsIn(ownerId, language, cached: true) : _hang({});
+
+  @override
+  Future<List<DefaultConversationSentence>> load(String ownerId) => _hang([]);
+}
 
 void main() {
   late FakeFirebaseFirestore firestore;
@@ -23,6 +55,53 @@ void main() {
 
   Future<String> firstId(String ownerId) async =>
       (await store.load(ownerId)).first.id;
+
+  // 고치기 창을 연 채로 다른 기기에서 같은 문장을 고치거나 지운 사람(손님 눈 목록
+  // 40 '아3'). 네 칸을 늘 다 적어서, 발음만 고쳐도 옛 뜻으로 되돌아갔다.
+  group('다른 기기에서도 고친 문장', () {
+    late DefaultConversationSentence opened;
+
+    setUp(() async {
+      MySentenceStore.cloud = store;
+      addTearDown(() => MySentenceStore.cloud = null);
+      await store.add('me',
+          language: '영어',
+          text: 'Hello',
+          translation: '안녕',
+          pronunciation: '헬로');
+      opened = (await store.load('me')).single;
+    });
+
+    Future<bool> save(
+            {String? text, String? pronunciation, String? translation}) =>
+        MySentenceStore.update('me', opened.id,
+            from: opened,
+            text: text ?? opened.text,
+            language: opened.language,
+            pronunciation: pronunciation ?? opened.pronunciation,
+            translation: translation ?? opened.translation);
+
+    test('여기서 바꾼 칸만 바뀐다', () async {
+      await store.update(opened.id, translation: '안녕하세요', language: '일본어');
+      expect(await save(pronunciation: '헐로'), isTrue);
+      final got = (await store.load('me')).single;
+      expect(got.pronunciation, '헐로');
+      expect(got.translation, '안녕하세요');
+      expect(got.language, '일본어');
+    });
+
+    test('같은 칸이면 나중에 저장한 것이 남는다', () async {
+      await store.update(opened.id, translation: '안녕하세요');
+      expect(await save(translation: '반가워'), isTrue);
+      expect((await store.load('me')).single.translation, '반가워');
+    });
+
+    test('다른 기기에서 지웠으면 못 고치고 되살아나지 않는다', () async {
+      await store.remove(opened.id);
+      expect(await save(text: 'Hi'), isFalse);
+      expect(await store.load('me'), isEmpty);
+    });
+  });
 
   test('추가한 문장은 내 것이고 비공개로 시작한다', () async {
     expect(
@@ -48,6 +127,102 @@ void main() {
     expect(
         await store.add('me', language: '일본어', text: 'Hello there!'), isTrue);
     expect((await store.load('me')).length, 2);
+  });
+
+  // 손님 눈 목록 23 '카2'(12-25): 앱이 꺼진 채 글을 공유해 바로 추가하면 서버 답을
+  // 기다리느라 7초 넘게 아무 말이 없었다.
+  group('서버가 답하지 않을 때', () {
+    test('조금만 기다리고 넣는다. 이 기기에 있는 같은 문장은 여전히 막는다', () async {
+      final offline = _NoAnswer(firestore);
+      final clock = Stopwatch()..start();
+      expect(await offline.add('me', language: '영어', text: 'On the subway'),
+          isTrue);
+      expect(clock.elapsed, lessThan(const Duration(seconds: 3)));
+      expect((await store.load('me')).single.text, 'On the subway');
+
+      expect(await offline.add('me', language: '영어', text: 'On the subway'),
+          isFalse);
+    });
+
+    test('고치기도 이 기기에 받아 둔 것으로 보고 고친다', () async {
+      await store.add('me', language: '영어', text: 'On the subway');
+      await store.add('me', language: '영어', text: 'On the bus');
+      final id = await firstId('me');
+      MySentenceStore.cloud = _NoAnswer(firestore);
+      addTearDown(() => MySentenceStore.cloud = null);
+
+      Future<bool> edit(String text) =>
+          MySentenceStore.update('me', id, text: text, language: '영어');
+      expect(await edit('On the bus'), isFalse, reason: '같은 문장이 이미 있다');
+      expect(await edit('On the train'), isTrue);
+      expect((await store.load('me')).map((s) => s.text),
+          containsAll(['On the train', 'On the bus']));
+    });
+  });
+
+  // 파일·백업 불러오기(손님 눈 목록 3 '더', 12-24). 하나씩 넣으면 그때마다 가진
+  // 문장을 모두 다시 읽는다.
+  group('한꺼번에 넣기', () {
+    DefaultConversationSentence item(String text, {String language = '영어'}) =>
+        DefaultConversationSentence(
+          id: '',
+          language: language,
+          text: text,
+          translation: '뜻',
+          pronunciation: '',
+          topic: '일상',
+        );
+
+    test('이미 있는 것과 파일 안에서 겹치는 것은 건너뛰고 넣은 수를 돌려준다', () async {
+      await store.add('me', language: '영어', text: 'Already here');
+
+      final added = await store.addMany('me', [
+        item('Already here'),
+        item('New one'),
+        item('  New one  '),
+        item('New one', language: '일본어'),
+        item('   '),
+      ]);
+
+      expect(added, 2);
+      expect((await store.load('me')).length, 3);
+    });
+
+    test('하나씩 넣은 것과 같은 문서를 만든다', () async {
+      await store.addMany('me', [item('Bulk hello')]);
+
+      final saved = (await store.load('me')).single;
+      expect(saved.id.startsWith('my-'), isTrue);
+      expect(saved.translation, '뜻');
+      expect(saved.topic, '일상');
+      final raw = await docOf(saved.id);
+      expect(raw['visibility'], SentenceCloudStore.private);
+      expect(raw['ownerId'], 'me');
+      expect(raw['authorId'], 'me');
+      expect(raw['likeCount'], 0);
+      expect(raw['createdAt'], isNotNull);
+    });
+
+    test('남의 문장은 건드리지 않고, 남이 가진 문장과 겹쳐도 넣는다', () async {
+      await store.add('other', language: '영어', text: 'Shared text');
+
+      expect(await store.addMany('me', [item('Shared text')]), 1);
+      expect((await store.load('other')).length, 1);
+    });
+
+    // 하나씩 따로 보내면 안드로이드가 여러 개를 동시에 보내 차례가 섞였다
+    // (12-24 에뮬레이터에서 단어 500개가 섞여 들어감).
+    test('파일에 적힌 차례가 그대로 남고, 한 묶음보다 많아도 다 넣는다', () async {
+      final texts = [for (var i = 0; i < 450; i++) 'Line number $i'];
+
+      expect(await store.addMany('me', [for (final t in texts) item(t)]), 450);
+
+      expect([for (final s in await store.load('me')) s.text], texts);
+    });
+
+    test('넣을 것이 없으면 0', () async {
+      expect(await store.addMany('me', const []), 0);
+    });
   });
 
   test('빈 문장은 넣지 않는다', () async {

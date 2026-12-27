@@ -21,6 +21,7 @@ Future<BackupParts?> showBackupPartsSheet(
 }) =>
     showAppSheet<BackupParts>(
       context: context,
+      scrolls: true,
       builder: (_) => BackupPartsSheet(restoring: restoring, initial: initial),
     );
 

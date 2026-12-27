@@ -7,14 +7,17 @@
 // - 빈 말은 보내지 않는다
 // - change_mode: 대상 모드로 바꾸고 답 말풍선에도 그 모드를 단다
 // - ask_routing: 안내 대기 표시, 한 번 꺼내면 내려간다
-// - script_recommendation: `scripts` 목록, 없으면 `text` 하나
+// - script_recommendation: 답에 실린 글을 `scripts`로 꺼낸다(말풍선 단추가 쓴다)
 // - video_prompt_recommendation: `recommendations`(빈 쌍은 버림), 없으면
 //   `scripts`·`prompts`를 짝지음(프롬프트가 없으면 대본을 프롬프트로, 짧은 쪽까지)
-// - 실패: 서버가 준 말이 있으면 그 말, 없거나 다른 오류면 정해 둔 말
+// - 실패: 서버가 한국어로 준 말이 있으면 그 말, 없거나 영어 원문이면 정해 둔 말
 //
 // 실행: flutter test test/features/content_studio/chat_bot_provider_actions_test.dart
+import 'dart:async';
+
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/core/shared/utils/network_error.dart';
 import 'package:parrokit/features/content-studio/chat-bot/domain/entities/ai_chat_message.dart';
 import 'package:parrokit/features/content-studio/chat-bot/domain/repositories/ai_chat_repository.dart';
 import 'package:parrokit/features/content-studio/chat-bot/domain/usecases/send_chat_message_usecase.dart';
@@ -43,9 +46,10 @@ AiChatMessage _ai(String? action, [Map<String, dynamic>? data]) =>
 
 void main() {
   Future<(ChatBotProvider, _Repo)> send(AiChatMessage answer,
-      {String text = '안녕'}) async {
+      {String text = '안녕', bool videoEnabled = true}) async {
     final repo = _Repo(() async => answer);
-    final p = ChatBotProvider(useCase: SendChatMessageUseCase(repo));
+    final p = ChatBotProvider(
+        useCase: SendChatMessageUseCase(repo), videoEnabled: videoEnabled);
     await p.sendMessage(text);
     return (p, repo);
   }
@@ -109,33 +113,24 @@ void main() {
     expect(notified, 1);
   });
 
-  group('대본 추천', () {
-    test('scripts 목록을 글로', () async {
+  group('써 준 글', () {
+    test('scripts 목록을, 없으면 text 하나를 꺼낸다', () async {
       final (p, _) = await send(_ai(chatActionScriptRecommendation, {
-        'scripts': ['a', 2]
+        'scripts': ['a', 2, ' ']
       }));
-      expect(p.pendingScriptRecommendations, ['a', '2']);
-      p.consumeScriptRecommendation();
-      expect(p.pendingScriptRecommendations, isNull);
+      expect(p.messages.first.scripts, ['a', '2']);
+      expect(
+          _ai(chatActionScriptRecommendation, {'text': '하나'}).scripts, ['하나']);
     });
 
-    test('scripts가 없으면 text 하나', () async {
-      final (p, _) =
-          await send(_ai(chatActionScriptRecommendation, {'text': '하나'}));
-      expect(p.pendingScriptRecommendations, ['하나']);
-    });
-
-    test('둘 다 없거나 데이터가 없으면 없다', () async {
+    test('글이 없거나 다른 할 일이면 비어 있다', () {
+      expect(_ai(chatActionScriptRecommendation, {}).scripts, isEmpty);
+      expect(_ai(chatActionScriptRecommendation).scripts, isEmpty);
       expect(
-          (await send(_ai(chatActionScriptRecommendation, {})))
-              .$1
-              .pendingScriptRecommendations,
-          isNull);
-      expect(
-          (await send(_ai(chatActionScriptRecommendation)))
-              .$1
-              .pendingScriptRecommendations,
-          isNull);
+          _ai(chatActionTtsTrigger, {
+            'scripts': ['a']
+          }).scripts,
+          isEmpty);
     });
   });
 
@@ -209,7 +204,6 @@ void main() {
       'scripts': ['a']
     }));
     expect(p.hasPendingRouting, isFalse);
-    expect(p.pendingScriptRecommendations, isNull);
     expect(p.pendingVideoRecommendations, isNull);
     expect(p.isTyping, isFalse);
   });
@@ -222,12 +216,57 @@ void main() {
       return p;
     }
 
-    test('서버가 준 말이 있으면 그 말', () async {
+    test('오늘 횟수를 다 썼으면 서버 말을 적고, 답으로 치지 않는다', () async {
       final p = await fail(FirebaseFunctionsException(
           code: 'resource-exhausted', message: '오늘은 다 썼어요.'));
       expect(p.messages.first.text, '오늘은 다 썼어요.');
       expect(p.messages.first.isUser, isFalse);
+      expect(p.messages.first.failed, isTrue);
+      expect(p.usedUp, isTrue);
+      expect(p.usedChatsToday, 30);
       expect(p.isTyping, isFalse);
+    });
+
+    // 서버 주소와 프로젝트 이름이 든 영어 오류가 말풍선에 그대로 떴다(12-26).
+    test('영어 원문은 보이지 않는다', () async {
+      final p = await fail(FirebaseFunctionsException(
+          code: 'aborted',
+          message: 'UNKNOWN: Error fetching from https://example.com/v1: '
+              '[404 Not Found] Publisher model was not found'));
+      expect(p.messages.first.text, chatBotAnswerFailedMessage);
+      expect(p.messages.first.failed, isTrue);
+    });
+
+    test('인터넷이 끊겼으면 그렇게 말한다', () async {
+      final p = await fail(FirebaseFunctionsException(
+          code: 'unavailable', message: 'UNAVAILABLE'));
+      expect(p.messages.first.text, offlineMessage);
+    });
+
+    test('다시 보내면 같은 물음이 한 번만 남고 답이 붙는다', () async {
+      var broken = true;
+      final repo =
+          _Repo(() async => broken ? throw StateError('x') : _ai(null));
+      final p = ChatBotProvider(useCase: SendChatMessageUseCase(repo));
+      await p.sendMessage('안녕');
+      broken = false;
+      await p.retry(p.messages.first);
+      expect(repo.sent.map((s) => s.$1), ['안녕', '안녕']);
+      expect(p.messages.map((m) => m.isUser), [false, true, false]);
+      expect(p.messages.first.text, '답');
+    });
+
+    test('못 받은 답과 그 물음은 다음에 지난 대화로 보내지 않는다', () async {
+      var broken = false;
+      final repo =
+          _Repo(() async => broken ? throw StateError('x') : _ai(null));
+      final p = ChatBotProvider(useCase: SendChatMessageUseCase(repo));
+      await p.sendMessage('하나'); // 앞선 말: 인사
+      broken = true;
+      await p.sendMessage('둘'); // 앞선 말: 인사·하나·답
+      broken = false;
+      await p.sendMessage('셋'); // '둘'과 못 받은 답은 빠진다
+      expect(repo.sent.map((s) => s.$2), [1, 3, 3]);
     });
 
     test('서버 말이 비었거나 다른 오류면 정해 둔 말', () async {
@@ -240,6 +279,48 @@ void main() {
           chatBotAnswerFailedMessage);
       expect((await fail(StateError('boom'))).messages.first.text,
           chatBotAnswerFailedMessage);
+    });
+  });
+
+  // 앞 물음을 모르는 답이 뒤섞여 온다.
+  test('답을 기다리는 동안에는 또 보내지 않는다', () async {
+    final answer = Completer<AiChatMessage>();
+    final repo = _Repo(() => answer.future);
+    final p = ChatBotProvider(useCase: SendChatMessageUseCase(repo));
+    final first = p.sendMessage('하나');
+    await p.sendMessage('둘');
+    expect(repo.sent, hasLength(1));
+    answer.complete(_ai(null));
+    await first;
+    expect(p.isTyping, isFalse);
+  });
+
+  // 답을 받아 두고 제작 화면을 나갔다 오면 대화가 다 사라졌다(12-26).
+  test('앱이 켜져 있는 동안 같은 계정이면 대화를 이어 쓴다', () {
+    addTearDown(ChatBotProvider.forgetKept);
+    final mine = ChatBotProvider.keptFor('a')..draft = '적다 만 말';
+    expect(ChatBotProvider.keptFor('a'), same(mine));
+    final other = ChatBotProvider.keptFor('b');
+    expect(other, isNot(same(mine)));
+    expect(other.draft, isEmpty);
+    expect(ChatBotProvider.keptFor('a'), isNot(same(mine)));
+  });
+
+  group('영상 만들기를 숨긴 동안', () {
+    test('영상 모드로 가지 않고 고르는 창·장면 창도 안 띄운다', () async {
+      for (final answer in [
+        _ai(chatActionChangeMode, {'targetMode': 'video'}),
+        _ai(chatActionAskRouting),
+        _ai(chatActionVideoPromptRecommendation, {
+          'scripts': ['a']
+        }),
+      ]) {
+        final (p, _) = await send(answer, videoEnabled: false);
+        expect(p.chatbotMode, 'general');
+        expect(p.hasPendingRouting, isFalse);
+        expect(p.pendingVideoRecommendations, isNull);
+        expect(p.messages.first.text, '답');
+      }
     });
   });
 

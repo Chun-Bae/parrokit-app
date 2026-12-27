@@ -102,11 +102,14 @@ void main() {
     // 창을 띄우면 태그 하나 넣을 때마다 확인을 눌러야 한다.
     final board = _flat(File(writeScreens[0]).readAsStringSync());
     // 반복 419부터 한도는 PostValidator.maxBoardImages에서 꺼낸다.
-    expect(board,
-        contains("showToast( '사진은 \${PostValidator.maxBoardImages}장까지 넣을 수 있어요.')"));
+    expect(board, contains('const max = PostValidator.maxBoardImages;'));
+    expect(board, contains(r"showToast('사진은 $max장까지 넣을 수 있어요.')"));
     // 반복 420부터 태그 수도 PostValidator.maxTags에서 꺼낸다.
-    expect(board,
-        contains('showToast( writeTooManyTagsMessage(PostValidator.maxTags))'));
+    // 줄바꿈은 포매터가 정하므로 괄호 안 빈칸은 보지 않는다.
+    expect(
+        board,
+        contains(RegExp(r'showToast\(\s*writeTooManyTagsMessage\(\s*'
+            r'PostValidator\.maxTags\)\)')));
     // 한도 숫자를 글에 손으로 적지 않는다(판단과 글이 따로 바뀌지 않게).
     expect(board, isNot(contains('태그는 20개')));
   });

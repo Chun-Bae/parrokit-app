@@ -205,6 +205,86 @@ void main() {
     expect((await MyWordStore.loadFor('me', '영어')).length, 1);
   });
 
+  // 많이 모은 사람의 파일(손님 눈 목록 3 '더', 12-24). 전에는 하나 넣을 때마다
+  // 가진 것을 서버에서 모두 다시 읽었다 - 단어 500개면 25만 번을 읽었다.
+  group('많이 든 파일', () {
+    String bigFile({int sentences = 300, int words = 500}) => jsonEncode({
+          'version': 1,
+          'sentences': [
+            for (var i = 0; i < sentences; i++)
+              {'language': '영어', 'text': 'Sentence number $i', 'topic': '일상'},
+          ],
+          'words': [
+            for (var i = 0; i < words; i++)
+              {'language': '영어', 'word': 'word$i', 'meaning': '뜻 $i'},
+          ],
+        });
+
+    test('문장 300개·단어 500개를 적힌 차례대로 넣고, 다시 넣으면 0개다', () async {
+      final count = await importStudyData('guest', bigFile());
+
+      expect(count, (sentences: 300, words: 500));
+      final sentences = await MySentenceStore.load('guest');
+      expect([for (final s in sentences) s.text],
+          [for (var i = 0; i < 300; i++) 'Sentence number $i']);
+      final words = await MyWordStore.load('guest');
+      expect([for (final w in words) w.word],
+          [for (var i = 0; i < 500; i++) 'word$i']);
+      expect({for (final w in words) w.id}.length, 500, reason: 'id가 안 겹친다');
+
+      expect(await importStudyData('guest', bigFile()),
+          (sentences: 0, words: 0));
+    });
+
+    test('파일 안에서 겹치는 것은 한 번만 넣는다', () async {
+      final file = jsonEncode({
+        'version': 1,
+        'sentences': [
+          {'language': '영어', 'text': 'Same one'},
+          {'language': '영어', 'text': '  Same one  '},
+          {'language': '일본어', 'text': 'Same one'},
+        ],
+        'words': [
+          {'language': '영어', 'word': 'same'},
+          {'language': '영어', 'word': ' SAME '},
+          {'language': '일본어', 'word': 'same'},
+        ],
+      });
+
+      expect(await importStudyData('guest', file), (sentences: 2, words: 2));
+    });
+
+    test('단어를 서버에서 한 번만 읽는다', () async {
+      final cloud = _CountingWordCloud();
+      MyWordStore.cloud = cloud;
+
+      final count = await importStudyData('me', bigFile(sentences: 0));
+
+      expect(count.words, 500);
+      expect(cloud.loads, 1);
+      expect(cloud.saved.length, 500);
+      expect([for (final w in cloud.saved.take(3)) w.word],
+          ['word0', 'word1', 'word2']);
+    });
+
+    test('한꺼번에 올리는 서버에는 한 번에 넘기고, 거절된 것은 이 기기에 남긴다', () async {
+      final cloud = _BulkWordCloud(reject: (w) => w.word == 'word7');
+      MyWordStore.cloud = cloud;
+
+      final count = await importStudyData('me', bigFile(sentences: 0, words: 20));
+
+      expect(count.words, 20, reason: '이 기기에 남은 것도 들어온 것이다');
+      expect(cloud.loads, 1);
+      expect(cloud.bulkCalls, 1);
+      expect(cloud.saved.length, 19);
+      // 거절된 단어는 이 기기에 있어서 목록에 보인다.
+      cloud.loadResult = cloud.saved;
+      final words = await MyWordStore.loadFor('me', '영어');
+      expect(words.length, 20);
+      expect(words.any((w) => w.word == 'word7'), isTrue);
+    });
+  });
+
   test('되돌린 결과를 사람 말로 적는다', () {
     expect(studyRestoreSummary((sentences: 12, words: 3)),
         '문장 12개 · 단어 3개를 불러왔어요.');
@@ -251,4 +331,41 @@ class _FailingWordCloud implements WordCloud {
   @override
   Future<void> remove(String id) async =>
       throw Exception('permission-denied');
+}
+
+/// 읽은 횟수를 세는 서버. 한꺼번에 올리기는 모른다(하나씩 받는다).
+class _CountingWordCloud extends _FailingWordCloud {
+  int loads = 0;
+  final saved = <MyWord>[];
+  List<MyWord> loadResult = const [];
+
+  @override
+  Future<List<MyWord>> load(String ownerId) async {
+    loads++;
+    return loadResult;
+  }
+
+  @override
+  Future<bool> add(String ownerId, MyWord word,
+      {bool allowDuplicate = false}) async {
+    // 겹치는지 보려면 서버를 한 번 더 읽는다(진짜 서버가 그렇다).
+    if (!allowDuplicate) loads++;
+    saved.add(word);
+    return true;
+  }
+}
+
+/// 한꺼번에 올릴 줄 아는 서버.
+class _BulkWordCloud extends _CountingWordCloud implements WordCloudBulk {
+  _BulkWordCloud({required this.reject});
+
+  final bool Function(MyWord word) reject;
+  int bulkCalls = 0;
+
+  @override
+  Future<List<MyWord>> addAll(String ownerId, List<MyWord> words) async {
+    bulkCalls++;
+    saved.addAll(words.where((w) => !reject(w)));
+    return words.where(reject).toList();
+  }
 }

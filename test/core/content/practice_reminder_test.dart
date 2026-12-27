@@ -57,6 +57,19 @@ void main() {
           DateTime(2026, 11, 14, 20));
     });
 
+    // 14일치만 걸던 때에는 두 주 쉬면 알림이 말없이 끊겼다(손님 눈 목록 26
+    // '로2', 12-25). 쉬는 사람을 부르는 알림이라, 담을 수 있는 만큼 다 건다.
+    test('앱을 안 열어도 두 달은 날마다 온다', () {
+      final times = reminderTimes(DateTime(2026, 11, 14, 9), 20, 0);
+      expect(times, hasLength(PracticeReminder.maxPending));
+      for (var i = 1; i < times.length; i++) {
+        final before = times[i - 1], at = times[i];
+        expect(DateTime(at.year, at.month, at.day),
+            DateTime(before.year, before.month, before.day + 1));
+      }
+      expect(times.last.isAfter(DateTime(2027, 1, 12)), isTrue);
+    });
+
     test('달을 넘어가도 날짜가 이어진다', () {
       // 11월 30일 9시에는 그날 8시 30분이 지났으므로 12월 1일부터.
       final times = reminderTimes(DateTime(2026, 11, 30, 9), 8, 30,
@@ -415,10 +428,42 @@ void main() {
           '오전 9:00~오후 10:00, 2시간마다');
       expect(reminderTimeLabel(22, 0), '오후 10:00');
       expect(reminderTimeLabel(0, 5), '오전 12:05');
+      // 폰을 24시간제로 쓰면 오전·오후 없이 적는다. 폰 시계는 '22:48'인데 앱만
+      // '오후 10:48'이었다(손님 눈 목록 10 '느', 12-24 에뮬레이터).
+      expect(reminderTimeLabel(22, 0, use24: true), '22:00');
+      expect(reminderTimeLabel(0, 5, use24: true), '00:05');
+      expect(reminderTimeLabel(9, 30, use24: true), '09:30');
+      expect(reminderTimeLabel(12, 0, use24: true), '12:00');
+      expect(once.whenLabelFor(use24: true), '20:00에');
+      expect(
+          once
+              .copyWith(hour: 9, intervalMinutes: 120, endHour: 22)
+              .whenLabelFor(use24: true),
+          '09:00~22:00, 2시간마다');
+      // 12시간제는 전과 같다.
+      expect(once.whenLabelFor(use24: false), once.whenLabel);
+      expect(once.labelFor(use24: false), once.label);
+      expect(once.endLabelFor(use24: false), once.endLabel);
       expect(reminderIntervalLabel(0), '하루 한 번');
       expect(reminderIntervalLabel(1), '1분마다');
       expect(reminderIntervalLabel(30), '30분마다');
       expect(reminderIntervalLabel(90), '1시간 30분마다');
+    });
+
+    // 밤 10:48에 받던 사람이 '1시간마다'를 고르면 끝(밤 10시)이 시작보다
+    // 앞선다. '오후 10:48~오후 10:00, 1시간마다'라 적고 하루 한 번만 왔다.
+    test('간격이 들어갈 자리가 없으면 그날 끝까지로 늘린다', () {
+      const late = PracticeReminderSettings(
+          enabled: true, hour: 22, minute: 48, intervalMinutes: 60);
+      expect(late.endsAfterStart, isFalse);
+      expect(late.whenLabel, '오후 10:48에');
+      expect(late.withRoomToRepeat.whenLabel, '오후 10:48~오후 11:59, 1시간마다');
+
+      // 자리가 있거나 하루 한 번이면 고른 대로 둔다.
+      final fine = late.copyWith(hour: 9);
+      expect(fine.withRoomToRepeat, same(fine));
+      final once = late.copyWith(intervalMinutes: 0);
+      expect(once.withRoomToRepeat, same(once));
     });
   });
 

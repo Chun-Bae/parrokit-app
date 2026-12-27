@@ -14,8 +14,7 @@ void main() {
 
   test('기록이 없으면 두 가지 길을 다 적는다', () {
     const activity = SentenceActivity(practicePoints: 3);
-    expect(affinityHint(affinityOf(activity)),
-        contains('들으면 1점, 따라 말하면 1~3점'));
+    expect(affinityHint(affinityOf(activity)), contains('들으면 1점, 따라 말하면 1~3점'));
   });
 
   test('듣기 몫만 다 썼으면 따라 말하기를 가리킨다', () {
@@ -25,7 +24,8 @@ void main() {
       dayPoints: sentenceDailyListenCap,
       listenDayPoints: sentenceDailyListenCap,
     );
-    final hint = affinityHint(affinityOf(activity), activity: activity, now: day);
+    final hint =
+        affinityHint(affinityOf(activity), activity: activity, now: day);
     expect(hint, contains('오늘 듣기 몫은 다 썼어요'));
     expect(hint, isNot(contains('들으면 1점')));
   });
@@ -38,6 +38,14 @@ void main() {
     );
     expect(affinityHint(affinityOf(activity), activity: activity, now: day),
         '$sentenceDayFullMessage · 내일 다시 쌓여요');
+    // 홈의 좁은 자리도 같은 말을 한다. 날이 바뀌면 남은 점수로 돌아온다.
+    final affinity = affinityOf(activity);
+    expect(
+        affinityShortHint(affinity, activity: activity, now: day), '내일 다시 쌓여요');
+    expect(
+        affinityShortHint(affinity,
+            activity: activity, now: day.add(const Duration(days: 1))),
+        '다음 단계까지 ${affinity.next! - affinity.points}점');
   });
 
   test('날이 바뀌면 다시 두 가지 길을 적는다', () {

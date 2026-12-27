@@ -10,6 +10,7 @@
 // 둘을 함께 본다.
 
 import 'package:flutter/material.dart';
+import 'package:parrokit/core/shared/widgets/wrapping_header.dart';
 
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
@@ -90,6 +91,18 @@ int studyTrendLabelStep(int days) {
 }
 
 const String studyTrendTitle = '학습 그래프';
+
+/// 그래프에서 단어 복습을 칠하는 색(막대의 윗부분과 범례의 점).
+///
+/// 전에는 홈의 청록(`good`)이었다. 따라 말하기의 파랑과 색은 다르지만 밝기가
+/// 거의 같아서(밝은 화면에서 0.163 대 0.167), 폰을 흑백으로 쓰는 사람에게는 한
+/// 막대의 두 부분도 범례의 두 점도 같은 회색이었다(손님 눈 목록 10 '후', 12-24
+/// 에뮬레이터 갈무리를 흑백으로 바꿔 봄). 같은 청록 계열에서 밝기만 올려, 색이
+/// 없어도 '어두운 쪽이 따라 말하기, 밝은 쪽이 단어 복습'으로 갈리게 한다.
+Color studyTrendWordColor(Brightness brightness) =>
+    brightness == Brightness.dark
+        ? const Color(0xFFBFE8DC)
+        : const Color(0xFF8CC7B5);
 const String studyTrendEmptyHint = '아직 기록이 없어요. 따라 말하거나 단어를 복습하면 쌓여요.';
 const String studyTrendHint = '막대를 누르면 그날 한 양을 볼 수 있어요.';
 
@@ -162,41 +175,47 @@ class _StudyTrendChartState extends State<StudyTrendChart> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  studyTrendTitle,
-                  style: context.texts.headlineSmall.copyWith(color: ink),
-                ),
+          WrappingHeader(
+            leading: [
+              Text(
+                studyTrendTitle,
+                softWrap: false,
+                style: context.texts.headlineSmall.copyWith(color: ink),
               ),
+            ],
+            trailing: [
               ...studyTrendRanges.map((days) {
                 final active = days == range;
                 return Padding(
-                  padding: const EdgeInsets.only(left: 6),
+                  // 칩 사이에만 틈을 둔다. 제목과의 틈은 머리줄이 둔다.
+                  padding: EdgeInsets.only(
+                      left: days == studyTrendRanges.first ? 0 : 6),
                   child: Material(
                     color: active ? palette.primary : palette.surfaceAlt,
                     borderRadius: BorderRadius.circular(AppRadius.md),
-                    child: InkWell(
-                      key: ValueKey('trend-range-$days'),
-                      borderRadius: BorderRadius.circular(AppRadius.md),
-                      onTap: active
-                          ? null
-                          : () => setState(() {
-                                range = days;
-                                selected = null;
-                              }),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 5),
-                        child: Text(
-                          studyTrendRangeLabel(days),
-                          style: context.texts.labelSmall.copyWith(
-                            color: active ? palette.onAccent : ink,
+                    child: Semantics(
+                        button: true,
+                        selected: active,
+                        child: InkWell(
+                          key: ValueKey('trend-range-$days'),
+                          borderRadius: BorderRadius.circular(AppRadius.md),
+                          onTap: active
+                              ? null
+                              : () => setState(() {
+                                    range = days;
+                                    selected = null;
+                                  }),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 5),
+                            child: Text(
+                              studyTrendRangeLabel(days),
+                              style: context.texts.labelSmall.copyWith(
+                                color: active ? palette.onAccent : ink,
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                    ),
+                        )),
                   ),
                 );
               }),
@@ -219,11 +238,12 @@ class _StudyTrendChartState extends State<StudyTrendChart> {
                       // accent는 primary와 같은 파랑이라(app_tokens) 쌓은
                       // 막대 두 칸이 한 덩어리로 보였다. 초록을 쓴다.
                       practiceColor: palette.primary,
-                      wordColor: palette.good,
+                      wordColor:
+                          studyTrendWordColor(Theme.of(context).brightness),
                       emptyColor: palette.surfaceAlt,
                       outline: ink,
-                      onTap: () => setState(
-                          () => selected = day.date == selected ? null : day.date),
+                      onTap: () => setState(() =>
+                          selected = day.date == selected ? null : day.date),
                     ),
                   ),
               ],
@@ -234,15 +254,29 @@ class _StudyTrendChartState extends State<StudyTrendChart> {
             children: [
               for (var i = 0; i < days.length; i++)
                 Expanded(
-                  child: Text(
-                    // 오늘은 늘 적는다. 그 앞은 눈금 간격마다.
-                    i == days.length - 1 || (days.length - 1 - i) % labelStep == 0
-                        ? '${days[i].date.day}'
-                        : '',
-                    textAlign: TextAlign.center,
-                    style: context.texts.labelSmall.copyWith(
-                      color: muted,
-                      fontSize: 10,
+                  // 30일 보기에서는 한 칸이 10쯤이라 두 자리 날짜가 칸보다 넓다.
+                  // 칸 너비에 맞추면 '29'가 '2'와 '9' 두 줄로 쪼개졌다(손님 눈
+                  // 목록 9 '수', 12-24 에뮬레이터). 눈금은 간격을 두고만 적으므로
+                  // 칸 밖으로 조금 나가도 이웃 글과 겹치지 않는다.
+                  child: SizedBox(
+                    height: MediaQuery.textScalerOf(context).scale(10) * 1.5,
+                    child: OverflowBox(
+                      minWidth: 0,
+                      maxWidth: 40,
+                      child: Text(
+                        // 오늘은 늘 적는다. 그 앞은 눈금 간격마다.
+                        i == days.length - 1 ||
+                                (days.length - 1 - i) % labelStep == 0
+                            ? '${days[i].date.day}'
+                            : '',
+                        maxLines: 1,
+                        softWrap: false,
+                        textAlign: TextAlign.center,
+                        style: context.texts.labelSmall.copyWith(
+                          color: muted,
+                          fontSize: 10,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -254,7 +288,9 @@ class _StudyTrendChartState extends State<StudyTrendChart> {
             runSpacing: 8,
             children: [
               _LegendDot(color: palette.primary, label: '따라 말하기'),
-              _LegendDot(color: palette.good, label: '단어 복습'),
+              _LegendDot(
+                  color: studyTrendWordColor(Theme.of(context).brightness),
+                  label: '단어 복습'),
             ],
           ),
           const SizedBox(height: 12),
@@ -309,7 +345,9 @@ class _Bar extends StatelessWidget {
 
     return Semantics(
       label: label,
+      button: true,
       selected: chosen,
+      onTap: onTap,
       excludeSemantics: true,
       child: Tooltip(
         message: label,

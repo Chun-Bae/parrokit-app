@@ -9,7 +9,13 @@ extension CommunityProviderPost on CommunityProvider {
     return boardPosts.where((post) => post.category == selectedFilter).toList();
   }
 
-  Future<void> fetchPosts({String? postType, bool refresh = false}) async {
+  /// [quiet]면 새 목록이 올 때까지 보던 목록을 둔다. 못 받으면 그대로 남는다.
+  /// 사람이 부탁하지 않은 새로고침(앱으로 돌아왔을 때)이 쓴다.
+  Future<void> fetchPosts({
+    String? postType,
+    bool refresh = false,
+    bool quiet = false,
+  }) async {
     final request = postType == null ? _postTypeRequest : ++_postTypeRequest;
     if (_isLoading) {
       // 한 탭 목록을 읽는 중에 다른 탭(게시판·질문·투표)으로 바꾸면 예전엔
@@ -28,7 +34,8 @@ extension CommunityProviderPost on CommunityProvider {
       _currentPostType = postType;
     }
 
-    if (refresh) {
+    final keepUntilLoaded = refresh && quiet;
+    if (refresh && !quiet) {
       _lastDocument = null;
       _hasMorePosts = true;
       _posts.clear();
@@ -45,6 +52,7 @@ extension CommunityProviderPost on CommunityProvider {
     }
 
     _isLoading = true;
+    _listFailed = false;
     _errorMessage = null;
     _notifyListenersSafe();
 
@@ -52,8 +60,12 @@ extension CommunityProviderPost on CommunityProvider {
       final page = await _repository.getPosts(
         postType: _currentPostType,
         limit: CommunityProvider.postsPageSize,
-        startAfter: _lastDocument,
+        startAfter: keepUntilLoaded ? null : _lastDocument,
       );
+      if (keepUntilLoaded) {
+        _posts.clear();
+        _userCache.clear();
+      }
 
       // 전에는 커서를 받아 둘 곳이 없어서 _lastDocument가 끝까지 null이었다.
       // 그래서 startAfter도 늘 null이고, 최신 20개를 넘어가는 글은 볼
@@ -65,13 +77,24 @@ extension CommunityProviderPost on CommunityProvider {
       final visiblePosts = page.posts
           .where((post) => !_blockedUserIds.contains(post.authorId))
           .toList();
-      _posts.addAll(visiblePosts);
+      // 알림이나 활동에서 먼저 연 글이 이 페이지에 또 있으면 두 번 보인다.
+      final arrived = {for (final post in visiblePosts) post.id};
+      _posts = [
+        ..._posts.where((post) => !arrived.contains(post.id)),
+        ...visiblePosts,
+      ];
 
       await _fetchMissingUsers(
         visiblePosts.map((p) => p.authorId).whereType<String>(),
       );
     } catch (e) {
-      _errorMessage = communityErrorText(CommunityJob.load, e);
+      if (keepUntilLoaded) {
+        AppLogger.w('[Community] 돌아온 뒤 목록을 다시 받지 못했어요: $e');
+      } else {
+        _listFailed = true;
+        _failedOffline = looksOffline(e);
+        _errorMessage = communityErrorText(CommunityJob.load, e);
+      }
     } finally {
       _isLoading = false;
       _notifyListenersSafe();
@@ -86,12 +109,47 @@ extension CommunityProviderPost on CommunityProvider {
     await fetchPosts();
   }
 
+  /// 못 연 글을 다시 부른다. 상세 화면이 처음 열 때 부르는 것과 같다.
+  Future<void> retryPost(String postId, {String? userId}) async {
+    await fetchPostDetails(postId);
+    await Future.wait([
+      fetchComments(postId, currentUserId: userId),
+      loadUserActions(postId, userId: userId),
+      if (userId != null) fetchMyVotes(userId),
+    ]);
+    _notifyListenersSafe();
+  }
+
+  /// 이미 받아 둔 글을 새것으로 바꾼다. 알림을 눌러 들어온 사람은 방금 달린 댓글과
+  /// 끝난 투표를 보러 온 것이라, 아까 받아 둔 글을 그대로 보여 주지 않는다. 새것이
+  /// 올 때까지 보던 것을 두고, 못 받으면 그대로 둔다. 안 받아 둔 글이면 아무것도 하지
+  /// 않는다(화면이 스스로 받는다).
+  Future<void> refreshPostIfLoaded(String postId) async {
+    if (isFakePost(postId) || !_posts.any((p) => p.id == postId)) return;
+    try {
+      final post = await _repository.getPostById(postId);
+      final gone = post == null || _isBlockedAuthor(post.authorId);
+      if (post != null && gone) _noteBlockedPost(post);
+      _posts = [
+        for (final p in _posts)
+          if (p.id != postId) p else if (!gone) post,
+      ];
+      _notifyListenersSafe();
+    } catch (e) {
+      AppLogger.w('[Community] 알림으로 연 글을 다시 받지 못했어요: $e');
+    }
+  }
+
   Future<void> fetchPostDetails(String postId) async {
+    _postFailed = false;
     if (_posts.any((p) => p.id == postId)) return;
 
     try {
       final post = await _repository.getPostById(postId);
-      if (post != null && !_blockedUserIds.contains(post.authorId)) {
+      if (post != null && _isBlockedAuthor(post.authorId)) {
+        _noteBlockedPost(post);
+        _notifyListenersSafe();
+      } else if (post != null) {
         _posts = List.from(_posts)..add(post);
 
         await _fetchMissingUsers([post.authorId]);
@@ -99,6 +157,8 @@ extension CommunityProviderPost on CommunityProvider {
         _notifyListenersSafe();
       }
     } catch (e) {
+      _postFailed = true;
+      _failedOffline = looksOffline(e);
       _errorMessage = communityErrorText(CommunityJob.load, e);
     }
   }
@@ -116,6 +176,7 @@ extension CommunityProviderPost on CommunityProvider {
     List<VoteOption>? voteOptions,
     DateTime? voteEndTime,
     void Function(int current, int total, double progress)? onImageProgress,
+    String? postId,
   }) async {
     _isLoading = true;
     _errorMessage = null;
@@ -135,6 +196,7 @@ extension CommunityProviderPost on CommunityProvider {
         voteOptions: voteOptions,
         voteEndTime: voteEndTime,
         onImageProgress: onImageProgress,
+        postId: postId,
       );
 
       _isLoading = false;
@@ -179,7 +241,7 @@ extension CommunityProviderPost on CommunityProvider {
       }
       final postToEdit = matched.first;
 
-      await editPostUseCase.execute(
+      final edited = await editPostUseCase.execute(
         existingPost: postToEdit,
         title: title,
         content: content,
@@ -191,8 +253,28 @@ extension CommunityProviderPost on CommunityProvider {
         onImageProgress: onImageProgress,
       );
 
+      // 전에는 목록을 처음부터 다시 받았다. 최신 20개 밖의 글이나, 내 활동에서
+      // 연 다른 종류의 글은 그 목록에 없어서, 고치고 나면 '지워졌거나 비공개로
+      // 바뀌었어요'가 떴다(손님 눈 목록 32 '브2').
+      _posts = [
+        for (final p in _posts)
+          if (p.id != postId)
+            p
+          else
+            p.copyWith(
+              title: edited.title,
+              content: edited.content,
+              category: edited.category,
+              tags: List.of(edited.tags),
+              hasImage: edited.hasImage,
+              imageUrls: edited.imageUrls,
+              snippet: edited.snippet,
+              updatedAt: edited.updatedAt,
+              editHistory: edited.editHistory,
+            ),
+      ];
       _isLoading = false;
-      await fetchPosts(refresh: true);
+      _notifyListenersSafe();
 
       return true;
     } catch (e) {
@@ -222,6 +304,7 @@ extension CommunityProviderPost on CommunityProvider {
       await deletePostUseCase.execute(matched.first);
 
       _posts.removeWhere((post) => post.id == postId);
+      _deletedPostIds.add(postId);
 
       _isLoading = false;
       _notifyListenersSafe();

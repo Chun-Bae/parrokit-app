@@ -78,7 +78,7 @@ class _Engine extends ChangeNotifier implements ClipPlayerEngine {
 }
 
 /// 소리를 내지 않고 부른 것만 적는 가짜 핸들러.
-class _Handler extends BaseAudioHandler {
+class _Handler extends BaseAudioHandler implements LocalSourceAudioHandler {
   final calls = <String>[];
 
   @override
@@ -86,8 +86,11 @@ class _Handler extends BaseAudioHandler {
   @override
   Future<void> pause() async => calls.add('pause');
   @override
-  Future<void> seek(Duration position) async =>
+  Future<void> seekInFile(Duration position) async =>
       calls.add('seek ${position.inMilliseconds}');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 Segment _seg(int i, int start, int end) => Segment(
@@ -335,10 +338,12 @@ void main() {
       expect(engine.calls.last, 'seek 1000');
     });
 
-    test('전체 모드: 영상 길이 안으로만 당기고 구간은 그대로다', () async {
+    // 전에는 옮기는 사이의 알림이 구간을 정했다. 이제 그 사이의 자리는 안 보므로
+    // (옛 자리라 엉뚱한 줄이 켜졌다, '초2' 12-26) 여기서 정한다.
+    test('전체 모드: 영상 길이 안으로만 당기고, 짚은 자리의 구간을 켠다', () async {
       host.scope = PlayScope.full;
       await host.seekTo(const Duration(milliseconds: 3500));
-      expect(host.segIndex, 0, reason: '전체 모드에서는 구간을 따라 옮기지 않는다');
+      expect(host.segIndex, 1);
       expect(engine.calls.last, 'seek 3500');
 
       await host.seekTo(const Duration(seconds: 12));

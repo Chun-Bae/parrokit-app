@@ -39,7 +39,8 @@ void main() {
 
   test('전면: 준비된 광고가 없으면 곧바로 닫힘을 한 번 알린다', () {
     var closed = 0;
-    AdService().showInterstitialAd(onClosed: () => closed++);
+    // 못 띄웠다고 돌려준다. 쇼츠가 2분 쉬기를 시작하지 않는다(점검 220번).
+    expect(AdService().showInterstitialAd(onClosed: () => closed++), isFalse);
     expect(closed, 1);
     // 닫힘을 받지 않는 쪽도 넘어지지 않는다.
     AdService().showInterstitialAd();
@@ -87,7 +88,8 @@ void main() {
     });
 
     test('기본은 지금 빌드의 지급 방식을 따른다', () {
-      expect(AdService.rewardVerificationOptions('uid-1')!.customData,
+      expect(
+          AdService.rewardVerificationOptions('uid-1')!.customData,
           AdService.serverCreditsReward
               ? AdService.serverCreditTag
               : AdService.verifyOnlyTag);

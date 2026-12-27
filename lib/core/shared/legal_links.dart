@@ -16,3 +16,6 @@ const String appTermsUrl = 'https://parrokit-support.vercel.app/terms';
 
 /// 개인정보 처리방침(현행판).
 const String appPrivacyUrl = 'https://parrokit-support.vercel.app/privacy';
+
+/// 자주 묻는 질문과 문의 메일.
+const String appSupportUrl = 'https://parrokit-support.vercel.app/support';

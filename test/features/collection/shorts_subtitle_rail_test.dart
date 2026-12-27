@@ -31,7 +31,9 @@ void main() {
   test('자막과 레일이 같은 값을 꺼내 쓴다', () {
     final page = _code('lib/features/collection/clip/shorts/presentation/'
         'widgets/shorts_page.dart');
-    expect(page, contains('right: shortsSubtitleRightInset'));
+    // 낮은 화면에서는 레일이 위에 누워 자막이 가로를 다 쓴다('구2', 12-26).
+    expect(
+        page, contains('right: railLiesDown ? 16 : shortsSubtitleRightInset'));
     // 가로를 다 쓰던 옛 꼴이 돌아오지 않는다.
     expect(page.contains('left: 16,\n              right: 16,'), isFalse);
 

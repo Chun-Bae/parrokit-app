@@ -602,9 +602,11 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('example-count-1')));
     await tester.pumpAndSettle();
 
-    final notice =
-        tester.widget<Text>(find.byKey(const ValueKey('edit-word-notice')));
-    expect(notice.data, exampleQuotaExhaustedText, reason: '다 쓴 것은 예문 한도다');
+    // 단추 바로 아래에만 적는다. 창 아래쪽에도 같은 말이 또 나왔다(너3, 12-27).
+    final hint = tester
+        .widget<Text>(find.byKey(const ValueKey('edit-word-examples-hint')));
+    expect(hint.data, exampleQuotaExhaustedText, reason: '다 쓴 것은 예문 한도다');
+    expect(find.text(exampleQuotaExhaustedText), findsOneWidget);
     expect(find.text(assistQuotaExhaustedMessage), findsNothing,
         reason: '뜻·발음 한도는 그대로 남아 있다');
   });

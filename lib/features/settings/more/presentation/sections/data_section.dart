@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:io';
+import 'package:parrokit/core/shared/utils/user_error_message.dart';
 import 'package:parrokit/data/models/user.dart' show guestAccountId;
 
 import 'package:file_picker/file_picker.dart';
@@ -37,6 +39,50 @@ const String cacheClearedMessage = '임시 파일을 정리했어요.';
 /// 쓰는 중인 것이 남았을 때. 무엇도 안 지워졌는데 '정리했어요'만 뜨면
 /// 용량이 그대로인 것을 보고 고장으로 여긴다(5차 566).
 const String cacheClearPartialMessage = '쓰는 중인 파일은 남겨 뒀어요.';
+
+/// 무엇을 담거나 되돌릴지 먼저 고르고(5차 345, 사용자 요청) 진행한다.
+///
+/// 더보기의 '백업'·'불러오기'와, 보관함에서 클립을 파일로 백업할 때 쓴다.
+Future<void> runBackup(
+  BuildContext context,
+  BackupDialogType type, {
+  BackupParts initial = const BackupParts.all(),
+}) async {
+  final restoring = type == BackupDialogType.restore;
+  final parts = await showBackupPartsSheet(context,
+      restoring: restoring, initial: initial);
+  if (parts == null || !context.mounted) return;
+
+  final accountId =
+      context.read<UserProvider?>()?.currentUser?.id ?? guestAccountId;
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (context) => BackupProgressDialog(
+      type: type,
+      parts: parts,
+      onStart: (onProgress) => restoring
+          ? BackupService.instance.restoreBackup(
+              onProgress: onProgress, only: parts, accountId: accountId)
+          : BackupService.instance.createBackup(
+              onProgress: onProgress, parts: parts, accountId: accountId),
+    ),
+  );
+  if (!context.mounted || !restoring) return;
+  // 클립만 되돌리면 앱이 다시 켜져서 토스트가 보이지 않는다. 그래서
+  // 문장·단어를 고른 경우에만 알린다.
+  //
+  // 하나도 안 들어왔을 때도 말한다(5차). 전에는 0개면 입을 다물어서
+  // 화면에 '다 불러왔어요.'만 남았다 - 백업에 있던 문장이 모두 이미
+  // 있는 것이라 한 개도 더해지지 않았는데, 사용자는 다 들어온 줄 알고
+  // 백업 파일을 지운다. studyRestoreSummary는 그 말('새로 들어온 문장과
+  // 단어는 없어요.')을 이미 갖고 있고, 문장·단어 파일 불러오기 쪽은
+  // 조건 없이 그대로 보여 준다. 한 흐름이 두 가지로 굴지 않게 맞춘다.
+  if (parts.sentences || parts.words) {
+    showToast(studyRestoreSummary(BackupService.instance.lastStudyRestore,
+        levelLeft: BackupService.instance.lastRestoreLeftLevel));
+  }
+}
 
 class DataSection extends StatefulWidget {
   const DataSection({super.key});
@@ -80,42 +126,6 @@ class _DataSectionState extends State<DataSection> {
     super.dispose();
   }
 
-  /// 무엇을 담거나 되돌릴지 먼저 고르고(5차 345, 사용자 요청) 진행한다.
-  Future<void> _runBackup(BackupDialogType type) async {
-    final restoring = type == BackupDialogType.restore;
-    final parts = await showBackupPartsSheet(context, restoring: restoring);
-    if (parts == null || !mounted) return;
-
-    final accountId =
-        context.read<UserProvider?>()?.currentUser?.id ?? guestAccountId;
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => BackupProgressDialog(
-        type: type,
-        parts: parts,
-        onStart: (onProgress) => restoring
-            ? BackupService.instance.restoreBackup(
-                onProgress: onProgress, only: parts, accountId: accountId)
-            : BackupService.instance.createBackup(
-                onProgress: onProgress, parts: parts, accountId: accountId),
-      ),
-    );
-    if (!mounted || !restoring) return;
-    // 클립만 되돌리면 앱이 다시 켜져서 토스트가 보이지 않는다. 그래서
-    // 문장·단어를 고른 경우에만 알린다.
-    //
-    // 하나도 안 들어왔을 때도 말한다(5차). 전에는 0개면 입을 다물어서
-    // 화면에 '다 불러왔어요.'만 남았다 - 백업에 있던 문장이 모두 이미
-    // 있는 것이라 한 개도 더해지지 않았는데, 사용자는 다 들어온 줄 알고
-    // 백업 파일을 지운다. studyRestoreSummary는 그 말('새로 들어온 문장과
-    // 단어는 없어요.')을 이미 갖고 있고, 문장·단어 파일 불러오기 쪽은
-    // 조건 없이 그대로 보여 준다. 한 흐름이 두 가지로 굴지 않게 맞춘다.
-    if (parts.sentences || parts.words) {
-      showToast(studyRestoreSummary(BackupService.instance.lastStudyRestore));
-    }
-  }
-
   /// 문장·단어를 파일로 주고받는다(사용자 요청 2026-11-17).
   ///
   /// 전에는 보관함 문장 탭의 ⋮ 메뉴에만 있었고 단어는 아예 없었다.
@@ -123,6 +133,7 @@ class _DataSectionState extends State<DataSection> {
   Future<void> _openStudyTransferSheet() async {
     final choice = await showAppSheet<String>(
       context: context,
+      scrolls: true,
       fullHeight: false,
       builder: (sheetContext) => SafeArea(
         child: Column(
@@ -137,7 +148,7 @@ class _DataSectionState extends State<DataSection> {
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
               child: Text(
                 '내 문장과 단어를 파일 하나로 내보내고, 그 파일에서 다시 불러와요. '
-                '클립과 영상은 백업으로 담아요.',
+                '클립과 연습 기록은 백업으로 담아요.',
                 style: context.texts.bodyMedium,
               ),
             ),
@@ -159,7 +170,9 @@ class _DataSectionState extends State<DataSection> {
               key: const ValueKey('study-import'),
               leading: const Icon(Icons.file_open_outlined),
               title: const Text('파일에서 불러오기'),
-              subtitle: const Text('이미 있는 문장·단어는 건너뛰어요'),
+              // 내보낸 파일을 고쳐서 넣으면 고친 곳이 바뀐다. 전에는 '이미 있는
+              // 문장·단어는 건너뛰어요'라 고쳐도 소용없어 보였다(목록 48 '브3', 12-27).
+              subtitle: const Text('없는 것은 더하고, 고친 것은 바꿔요'),
               onTap: () => Navigator.pop(sheetContext, 'import'),
             ),
             const SizedBox(height: 8),
@@ -190,8 +203,11 @@ class _DataSectionState extends State<DataSection> {
         files: [XFile(file.path)],
         title: 'Parrokit 문장·단어',
       ));
-    } catch (_) {
-      if (mounted) showToast('문장·단어를 내보내지 못했어요. 다시 시도해 주세요.');
+    } catch (e) {
+      if (mounted) {
+        showToast(
+            userErrorMessage(e, fallback: '문장·단어를 내보내지 못했어요. 다시 시도해 주세요.'));
+      }
     }
   }
 
@@ -200,8 +216,11 @@ class _DataSectionState extends State<DataSection> {
       final json = await exportStudyData(_accountId);
       final saved = await saveStudyFileToDevice(json);
       if (saved && mounted) showToast(studyFileSavedText);
-    } catch (_) {
-      if (mounted) showToast('문장·단어를 저장하지 못했어요. 다시 시도해 주세요.');
+    } catch (e) {
+      if (mounted) {
+        showToast(
+            userErrorMessage(e, fallback: '문장·단어를 저장하지 못했어요. 다시 시도해 주세요.'));
+      }
     }
   }
 
@@ -214,7 +233,29 @@ class _DataSectionState extends State<DataSection> {
       final path = picked?.files.single.path;
       if (path == null) return; // 고르지 않고 닫았다
       final source = await File(path).readAsString();
-      final count = await importStudyData(_accountId, source);
+      if (!mounted) return;
+      // 많이 든 파일은 몇 초가 걸린다. 그동안 아무 표시가 없어서 안 눌린 줄
+      // 알았다(손님 눈 목록 3 '더', 12-24). 끝날 때까지 돌아가는 표시를 띄운다.
+      final navigator = Navigator.of(context, rootNavigator: true);
+      final busy = DialogRoute<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const PopScope(
+          canPop: false,
+          child: Center(
+            child: CircularProgressIndicator(
+              key: ValueKey('study-import-busy'),
+            ),
+          ),
+        ),
+      );
+      unawaited(navigator.push(busy));
+      final StudyRestoreCount count;
+      try {
+        count = await importStudyData(_accountId, source);
+      } finally {
+        if (busy.isActive) navigator.removeRoute(busy);
+      }
       if (!mounted) return;
       showToast(studyRestoreSummary(count));
     } catch (e) {
@@ -309,12 +350,12 @@ class _DataSectionState extends State<DataSection> {
               _GridAction(
                 icon: Icons.save_alt_rounded,
                 label: '백업',
-                onTap: () => _runBackup(BackupDialogType.backup),
+                onTap: () => runBackup(context, BackupDialogType.backup),
               ),
               _GridAction(
                 icon: Icons.settings_backup_restore_rounded,
                 label: '불러오기',
-                onTap: () => _runBackup(BackupDialogType.restore),
+                onTap: () => runBackup(context, BackupDialogType.restore),
               ),
               _GridAction(
                 icon: Icons.video_library_outlined,
@@ -391,39 +432,49 @@ class _GridAction extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Expanded(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Column(
-            children: [
-              Icon(icon, size: 28, color: cs.onSurface.withValues(alpha: 0.8)),
-              const SizedBox(height: 6),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                // labelLarge는 버튼 글자용이라 색이 비어 있다. 직접 준다.
-                style: context.texts.labelLarge.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: cs.onSurface,
-                ),
+      child: Semantics(
+          button: true,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            onTap: onTap,
+            child: Padding(
+              // 가로 틈은 칸에 맞게 줄어든 이름이 옆 칸 이름과 붙지 않게 둔다. 틈이
+              // 없어 '불러오기받아 둔 영상임시 파일'로 이어져 보였다(손님 눈 목록 12
+              // '크', 12-24 에뮬레이터 320dp·글씨 1.3배).
+              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+              child: Column(
+                children: [
+                  Icon(icon,
+                      size: 28, color: cs.onSurface.withValues(alpha: 0.8)),
+                  const SizedBox(height: 6),
+                  // 폭 360 폰에서 글자를 키우면 '받아 둔 …'으로 잘렸다. 칸에 맞게
+                  // 줄인다(안드로이드 점검 196번).
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      // labelLarge는 버튼 글자용이라 색이 비어 있다. 직접 준다.
+                      style: context.texts.labelLarge.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: cs.onSurface,
+                      ),
+                    ),
+                  ),
+                  if (caption != null && caption!.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      caption!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.texts.labelSmall
+                          .copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ],
+                ],
               ),
-              if (caption != null && caption!.isNotEmpty) ...[
-                const SizedBox(height: 2),
-                Text(
-                  caption!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.texts.labelSmall
-                      .copyWith(color: cs.onSurfaceVariant),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
+            ),
+          )),
     );
   }
 }

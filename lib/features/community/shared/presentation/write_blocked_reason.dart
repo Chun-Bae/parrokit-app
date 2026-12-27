@@ -28,9 +28,21 @@ const int minVoteOptions = 2;
 ///
 /// 이름은 화면을 따라 '항목'이라 부른다('투표 대상 항목', '항목 추가하기').
 /// 전에는 여기서만 '보기'라고 했다(5차 434).
-const String writeNeedsTwoOptionsMessage =
-    '항목을 $minVoteOptions개 이상 적어 주세요.';
+const String writeNeedsTwoOptionsMessage = '항목을 $minVoteOptions개 이상 적어 주세요.';
 const String writeNeedsFilledOptionsMessage = '빈 항목 칸을 채워 주세요.';
+
+/// 같은 항목이 둘이면 고르는 사람이 둘을 가릴 수 없고 표가 갈린다. 올린 투표는
+/// 고칠 수 없어 올리기 전에 막는다(손님 눈 목록 42 '머3', 12-27).
+const String writeSameOptionsMessage = '같은 항목이 있어요. 하나를 바꿔 주세요.';
+
+/// 빈칸과 대소문자만 다른 것도 같은 항목으로 본다. 빈 칸은 세지 않는다.
+bool hasSameVoteOptions(Iterable<String> options) {
+  final seen = <String>{};
+  return options
+      .map((option) => option.trim().replaceAll(RegExp(r'\s+'), ' '))
+      .where((option) => option.isNotEmpty)
+      .any((option) => !seen.add(option.toLowerCase()));
+}
 
 /// 항목을 더 넣을 수 없을 때.
 String voteTooManyOptionsMessage(int max) => '항목은 $max개까지 넣을 수 있어요.';
@@ -53,6 +65,7 @@ String? writeBlockedReason({
   bool hasTopic = true,
   int? optionCount,
   int? filledOptionCount,
+  bool hasSameOptions = false,
 }) {
   if (!hasTopic) return writeNeedsTopicMessage;
   if (!hasTitle) return writeNeedsTitleMessage;
@@ -62,6 +75,7 @@ String? writeBlockedReason({
     if ((filledOptionCount ?? optionCount) < optionCount) {
       return writeNeedsFilledOptionsMessage;
     }
+    if (hasSameOptions) return writeSameOptionsMessage;
   }
   return null;
 }

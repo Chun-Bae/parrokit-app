@@ -156,4 +156,60 @@ void main() {
     final version = await db.customSelect('PRAGMA user_version').getSingle();
     expect(version.data.values.single, 3);
   });
+
+  // 앱이 꺼지면 판 번호는 2인 채로 칸 몇 개만 늘어 있다. 전에는 다음에 켤 때 같은
+  // 칸을 또 넣다가 'duplicate column name'으로 넘어져, 그 뒤로 클립이 영영 안
+  // 열렸다(손님 눈 목록 29 '누2', 12-26).
+  group('바꾸는 사이 앱이 꺼졌다 다시 켜도 클립이 열린다', () {
+    /// v2 파일에 [half]까지 바꿔 놓고(번호는 2 그대로) 지금 앱으로 연다.
+    Future<Map<int, Clip>> reopen(List<String> half) async {
+      final halfway = AppDatabase.withExecutor(NativeDatabase.memory(
+        setup: (raw) {
+          for (final sql in _v2Schema) {
+            raw.execute(sql);
+          }
+          raw.execute("INSERT INTO collections (id, name) VALUES (1, '여행')");
+          raw.execute('INSERT INTO clips (id, collection_id, title, file_path, '
+              "duration_ms) VALUES (1, 1, '상대', 'media/rel.mp4', 1000)");
+          for (final sql in half) {
+            raw.execute(sql);
+          }
+          raw.execute('PRAGMA user_version = 2');
+        },
+      ));
+      addTearDown(halfway.close);
+      final folder = await halfway.select(halfway.collections).getSingle();
+      expect((folder.name, folder.storageMode), ('여행', 'local'));
+      return {
+        for (final c in await halfway.select(halfway.clips).get()) c.id: c
+      };
+    }
+
+    const folderColumns = [
+      "ALTER TABLE collections ADD COLUMN storage_mode TEXT NOT NULL DEFAULT 'local'",
+      'ALTER TABLE collections ADD COLUMN remote_id TEXT NULL',
+    ];
+    const clipColumns = [
+      'ALTER TABLE clips ADD COLUMN source_file_path TEXT NULL',
+      'ALTER TABLE clips ADD COLUMN thumbnail_file_path TEXT NULL',
+      "ALTER TABLE clips ADD COLUMN storage_mode TEXT NOT NULL DEFAULT 'local'",
+      'ALTER TABLE clips ADD COLUMN storage_bytes INTEGER NOT NULL DEFAULT 0',
+      "ALTER TABLE clips ADD COLUMN owner_scope TEXT NOT NULL DEFAULT 'device'",
+      'ALTER TABLE clips ADD COLUMN owner_key TEXT NULL',
+    ];
+
+    for (final (name, half) in [
+      ('폴더 칸 하나만 늘었을 때', folderColumns.take(1).toList()),
+      ('클립 칸을 늘리던 중일 때', [...folderColumns, ...clipColumns.take(3)]),
+      ('칸은 다 늘고 번호만 못 바꿨을 때', [...folderColumns, ...clipColumns]),
+    ]) {
+      test(name, () async {
+        final clip = (await reopen(half))[1]!;
+        expect(clip.title, '상대');
+        expect(clip.sourceFilePath, 'media/rel.mp4');
+        expect(clip.storageBytes, 11);
+        expect((clip.storageMode, clip.ownerScope), ('local', 'device'));
+      });
+    }
+  });
 }

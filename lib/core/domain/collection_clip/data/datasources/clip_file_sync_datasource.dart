@@ -10,6 +10,7 @@
 // Core > Collection Media > Data > Datasources
 // ============================================================================
 
+import 'package:parrokit/core/domain/collection_clip/data/utils/missing_clip_file.dart';
 import 'package:parrokit/core/domain/collection_clip/data/utils/clip_lookup.dart';
 import 'dart:io';
 
@@ -44,7 +45,7 @@ class ClipFileSyncDatasource {
       if (await fileHasContent(file)) {
         return absPath;
       }
-      throw StateError('로컬 파일을 찾을 수 없습니다.');
+      throw MissingClipFileError(absPath);
     }
 
     final sourceRef =

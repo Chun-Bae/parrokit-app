@@ -50,7 +50,52 @@ void main() {
     expect(repo, contains('.doc(kstDayKey(now))'));
   });
 
-  test('9시간을 따로 더하는 곳은 이 파일과 사용자 파일 하나뿐이다', () {
+  // 목록은 이 글의 글자 차례로 줄을 선다(손님 눈 목록 32 '즈2', 12-26).
+  test('커뮤니티 시각은 어느 나라에서 적어도 한국 시각 + 시간대다', () {
+    final at = DateTime.utc(2026, 12, 26, 1, 2, 3, 45);
+    expect(kstStamp(at), '2026-12-26T10:02:03.045+09:00');
+    expect(kstStamp(at.toLocal()), kstStamp(at));
+    // 전에 시간대 없이 적힌 글보다 나중이면 글자로도 뒤다.
+    expect(kstStamp(at).compareTo('2026-12-26T10:02:02.999'), greaterThan(0));
+    expect(kstStamp(at).compareTo('2026-12-26T10:02:03.046'), lessThan(0));
+  });
+
+  test('적은 시각은 그대로 읽히고, 시간대가 없는 옛 글은 한국 시각이다', () {
+    final at = DateTime.utc(2026, 12, 26, 1, 2, 3, 45);
+    for (final text in [
+      kstStamp(at),
+      '2026-12-26T10:02:03.045',
+      '2026-12-26T01:02:03.045Z',
+    ]) {
+      final read = parseKstStamp(text)!;
+      expect(read.toUtc(), at, reason: text);
+      expect(read.isUtc, isFalse);
+    }
+    expect(parseKstStamp('어제'), isNull);
+  });
+
+  test('늦은 날은 글자가 아니라 날짜로 가린다', () {
+    expect(isLaterKstDay('2026-12-10', '2026-12-9'), isTrue);
+    expect(isLaterKstDay('2026-12-9', '2026-12-10'), isFalse);
+    expect(isLaterKstDay('2026-10-1', '2026-9-30'), isTrue);
+    expect(isLaterKstDay('2027-1-1', '2026-12-31'), isTrue);
+    expect(isLaterKstDay('2026-12-9', '2026-12-9'), isFalse);
+  });
+
+  // 하루치 한도가 한국 자정에 돌아온다. 다른 나라에서는 그곳 시각으로 언제인지
+  // 적어야 해서(손님 눈 목록 9 '추', 12-24) 그 셈을 여기 둔다.
+  test('한국 자정이 다른 시간대에서 몇 시인지 센다', () {
+    expect(kstMidnightAsLocalMinutes(const Duration(hours: 9)), 0);
+    expect(kstMidnightAsLocalMinutes(const Duration(hours: -8)), 7 * 60);
+    expect(kstMidnightAsLocalMinutes(Duration.zero), 15 * 60);
+    expect(kstMidnightAsLocalMinutes(const Duration(hours: 5, minutes: 30)),
+        20 * 60 + 30);
+    expect(kstMidnightAsLocalMinutes(const Duration(hours: 13)), 4 * 60);
+    expect(kstMidnightAsLocalMinutes(const Duration(hours: 14)), 5 * 60);
+    expect(kstMidnightAsLocalMinutes(const Duration(hours: -12)), 3 * 60);
+  });
+
+  test('9시간을 따로 더하는 곳은 이 파일 하나뿐이다', () {
     final owners = <String>[];
     for (final file in Directory('lib')
         .listSync(recursive: true)
@@ -60,10 +105,6 @@ void main() {
         owners.add(file.path);
       }
     }
-    expect(owners..sort(), [
-      // 사용자의 커밋 안 된 작업이 있는 파일이라 이 루프가 건드리지 않는다.
-      'lib/core/content/cloud_sentence_assist.dart',
-      'lib/core/content/kst_day.dart',
-    ]);
+    expect(owners, ['lib/core/content/kst_day.dart']);
   });
 }

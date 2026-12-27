@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/core/shared/widgets/app_segmented_tabs.dart';
 import 'package:parrokit/core/state/provider/theme_provider.dart';
+import 'package:parrokit/core/app/config/app_config.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/data/models/user.dart';
 import 'package:parrokit/features/settings/more/presentation/sections/app_settings_section.dart';
@@ -76,5 +77,30 @@ void main() {
     await tester.runAsync(() => theme.setTheme(ThemeMode.dark));
     await tester.pumpAndSettle();
     expect(selected(tester), 2);
+  });
+
+  // 발음을 끄는 길이 없었다(손님 눈 목록 45 '초3', 12-27).
+  testWidgets("'발음 보기'를 끄면 다음에 켜도 꺼져 있다", (tester) async {
+    addTearDown(() => AppConfig.showPronunciation.value = true);
+    await pump(tester, ThemeMode.system);
+    bool on() => tester
+        .widget<Switch>(find.byKey(const ValueKey('pronunciation-switch')))
+        .value;
+    expect(on(), isTrue);
+
+    // 글자를 눌러도 바뀐다.
+    await tester.tap(find.text('발음 보기'));
+    await tester.pumpAndSettle();
+    expect(on(), isFalse);
+
+    AppConfig.showPronunciation.value = true;
+    await tester.runAsync(AppConfig.loadFromPrefs);
+    expect(AppConfig.showPronunciation.value, isFalse);
+
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('pronunciation-switch')));
+    await tester.pumpAndSettle();
+    expect(on(), isTrue);
+    expect(AppConfig.showPronunciation.value, isTrue);
   });
 }

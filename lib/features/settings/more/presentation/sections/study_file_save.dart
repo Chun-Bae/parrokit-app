@@ -23,8 +23,8 @@ Future<bool> saveStudyFileToDevice(
   final dir = tempDir ?? await getTemporaryDirectory();
   final name = studyFileName(now ?? DateTime.now());
   final file = File('${dir.path}/$name');
-  await file.writeAsString(json);
   try {
+    await file.writeAsString(json);
     // `FlutterFileDialog.saveFile`은 이름 붙은 인자(`params:`)를 받는다. `??`로
     // 바로 섞으면 타입이 풀려 위치 인자로 불리고, analyze는 못 잡은 채 실행 때
     // NoSuchMethodError가 났다(111번 첫 빌드). 음성·백업 저장과 같은 꼴로 감싼다.

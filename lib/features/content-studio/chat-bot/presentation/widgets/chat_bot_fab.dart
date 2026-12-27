@@ -23,11 +23,22 @@ class _ChatBotFabState extends State<ChatBotFab>
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1500),
-    )..repeat(reverse: true);
+    );
 
     _pulseAnimation = Tween<double>(begin: 1.0, end: 1.05).animate(
       CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
     );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 폰에서 움직임을 줄여 둔 사람에게는 숨 쉬는 움직임을 보여 주지 않는다.
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.value = 0;
+    } else if (!_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    }
   }
 
   @override
@@ -39,15 +50,21 @@ class _ChatBotFabState extends State<ChatBotFab>
   @override
   Widget build(BuildContext context) {
     // AI스러운 그라데이션 및 효과
-    final gradientColors = [
+    const gradientColors = [
       StudioColors.generalPurple, // Purple
       StudioColors.videoBlue, // Blue
     ];
 
-    return AnimatedBuilder(
-      animation: _pulseAnimation,
-      builder: (context, child) {
-        return Transform.scale(
+    // 이름표는 움직이는 그림 **밖에** 둔다. 안에 있으면 단추 자리가 화면마다
+    // 바뀐 것으로 알려져, 제작 화면에 있는 내내 화면 읽기에 새 소식이 쉬지 않고
+    // 갔다(12-26, 안드로이드 화면 검사 도구가 끝내 못 읽었다).
+    return Semantics(
+      container: true,
+      button: true,
+      label: '챗봇 열기',
+      child: AnimatedBuilder(
+        animation: _pulseAnimation,
+        builder: (context, child) => Transform.scale(
           scale: _pulseAnimation.value,
           child: Container(
             decoration: BoxDecoration(
@@ -62,39 +79,40 @@ class _ChatBotFabState extends State<ChatBotFab>
                 ),
               ],
             ),
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(30),
-                onTap: () => showChatBotSheet(
-                  context,
-                  onTriggerAction: widget.onTriggerAction,
+            child: child,
+          ),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(30),
+            onTap: () => showChatBotSheet(
+              context,
+              onTriggerAction: widget.onTriggerAction,
+            ),
+            child: Ink(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: const LinearGradient(
+                  colors: gradientColors,
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
                 ),
-                child: Ink(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: LinearGradient(
-                      colors: gradientColors,
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.2),
-                      width: 1,
-                    ),
-                  ),
-                  child: const Icon(
-                    Icons.smart_toy_rounded,
-                    color: Colors.white,
-                    size: 24,
-                  ),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.2),
+                  width: 1,
                 ),
+              ),
+              child: const Icon(
+                Icons.smart_toy_rounded,
+                color: Colors.white,
+                size: 24,
               ),
             ),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }

@@ -31,11 +31,35 @@ Future<void> showSttConfirmDialog(
   final bg = isDark ? context.tokens.surfaceContainer : context.tokens.surface;
   const visibleEngines = [AsrEngine.whisper];
 
+  ModalRoute<Object?>? route;
+
+  // 이 창만 닫는다. 닫히는 중이거나 위에 다른 창이 떠 있을 때 맨 위를 닫으면
+  // 엉뚱한 화면이 닫힌다.
+  void closeSheet() {
+    final sheet = route;
+    if (sheet == null || !sheet.isActive) return;
+    if (sheet.isCurrent) {
+      sheet.navigator?.pop();
+    } else {
+      sheet.navigator?.removeRoute(sheet);
+    }
+  }
+
+  // 도는 사이 닫았다 다시 연 창은 끝나면 닫는다. 두면 진행 표시가 '자동 자막
+  // 만들기 · 시작'으로 바뀌어, 방금 만든 것을 또 만들게 된다(패롯도 또 든다,
+  // 손님 눈 목록 36 '피2', 12-26).
+  void closeWhenDone() {
+    if (!vm.isSttProcessing) closeSheet();
+  }
+
+  final reopened = vm.isSttProcessing;
+  if (reopened) vm.addListener(closeWhenDone);
+
   return showAppSheet<void>(
     context: context,
+    scrolls: true,
     builder: (ctx) {
-      // 시트 자체의 자리. 안쪽 빌더들이 ctx를 덮어써서 따로 잡아 둔다.
-      final sheetContext = ctx;
+      route = ModalRoute.of(ctx);
       AsrEngine selected =
           visibleEngines.contains(initial) ? initial : AsrEngine.whisper;
       final cs = Theme.of(ctx).colorScheme;
@@ -118,6 +142,14 @@ Future<void> showSttConfirmDialog(
                                     .copyWith(color: cs.onPrimaryContainer),
                               ),
                             ),
+                            if (vm.writtenSegments > 0) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                '적어 둔 구간 ${vm.writtenSegments}개가 새 자막으로 바뀌어요.',
+                                style: context.texts.bodySmall
+                                    .copyWith(color: cs.error),
+                              ),
+                            ],
                             // 모자라면 시작할 때 시트가 뜨지만, 누르기 전에
                             // 알려 주는 편이 낫다(5차).
                             if (sttShortOfParrotsLine(
@@ -165,9 +197,7 @@ Future<void> showSttConfirmDialog(
                                           // 맨 위를 닫아, 도는 사이 시트를
                                           // 내렸으면 편집 화면이 닫혔다
                                           // (반복 355에서 찾음).
-                                          if (sheetContext.mounted) {
-                                            Navigator.pop(sheetContext);
-                                          }
+                                          closeSheet();
                                         },
                                   style: FilledButton.styleFrom(
                                       backgroundColor: cs.primary),
@@ -184,7 +214,9 @@ Future<void> showSttConfirmDialog(
         },
       );
     },
-  );
+  ).whenComplete(() {
+    if (reopened) vm.removeListener(closeWhenDone);
+  });
 }
 
 class _ModelOptionCard extends StatelessWidget {
@@ -218,71 +250,77 @@ class _ModelOptionCard extends StatelessWidget {
     final borderColor =
         isSelected ? accentColor : (context.tokens.dividerSubtle);
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AppRadius.lg),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: cardBg,
+    return Semantics(
+        button: true,
+        selected: isSelected,
+        child: InkWell(
+          onTap: onTap,
           borderRadius: BorderRadius.circular(AppRadius.lg),
-          border: Border.all(
-            color: borderColor,
-            width: isSelected ? 2.0 : 1.0,
-          ),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w900,
-                      color: isSelected
-                          ? (isDark ? context.tokens.textPrimary : accentColor)
-                          : null,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    description,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: context.tokens.textSecondary,
-                      height: 1.35,
-                    ),
-                  ),
-                ],
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: cardBg,
+              borderRadius: BorderRadius.circular(AppRadius.lg),
+              border: Border.all(
+                color: borderColor,
+                width: isSelected ? 2.0 : 1.0,
               ),
             ),
-            const SizedBox(width: 12),
-            Container(
-              width: 20,
-              height: 20,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: isSelected ? accentColor : Colors.transparent,
-                border: Border.all(
-                  color:
-                      isSelected ? accentColor : (context.tokens.textDisabled),
-                  width: 2,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w900,
+                          color: isSelected
+                              ? (isDark
+                                  ? context.tokens.textPrimary
+                                  : accentColor)
+                              : null,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        description,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: context.tokens.textSecondary,
+                          height: 1.35,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              child: isSelected
-                  ? const Icon(
-                      Icons.check,
-                      color: Colors.white,
-                      size: 12,
-                    )
-                  : null,
+                const SizedBox(width: 12),
+                Container(
+                  width: 20,
+                  height: 20,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: isSelected ? accentColor : Colors.transparent,
+                    border: Border.all(
+                      color: isSelected
+                          ? accentColor
+                          : (context.tokens.textDisabled),
+                      width: 2,
+                    ),
+                  ),
+                  child: isSelected
+                      ? const Icon(
+                          Icons.check,
+                          color: Colors.white,
+                          size: 12,
+                        )
+                      : null,
+                ),
+              ],
             ),
-          ],
-        ),
-      ),
-    );
+          ),
+        ));
   }
 }

@@ -3,6 +3,7 @@ import '../../domain/entities/activity_item.dart';
 import '../../domain/entities/activity_cursor.dart';
 import '../../domain/usecases/get_activities_usecase.dart';
 import '../../data/repositories/activity_repository_impl.dart';
+import 'package:parrokit/data/models/post.dart';
 import 'package:parrokit/features/community/shared/presentation/community_error_text.dart';
 
 class ActivityProvider extends ChangeNotifier {
@@ -61,6 +62,22 @@ class ActivityProvider extends ChangeNotifier {
       boardType: _boardType!,
       activityType: _activityType!,
     );
+  }
+
+  /// 글을 보고 돌아왔을 때 그 글의 줄을 맞춘다. 전에는 고친 글이 옛 제목으로,
+  /// 지운 글이 그대로 남아 다시 누르면 '볼 수 없어요'였다(손님 눈 목록 32 '브2').
+  ///
+  /// [post]는 지금 글(모르면 null), [deleted]는 방금 내가 지웠는지.
+  void syncPost(String postId, {Post? post, bool deleted = false}) {
+    if (!deleted && post == null) return;
+    _activities = [
+      for (final item in _activities)
+        if (item.sourcePostId != postId)
+          item
+        else if (!deleted)
+          item.withPost(post!),
+    ];
+    notifyListeners();
   }
 
   Future<void> loadMore() async {

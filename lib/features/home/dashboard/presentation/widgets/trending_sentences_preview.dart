@@ -1,7 +1,14 @@
+import 'dart:async';
+
+import 'package:parrokit/core/shared/utils/server_clock.dart';
+import 'package:parrokit/core/shared/utils/nickname_rule.dart';
+import 'package:parrokit/core/shared/utils/refresh_after_away.dart';
 import 'package:parrokit/core/content/sentence_share_text.dart';
 import 'package:parrokit/data/models/user.dart' show guestAccountId;
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
+import 'package:parrokit/core/content/remove_my_sentence.dart';
 import 'package:parrokit/core/content/shared_sentence_match.dart';
+import 'package:parrokit/features/collection/shared/shared_sentence_stats.dart';
 import 'package:flutter/material.dart';
 import 'package:parrokit/core/shared/utils/sentence_age_label.dart';
 import 'package:provider/provider.dart';
@@ -45,8 +52,10 @@ class TrendingSentencesPreview extends StatefulWidget {
       _TrendingSentencesPreviewState();
 }
 
-class _TrendingSentencesPreviewState extends State<TrendingSentencesPreview> {
+class _TrendingSentencesPreviewState extends State<TrendingSentencesPreview>
+    with RefreshAfterAway {
   static const _limit = 5;
+  static const double _listHeight = 196;
 
   String? accountId;
   List<SharedSentence> items = [];
@@ -59,7 +68,6 @@ class _TrendingSentencesPreviewState extends State<TrendingSentencesPreview> {
       // 만드는 일은 shared_sentence_repository.dart 한 곳에 있다(반복 112).
       // Firebase가 준비되지 않았으면 섹션을 숨긴다.
       _repository ??= sharedSentenceRepositoryOrNull(widget.repository);
-
 
   bool get signedIn => accountId != null && accountId != guestAccountId;
 
@@ -83,6 +91,9 @@ class _TrendingSentencesPreviewState extends State<TrendingSentencesPreview> {
     if (oldWidget.language != widget.language && accountId != null) load();
   }
 
+  @override
+  void refreshAfterAway() => reloadQuietly();
+
   void reloadQuietly() {
     if (accountId != null) load(silent: true);
   }
@@ -91,9 +102,10 @@ class _TrendingSentencesPreviewState extends State<TrendingSentencesPreview> {
     final requested = accountId;
     if (requested == null) return;
     try {
-      final list = await MySentenceStore.load(requested);
-      if (!mounted || requested != accountId) return;
-      setState(() => mine = list);
+      await for (final list in MySentenceStore.loadInSteps(requested)) {
+        if (!mounted || requested != accountId) return;
+        setState(() => mine = list);
+      }
     } catch (_) {/* 저장 표시만 못 바꾼다. */}
   }
 
@@ -196,9 +208,14 @@ class _TrendingSentencesPreviewState extends State<TrendingSentencesPreview> {
           toast(sentenceIsMineMessage);
           return;
         }
-        await MySentenceStore.remove(account, saved.id);
+        await removeMySentence(
+          ScaffoldMessenger.of(context),
+          accountId: account,
+          sentence: saved,
+          message: sentenceRemovedFromMineMessage,
+          onRestored: reloadMine,
+        );
         await reloadMine();
-        if (mounted) toast(sentenceRemovedFromMineMessage);
         return;
       }
       final added = await MySentenceStore.add(
@@ -212,9 +229,16 @@ class _TrendingSentencesPreviewState extends State<TrendingSentencesPreview> {
         authorId: sentence.authorId,
         sourceSharedId: sentence.id,
       );
-      if (added) await countImport(sentence);
-      await reloadMine();
+      // 가져간 수는 서버가 답해야 끝난다. 기다리면 인터넷이 없을 때 저장해 놓고도
+      // 한참 아무 말이 없다.
+      if (added) unawaited(countImport(sentence));
+      // 상세 창은 열 때의 문장을 들고 있다. 창에서 누른 하트는 목록에 있다.
+      await keepSharedLike(
+          account,
+          items.where((item) => item.id == sentence.id).firstOrNull ??
+              sentence);
       if (mounted) toast(sentenceSavedToMineMessage);
+      await reloadMine();
     } catch (_) {
       if (mounted) toast(saveFailedMessage);
     }
@@ -332,8 +356,9 @@ class _TrendingSentencesPreviewState extends State<TrendingSentencesPreview> {
         // '인기' 표시와 같은 말이라 지웠다.
         const SizedBox(height: 12),
         if (loading)
+          // 목록과 같은 높이. 낮으면 목록이 들어올 때 아래에서 읽던 것이 밀린다.
           SizedBox(
-            height: 120,
+            height: _listHeight,
             child: Center(
               child: SizedBox.square(
                 dimension: 22,
@@ -359,7 +384,7 @@ class _TrendingSentencesPreviewState extends State<TrendingSentencesPreview> {
           )
         else
           SizedBox(
-            height: 196,
+            height: _listHeight,
             child: ListView.separated(
               clipBehavior: Clip.none,
               scrollDirection: Axis.horizontal,
@@ -465,113 +490,117 @@ class _SentenceCard extends StatelessWidget {
     final palette = HomeTokens.of(context);
     final ink = palette.ink;
     final muted = palette.muted;
-    final author = item.authorName.trim().isEmpty ? '익명' : item.authorName;
+    final author = shownName(item.authorName, '익명');
     // 주제를 고르지 않은 남의 문장에는 주제 칩을 붙이지 않는다(5차 338).
     final topicLabel = sentenceTopicLabel(item.topic, mine: mine);
 
-    return GestureDetector(
-      key: ValueKey('trending-card-${item.id}'),
-      behavior: HitTestBehavior.opaque,
-      onTap: onOpen,
-      child: Container(
-        width: 284,
-        padding: const EdgeInsets.fromLTRB(16, 14, 10, 9),
-        decoration: BoxDecoration(
-          color: palette.surface,
-          borderRadius: BorderRadius.circular(AppRadius.xl),
-          boxShadow: [
-            BoxShadow(
-              color: palette.shadow.withValues(alpha: 0.08),
-              blurRadius: 18,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Flexible(
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: palette.surfaceAlt,
-                      borderRadius: BorderRadius.circular(AppRadius.xl),
-                    ),
-                    child: Text(
-                      topicLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.texts.labelSmall
-                          .copyWith(color: palette.inkSoft),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Text(sentenceAgeLabel(item.createdAt, DateTime.now()),
-                    style: context.texts.labelSmall.copyWith(color: muted)),
-              ],
-            ),
-            const SizedBox(height: 13),
-            Text(
-              item.text,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style:
-                  context.texts.titleLarge.copyWith(color: ink, height: 1.25),
-            ),
-            const SizedBox(height: 5),
-            Text(
-              item.translation,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: context.texts.bodySmall.copyWith(color: muted),
-            ),
-            const Spacer(),
-            Row(
-              children: [
-                // 올린 사람 프로필 사진. 없으면 사람 아이콘(5차 338).
-                AuthorAvatar(authorId: item.authorId),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(author,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.texts.labelSmall.copyWith(color: muted)),
-                ),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: '좋아요',
-                  onPressed: onLike,
-                  icon: Icon(
-                    item.liked
-                        ? Icons.favorite_rounded
-                        : Icons.favorite_border_rounded,
-                    size: 20,
-                    color: item.liked ? palette.like : muted,
-                  ),
-                ),
-                Text('${item.likeCount}',
-                    style: context.texts.labelSmall.copyWith(color: muted)),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: saveToMineTooltip(saved: saved),
-                  onPressed: onSave,
-                  icon: Icon(
-                    saved
-                        ? Icons.bookmark_rounded
-                        : Icons.bookmark_border_rounded,
-                    size: 20,
-                    color: saved ? palette.primary : muted,
-                  ),
+    return Semantics(
+        button: true,
+        child: GestureDetector(
+          key: ValueKey('trending-card-${item.id}'),
+          behavior: HitTestBehavior.opaque,
+          onTap: onOpen,
+          child: Container(
+            width: 284,
+            padding: const EdgeInsets.fromLTRB(16, 14, 10, 9),
+            decoration: BoxDecoration(
+              color: palette.surface,
+              borderRadius: BorderRadius.circular(AppRadius.xl),
+              boxShadow: [
+                BoxShadow(
+                  color: palette.shadow.withValues(alpha: 0.08),
+                  blurRadius: 18,
+                  offset: const Offset(0, 6),
                 ),
               ],
             ),
-          ],
-        ),
-      ),
-    );
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: palette.surfaceAlt,
+                          borderRadius: BorderRadius.circular(AppRadius.xl),
+                        ),
+                        child: Text(
+                          topicLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.texts.labelSmall
+                              .copyWith(color: palette.inkSoft),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(sentenceAgeLabel(item.createdAt, serverNow()),
+                        style: context.texts.labelSmall.copyWith(color: muted)),
+                  ],
+                ),
+                const SizedBox(height: 13),
+                Text(
+                  item.text,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.texts.titleLarge
+                      .copyWith(color: ink, height: 1.25),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  item.translation,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.texts.bodySmall.copyWith(color: muted),
+                ),
+                const Spacer(),
+                Row(
+                  children: [
+                    // 올린 사람 프로필 사진. 없으면 사람 아이콘(5차 338).
+                    AuthorAvatar(authorId: item.authorId),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(author,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style:
+                              context.texts.labelSmall.copyWith(color: muted)),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: '좋아요',
+                      onPressed: onLike,
+                      icon: Icon(
+                        item.liked
+                            ? Icons.favorite_rounded
+                            : Icons.favorite_border_rounded,
+                        size: 20,
+                        color: item.liked ? palette.like : muted,
+                      ),
+                    ),
+                    Text('${item.likeCount}',
+                        semanticsLabel: likeCountLabel(item.likeCount),
+                        style: context.texts.labelSmall.copyWith(color: muted)),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: saveToMineTooltip(saved: saved),
+                      onPressed: onSave,
+                      icon: Icon(
+                        saved
+                            ? Icons.bookmark_rounded
+                            : Icons.bookmark_border_rounded,
+                        size: 20,
+                        color: saved ? palette.primary : muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ));
   }
 }

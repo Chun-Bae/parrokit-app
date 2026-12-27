@@ -18,6 +18,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 
 import 'package:parrokit/data/local/app_database.dart';
+import 'package:parrokit/core/domain/collection_clip/data/constants/clip_storage_constants.dart';
 import 'package:parrokit/core/domain/collection_clip/domain/repositories/clip_repository.dart';
 
 /// 클립 활동 관련 상태 관리 Provider.
@@ -156,12 +157,12 @@ ORDER BY col.name;
 SELECT
   rc.clip_id    AS clipId,
   c.title       AS clipTitle,
+  c.owner_scope AS ownerScope,
   col.name      AS collectionName
 FROM recent_clip_views rc
 JOIN clips c ON c.id = rc.clip_id
 LEFT JOIN collections col ON col.id = c.collection_id
-ORDER BY rc.last_seq DESC
-LIMIT 6;
+ORDER BY rc.last_seq DESC;
 ''', readsFrom: {
           db.recentClipViews,
           db.clips,
@@ -179,6 +180,13 @@ LIMIT 6;
 
   bool _buildingRecents = false;
   List<QueryRow>? _pendingRecentRows;
+  List<QueryRow>? _recentRows;
+
+  /// 계정이 바뀌면 부른다. 자료는 그대로라 스스로 다시 만들어지지 않는다.
+  Future<void> refreshRecents() async {
+    final rows = _recentRows;
+    if (rows != null) await _rebuildRecents(rows);
+  }
 
   /// 최근 본 클립 목록을 다시 만든다.
   ///
@@ -187,7 +195,11 @@ LIMIT 6;
   /// 안 나타난 채로, 다음에 clips·collections·recent_clip_views가 바뀔 때까지
   /// 낡은 목록이 남았다. 지금은 마지막 행만 기억해 두고 현재 작업이 끝나면
   /// 이어서 한 번 더 만든다.
+  ///
+  /// 이 폰을 같이 쓰는 다른 계정이 서버에 둔 클립은 뺀다. 전에는 그 그림과
+  /// 제목이 그대로 보였다(손님 눈 목록 29 '두2', 12-26).
   Future<void> _rebuildRecents(List<QueryRow> rows) async {
+    _recentRows = rows;
     if (_buildingRecents) {
       _pendingRecentRows = rows;
       return;
@@ -197,9 +209,16 @@ LIMIT 6;
       final result = <(int, Uint8List?, String?, String?)>[];
 
       for (final row in rows) {
+        if (result.length == 6) break;
         final clipId = (row.data['clipId'] as int?) ?? 0;
         final clipTitle = row.data['clipTitle'] as String?;
         final collectionName = row.data['collectionName'] as String?;
+        if (row.data['ownerScope'] != ClipStorageConstants.ownerScopeDevice) {
+          final clip = await _clipOf(clipId);
+          if (clip == null || !await clipRepository.isClipVisible(clip)) {
+            continue;
+          }
+        }
 
         Uint8List? thumb = _thumbCache[clipId];
         if (thumb == null) {
@@ -230,13 +249,15 @@ LIMIT 6;
   /// 복구합니다. VideoThumbnail을 직접 호출하지 않고 항상 이 경로를 통해서만
   /// 썸네일을 가져와야, 서버/클라우드로 이동된 클립도 썸네일이 정상 표시됩니다.
   Future<Uint8List?> _loadThumbnailFor(int clipId) async {
-    final clip = await (db.select(db.clips)
-          ..where((c) => c.id.equals(clipId))
-          ..limit(1))
-        .getSingleOrNull();
+    final clip = await _clipOf(clipId);
     if (clip == null) return null;
     return clipRepository.loadThumbnailBytes(clip);
   }
+
+  Future<Clip?> _clipOf(int clipId) => (db.select(db.clips)
+        ..where((c) => c.id.equals(clipId))
+        ..limit(1))
+      .getSingleOrNull();
 
   /// 최근 클립 목록 가져오기 (limit 지정 가능)
   Future<List<(int, Uint8List?, String?, String?)>> fetchRecentClips({

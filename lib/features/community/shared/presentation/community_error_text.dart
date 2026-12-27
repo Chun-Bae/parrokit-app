@@ -1,5 +1,6 @@
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
 import 'package:parrokit/core/shared/utils/network_error.dart';
+import 'package:parrokit/features/community/shell/domain/usecases/post/upload_post_images.dart';
 
 /// 커뮤니티에서 실패했을 때 사람에게 보여줄 말(5차 310).
 ///
@@ -29,7 +30,12 @@ enum CommunityJob {
   accept,
 }
 
+/// 사진을 못 올려 글도 올리지 않았을 때.
+const String photoUploadFailedMessage =
+    '사진을 올리지 못했어요. 인터넷을 확인하거나 사진을 빼고 다시 해 주세요.';
+
 String communityErrorText(CommunityJob job, Object error) {
+  if (error is PhotoUploadFailed) return photoUploadFailedMessage;
   if (looksOffline(error)) {
     return offlineMessage;
   }

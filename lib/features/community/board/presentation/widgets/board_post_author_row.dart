@@ -65,20 +65,25 @@ class BoardPostAuthorRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 10),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                displayName,
-                style: context.texts.titleMedium,
-              ),
-              const SizedBox(height: 2),
-              Text(
-                timeAgoText,
-                style: context.texts.bodyLarge
-                    .copyWith(color: context.tokens.textTertiary),
-              ),
-            ],
+          // 이름이 길면 화면 밖으로 잘렸다(손님 눈 목록 31 '느2').
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  displayName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.texts.titleMedium,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  timeAgoText,
+                  style: context.texts.bodyLarge
+                      .copyWith(color: context.tokens.textTertiary),
+                ),
+              ],
+            ),
           ),
         ],
       ),

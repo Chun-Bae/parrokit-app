@@ -13,6 +13,18 @@ const String blockFailedMessage = '차단하지 못했어요. 잠시 뒤 다시 
 /// 차단을 풀지 못했을 때.
 const String unblockFailedMessage = '차단을 풀지 못했어요. 잠시 뒤 다시 해 주세요.';
 
+/// 차단하면 무엇이 달라지는지. 공유 문장도 함께 가려진다(2026-12-15부터).
+const String blockHidesText = '글·댓글·공유 문장이 보이지 않아요.';
+
+/// 차단하기 전에 묻는 말. 실수로 눌러도 되돌릴 수 있다는 것과 그 자리를
+/// 적는다 - 차단하면 그 사람의 글이 사라져 글에서는 풀 길이 없다.
+String blockAskMessage(String? displayName) {
+  final name = (displayName ?? '').trim();
+  return '${name.isEmpty ? '이 사람을' : '$name 님을'} 차단할까요?\n'
+      '$blockHidesText\n'
+      '커뮤니티 메뉴에서 다시 풀 수 있어요.';
+}
+
 /// 차단했을 때.
 const String blockedMessage = '차단했어요.';
 

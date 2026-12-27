@@ -1,11 +1,20 @@
+import 'package:parrokit/core/content/meaning_list.dart';
+import 'package:parrokit/core/content/cloud_write.dart';
+import 'package:parrokit/core/shared/utils/action_failed_text.dart';
 import 'package:parrokit/data/models/user.dart';
 import 'package:parrokit/core/content/json_list_prefs.dart';
+import 'package:parrokit/core/content/pinyin.dart';
 import 'dart:convert';
 
+import 'package:firebase_core/firebase_core.dart' show FirebaseException;
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'learning_languages.dart';
+import 'loose_match.dart';
+import 'sentence_topic_label.dart';
 import 'word_base_form.dart';
+import 'word_game.dart'
+    show blankOutWord, englishIrregularBaseOf, wordGameSpokenText;
 
 /// 단어의 예문 하나. 같은 단어를 여러 문장에서 만나므로 여러 개를 둔다(5차).
 @immutable
@@ -70,7 +79,7 @@ class MyWord {
     String sourceSentenceId = '',
     List<WordExample>? examples,
     List<String>? synonyms,
-    this.topic = '내 단어',
+    this.topic = myOwnWordTopic,
     this.addedAt,
   })  : synonyms = synonyms ?? const [],
         examples = examples ??
@@ -122,6 +131,7 @@ class MyWord {
     String? pronunciation,
     List<WordExample>? examples,
     List<String>? synonyms,
+    String? topic,
   }) =>
       MyWord(
         id: id,
@@ -131,7 +141,7 @@ class MyWord {
         pronunciation: pronunciation ?? this.pronunciation,
         examples: examples ?? this.examples,
         synonyms: synonyms ?? this.synonyms,
-        topic: topic,
+        topic: topic ?? this.topic,
         addedAt: addedAt,
       );
 
@@ -174,14 +184,24 @@ class MyWord {
         legacySentenceId: text('sourceSentenceId'),
       ),
       synonyms: parseWordSynonyms(json['synonyms']),
-      topic: text('topic').isEmpty ? '내 단어' : text('topic'),
+      topic: text('topic').isEmpty ? myOwnWordTopic : text('topic'),
       addedAt: added is int ? DateTime.fromMillisecondsSinceEpoch(added) : null,
     );
   }
 }
 
-/// 저장된 예문 목록을 읽는다. [raw]가 없거나 비어 있으면 예전 형식(예문 하나)을
-/// 쓴다. 두 형식이 섞여 있어도 읽을 수 있어야 해서 한곳에 모아 둔다.
+/// [words]에 붙어 있는 주제. 고르는 칩의 차례대로다.
+List<String> wordTopicsIn(Iterable<MyWord> words) {
+  final used = {for (final word in words) word.topic};
+  return pickableSentenceTopics.where(used.contains).toList();
+}
+
+/// 저장된 예문 목록을 읽는다. [raw]가 없으면 예전 형식(예문 하나)을 쓴다. 두
+/// 형식이 섞여 있어도 읽을 수 있어야 해서 한곳에 모아 둔다.
+///
+/// 빈 목록은 '예문을 모두 뺐다'는 뜻이라 그대로 비운다. 전에는 빈 목록도 예전
+/// 형식으로 돌아가, 마지막 예문을 빼고 다시 열면 되살아났다(안드로이드 점검
+/// 12-23).
 List<WordExample> parseWordExamples(
   Object? raw, {
   String legacyText = '',
@@ -193,7 +213,7 @@ List<WordExample> parseWordExamples(
       for (final item in raw)
         if (WordExample.fromJson(item) case final e?) e,
     ];
-    if (parsed.isNotEmpty) return parsed;
+    if (parsed.isNotEmpty || raw.isEmpty) return parsed;
   }
   if (legacyText.trim().isEmpty) return const [];
   return [
@@ -239,6 +259,51 @@ abstract class WordCloud {
   Future<void> remove(String id);
 }
 
+/// 여러 단어를 한꺼번에 올릴 줄 아는 서버 쪽(파일·백업 불러오기).
+///
+/// [WordCloud]에 넣지 않고 따로 둔 것은, 이것을 모르는 쪽(테스트의 가짜)은
+/// [MyWordStore.addMany]가 하나씩 올리면 되기 때문이다.
+abstract class WordCloudBulk {
+  /// 겹치는지 보지 않고 차례대로 올린다. 서버가 거절한 것을 돌려준다.
+  Future<List<MyWord>> addAll(String ownerId, List<MyWord> words);
+}
+
+/// 지운 단어를 같은 id로 되돌릴 줄 아는 서버 쪽. 모르는 쪽(테스트의 가짜)이면
+/// [MyWordStore.restore]가 이 기기에 되돌린다.
+abstract class WordCloudRestore {
+  Future<void> restore(String ownerId, MyWord word);
+}
+
+/// 단어의 주제를 고칠 줄 아는 서버 쪽. 모르는 쪽(테스트의 가짜)이면 주제는
+/// 그대로 남는다.
+abstract class WordCloudTopics {
+  Future<void> setTopic(String id, String topic);
+
+  /// 단어 id마다 주제를 바꾼다. 바꾼 id를 돌려준다.
+  Future<Set<String>> setTopics(Map<String, String> topics);
+}
+
+/// 여러 단어를 한꺼번에 지우고 되돌릴 줄 아는 서버 쪽. 모르는 쪽(테스트의
+/// 가짜)은 [MyWordStore]가 하나씩 부른다.
+abstract class WordCloudBulkRemove {
+  /// 지운 id를 돌려준다.
+  Future<Set<String>> removeAll(Set<String> ids);
+
+  /// 되돌리지 못한 것을 돌려준다.
+  Future<List<MyWord>> restoreAll(String ownerId, List<MyWord> words);
+}
+
+/// 이 기기에 받아 둔 단어만 바로 돌려줄 줄 아는 서버 쪽. 모르는 쪽(테스트의
+/// 가짜)은 [MyWordStore]가 서버 답을 끝까지 기다린다.
+abstract class WordCloudCached {
+  Future<List<MyWord>> loadCached(String ownerId);
+}
+
+/// 비었으면 정말 없는지 서버가 답할 때까지 기다릴 줄 아는 서버 쪽.
+abstract class WordCloudSure {
+  Future<List<MyWord>> loadSure(String ownerId);
+}
+
 /// 고치기 저장 결과(6차 반복 70).
 ///
 /// 낱말까지 고칠 수 있게 되면서 '이미 있는 낱말'이 결과로 생겼다. 저장
@@ -249,9 +314,19 @@ enum WordEditResult {
   /// 같은 언어에 그 낱말이 이미 있다.
   duplicate,
 
+  /// 다른 기기에서 지워 이제 없다. 다시 눌러도 안 된다.
+  gone,
+
   /// 저장하지 못했다(서버가 막혔거나 그 낱말을 찾지 못했다).
   failed,
 }
+
+/// 단어를 못 고쳤을 때 창에 띄우는 말. 다시 눌러도 안 되는 까닭은 따로 말한다.
+String wordEditFailedText(WordEditResult result) => switch (result) {
+      WordEditResult.duplicate => '이미 저장한 단어예요.',
+      WordEditResult.gone => '이미 지운 단어예요.',
+      _ => saveFailedMessage,
+    };
 
 enum WordAddResult {
   added,
@@ -318,7 +393,6 @@ class MyWordStore {
       // 읽는 머리는 json_list_prefs.dart 한 곳에 있다(반복 114).
       loadJsonListFromPrefs(_key(accountId), MyWord.fromJson);
 
-
   static Future<void> _saveDevice(String accountId, List<MyWord> words) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
@@ -326,15 +400,68 @@ class MyWordStore {
   }
 
   /// 오래된 순. 로그인 계정은 서버 단어 + 이 기기에만 남은 단어.
-  static Future<List<MyWord>> load(String accountId) async {
+  static Future<List<MyWord>> load(String accountId) =>
+      _load(accountId, (server) => server.load(accountId));
+
+  /// 저장하기 전에 겹치는지 볼 때나, 눌렀으니 바로 무엇이 떠야 할 때 쓴다. 서버가
+  /// 1초 안에 답하지 않으면 이 기기에 받아 둔 것으로 본다([checkCloudSoon]).
+  static Future<List<MyWord>> loadSoon(String accountId) =>
+      _load(accountId, (server) {
+        final all = server.load(accountId);
+        if (server is! WordCloudCached) return all;
+        final cached = server as WordCloudCached;
+        return checkCloudSoon(all, () => cached.loadCached(accountId));
+      });
+
+  /// 서버를 기다리지 않고 이 기기에 있는 것만 읽는다(문장의 `loadCached`와 같다).
+  static Future<List<MyWord>> loadCached(String accountId) =>
+      _load(accountId, (server) async {
+        if (server is! WordCloudCached) return const [];
+        return (server as WordCloudCached).loadCached(accountId);
+      });
+
+  static Future<List<MyWord>> _load(
+    String accountId,
+    Future<List<MyWord>> Function(WordCloud server) read,
+  ) async {
     final device = await _loadDevice(accountId);
     if (!_useCloud(accountId)) return device;
     List<MyWord> remote;
     try {
-      remote = await cloud!.load(accountId);
+      remote = await read(cloud!);
     } catch (_) {
       remote = const [];
     }
+    return _merge(remote, device);
+  }
+
+  /// 화면에 보일 목록. 서버 답이 늦으면 받아 둔 것을 먼저 내준다
+  /// ([loadCloudInSteps]). 아직 아무것도 안 보이는 화면은 [empty]로 바로 받는다.
+  static Stream<List<MyWord>> loadInSteps(
+    String accountId, {
+    bool empty = false,
+  }) async* {
+    final server = cloud;
+    if (!_useCloud(accountId) || server is! WordCloudCached) {
+      yield await load(accountId);
+      return;
+    }
+    final cached = server as WordCloudCached;
+    final all = server is WordCloudSure
+        ? (server as WordCloudSure).loadSure(accountId)
+        : server!.load(accountId);
+    try {
+      await for (final remote in loadCloudInSteps(
+          all, () => cached.loadCached(accountId),
+          wait: empty ? Duration.zero : cloudCheckWait)) {
+        yield _merge(remote, await _loadDevice(accountId));
+      }
+    } catch (_) {
+      yield await _loadDevice(accountId);
+    }
+  }
+
+  static List<MyWord> _merge(List<MyWord> remote, List<MyWord> device) {
     final seen = {
       for (final w in remote) '${w.language}|${_normalize(w.word)}'
     };
@@ -354,6 +481,13 @@ class MyWordStore {
           .where((w) => w.language == language)
           .toList(growable: false);
 
+  /// [loadSoon]에서 그 언어만.
+  static Future<List<MyWord>> loadForSoon(
+          String accountId, String language) async =>
+      (await loadSoon(accountId))
+          .where((w) => w.language == language)
+          .toList(growable: false);
+
   static Future<WordAddResult> add(
     String accountId, {
     required String language,
@@ -365,21 +499,21 @@ class MyWordStore {
     String sourceSentenceId = '',
     List<WordExample>? examples,
     List<String> synonyms = const [],
-    String topic = '내 단어',
+    String topic = myOwnWordTopic,
     DateTime? now,
 
     /// 같은 단어가 있어도 하나 더 넣는다. 사용자가 '정말 새로 저장할까요?'에
     /// 새로 저장을 고른 경우에만 쓴다(2026-12-08, 사용자 요청).
     bool allowDuplicate = false,
   }) async {
-    final trimmed = word.trim();
+    final trimmed = tidyTypedWord(word);
     if (trimmed.isEmpty) return WordAddResult.duplicate;
     // 중복은 그 언어에서만 본다. id 겹침은 **모든 언어**에서 봐야 한다
     // (반복 92): 언어를 옮긴 낱말은 옛 언어의 id를 그대로 들고 있다.
-    final all = await load(accountId);
+    final all = await loadSoon(accountId);
     final existing = all.where((w) => w.language == language);
     if (!allowDuplicate &&
-        existing.any((w) => _normalize(w.word) == _normalize(trimmed))) {
+        existing.any((w) => sameWordKey(w.word) == sameWordKey(trimmed))) {
       return WordAddResult.duplicate;
     }
     // 서버 규칙(firestore.rules의 validWord) 길이 안으로 줄인다. 문장에서
@@ -399,7 +533,8 @@ class MyWordStore {
       language: language,
       word: clipToLength(trimmed, wordMaxLength),
       meaning: clipToLength(meaning.trim(), meaningMaxLength),
-      pronunciation: clipToLength(pronunciation.trim(), meaningMaxLength),
+      pronunciation: clipToLength(
+          tidyPronunciation(pronunciation, language), meaningMaxLength),
       examples: clipWordExamples(given),
       synonyms: clipWordSynonyms(synonyms),
       topic: clipToLength(topic, topicMaxLength),
@@ -423,6 +558,75 @@ class MyWordStore {
     return result;
   }
 
+  /// 여러 단어를 한꺼번에 넣는다(파일·백업 불러오기). 넣은 수를 돌려준다.
+  ///
+  /// [drafts]의 id와 넣은 때는 보지 않는다. 같은 언어에 같은 단어가 이미
+  /// 있거나 파일 안에서 겹치면 건너뛴다. 서버에 못 올린 것은 [add]처럼 이
+  /// 기기에 남기고, 그것도 넣은 수에 센다.
+  ///
+  /// [add]를 단어마다 부르면 그때마다 내 단어를 서버에서 두 번씩 모두 다시
+  /// 읽는다. 500개를 불러오면 25만 번을 읽었다(손님 눈 목록 3 '더', 12-24).
+  static Future<int> addMany(
+    String accountId,
+    List<MyWord> drafts, {
+    DateTime? now,
+  }) async {
+    if (drafts.isEmpty) return 0;
+    final all = [...await load(accountId)];
+    final seen = {for (final w in all) '${w.language}|${_normalize(w.word)}'};
+    final base = now ?? DateTime.now();
+    final entries = <MyWord>[];
+    for (final draft in drafts) {
+      final trimmed = draft.word.trim();
+      if (trimmed.isEmpty) continue;
+      if (!seen.add('${draft.language}|${_normalize(trimmed)}')) continue;
+      final entry = MyWord(
+        id: _freeId(all, draft.language, trimmed),
+        language: draft.language,
+        word: clipToLength(trimmed, wordMaxLength),
+        meaning: clipToLength(draft.meaning.trim(), meaningMaxLength),
+        pronunciation: clipToLength(
+            tidyPronunciation(draft.pronunciation, draft.language),
+            meaningMaxLength),
+        examples: clipWordExamples(draft.examples),
+        synonyms: clipWordSynonyms(draft.synonyms),
+        topic: clipToLength(draft.topic, topicMaxLength),
+        // 넣은 차례가 남게 조금씩 뒤로 둔다.
+        addedAt: base.add(Duration(microseconds: entries.length)),
+      );
+      all.add(entry);
+      entries.add(entry);
+    }
+    if (entries.isEmpty) return 0;
+
+    var onDevice = entries;
+    if (_useCloud(accountId)) {
+      final server = cloud!;
+      if (server is WordCloudBulk) {
+        try {
+          onDevice = await (server as WordCloudBulk).addAll(accountId, entries);
+        } catch (_) {
+          // 통째로 실패하면 모두 이 기기에 남긴다.
+        }
+      } else {
+        onDevice = [];
+        for (final entry in entries) {
+          try {
+            await server.add(accountId, entry, allowDuplicate: true);
+          } catch (_) {
+            onDevice.add(entry);
+          }
+        }
+      }
+    }
+    if (onDevice.isNotEmpty) {
+      final device = await _loadDevice(accountId);
+      await _saveDevice(accountId, [...device, ...onDevice]);
+    }
+    revision.value++;
+    return entries.length;
+  }
+
   /// 저장해 둔 단어의 뜻을 고친다. 고쳤으면 true.
   ///
   /// 전에는 뜻을 비워 둔 채 저장하면(문장에서 단어만 고르면 자주 그랬다)
@@ -440,6 +644,24 @@ class MyWordStore {
       onDevice: (word) => word.copyWith(meaning: clipped),
       onCloud: () => cloud!.setMeaning(id, clipped),
     );
+  }
+
+  /// 저장해 둔 뜻 뒤에 [more]를 잇는다. 이어진 뜻을 돌려주고, 저장하지 못했으면
+  /// null이다. 이미 다 있는 뜻이면 그대로 둔다.
+  ///
+  /// 'run · 달리다'를 모은 뒤 'She runs a cafe.'를 만나면 예문만 붙고 '운영하다'는
+  /// 단어 탭에서 찾아 고쳐야 넣을 수 있었다(손님 눈 목록 47 '쿠3', 12-27).
+  static Future<String?> addMeaning(
+    String accountId,
+    String id,
+    String more,
+  ) async {
+    final word =
+        (await loadSoon(accountId)).where((w) => w.id == id).firstOrNull;
+    if (word == null) return null;
+    final joined = joinMeanings(word.meaning, more);
+    if (joined == word.meaning) return joined;
+    return await setMeaning(accountId, id, joined) ? joined : null;
   }
 
   /// 저장해 둔 단어의 유의어를 고친다. 고쳤으면 true.
@@ -488,27 +710,33 @@ class MyWordStore {
   /// 했고, 그러면 새 id가 생겨 **복습 기록(간격·맞힌 횟수)이 날아갔다**
   /// (WordReviewStore가 id로 묶어 둔다). 그래서 id는 그대로 두고 낱말만
   /// 바꾼다.
+  ///
+  /// [from]은 고치기 창을 열 때 보이던 단어다. 주면 거기서 **바뀐 칸만** 서버에
+  /// 적는다. 창을 연 채로 다른 기기에서 뜻을 고치면, 여기서 예문만 고쳐도 옛
+  /// 뜻으로 되돌아갔다(손님 눈 목록 40 '아3', 12-26).
   static Future<WordEditResult> saveEdits(
     String accountId,
     String id, {
+    MyWord? from,
     required String word,
     required String language,
     required String meaning,
     required String pronunciation,
     required List<String> synonyms,
     required List<WordExample> examples,
+    String? topic,
   }) async {
-    final nextWord = clipToLength(word.trim(), wordMaxLength);
-    // 낱말이 비면 무엇을 외우는지가 사라진다. 비울 수는 없다.
-    if (nextWord.isEmpty) return WordEditResult.failed;
+    final nextTopic =
+        topic == null ? null : clipToLength(topic, topicMaxLength);
     final nextMeaning = clipToLength(meaning.trim(), meaningMaxLength);
-    final nextSound = clipToLength(pronunciation.trim(), meaningMaxLength);
+    final nextSound = clipToLength(
+        tidyPronunciation(pronunciation, language), meaningMaxLength);
     final nextSynonyms = clipWordSynonyms(synonyms);
     final nextExamples = clipWordExamples(examples);
 
     // 같은 낱말이 한 언어에 둘이 되면, 복습에 어느 쪽이 뜨는지 알 수 없고
     // 추가할 때 막는 규칙(add)과도 어긋난다. 고치기에서도 같이 막는다.
-    final all = await load(accountId);
+    final all = await loadSoon(accountId);
     MyWord? mine;
     for (final one in all) {
       if (one.id == id) {
@@ -516,6 +744,14 @@ class MyWordStore {
         break;
       }
     }
+    // 낱말을 고쳤을 때만 딸려 온 부호를 뗀다. 예전에 'apple.'로 담은 것의 뜻만
+    // 고치는데 낱말까지 바꾸면, 'apple'이 따로 있을 때 겹친다며 안 고쳐진다.
+    final typedWord = word.trim();
+    final nextWord = clipToLength(
+        typedWord == mine?.word.trim() ? typedWord : tidyTypedWord(typedWord),
+        wordMaxLength);
+    // 낱말이 비면 무엇을 외우는지가 사라진다. 비울 수는 없다.
+    if (nextWord.isEmpty) return WordEditResult.failed;
     // 아는 언어가 아니면 옮기지 않는다(6차 반복 71). 목록·복습·읽어 주기가
     // 모두 이 값으로 고르므로, 아무 글이나 들어가면 낱말이 어느 탭에도
     // 안 보인다.
@@ -529,7 +765,7 @@ class MyWordStore {
         final clash = all.any((w) =>
             w.id != id &&
             w.language == target &&
-            _normalize(w.word) == _normalize(nextWord));
+            sameWordKey(w.word) == sameWordKey(nextWord));
         if (clash) return WordEditResult.duplicate;
       }
     }
@@ -544,6 +780,7 @@ class MyWordStore {
         pronunciation: nextSound,
         synonyms: nextSynonyms,
         examples: nextExamples,
+        topic: nextTopic,
       );
       await _saveDevice(accountId, device);
       revision.value++;
@@ -551,22 +788,77 @@ class MyWordStore {
     }
     if (_useCloud(accountId)) {
       try {
-        // 다섯 번 쓰는 동안 끊기면 일부만 바뀐다. 모두 멱등이라 같은 단추를
+        // 여러 번 쓰는 동안 끊기면 일부만 바뀐다. 모두 멱등이라 같은 단추를
         // 다시 누르면 나머지가 채워진다.
-        if (nextLanguage != null) await cloud!.setLanguage(id, nextLanguage);
-        await cloud!.setWord(id, nextWord);
-        await cloud!.setMeaning(id, nextMeaning);
-        await cloud!.setPronunciation(id, nextSound);
-        await cloud!.setSynonyms(id, nextSynonyms);
-        await cloud!.setExamples(id, nextExamples);
+        if (nextLanguage != null && nextLanguage != from?.language) {
+          await cloud!.setLanguage(id, nextLanguage);
+        }
+        if (nextWord != from?.word) await cloud!.setWord(id, nextWord);
+        if (nextMeaning != from?.meaning) {
+          await cloud!.setMeaning(id, nextMeaning);
+        }
+        if (nextSound != from?.pronunciation) {
+          await cloud!.setPronunciation(id, nextSound);
+        }
+        if (!listEquals(nextSynonyms, from?.synonyms)) {
+          await cloud!.setSynonyms(id, nextSynonyms);
+        }
+        if (from == null || !_sameExamples(nextExamples, from.examples)) {
+          await cloud!.setExamples(id, nextExamples);
+        }
+        final server = cloud!;
+        if (nextTopic != null &&
+            nextTopic != from?.topic &&
+            server is WordCloudTopics) {
+          await (server as WordCloudTopics).setTopic(id, nextTopic);
+        }
         revision.value++;
         return WordEditResult.saved;
+      } on FirebaseException catch (e) {
+        return e.code == 'not-found'
+            ? WordEditResult.gone
+            : WordEditResult.failed;
       } catch (_) {
         return WordEditResult.failed;
       }
     }
     return WordEditResult.failed;
   }
+
+  /// 여러 단어의 주제를 한꺼번에 바꾼다. [topics]는 단어 id와 붙일 주제다. 바꾼
+  /// id를 돌려준다(손님 눈 목록 44 '도3', 12-27).
+  static Future<Set<String>> setTopics(
+    String accountId,
+    Map<String, String> topics,
+  ) async {
+    if (topics.isEmpty) return {};
+    final clipped = topics
+        .map((id, topic) => MapEntry(id, clipToLength(topic, topicMaxLength)));
+    final changed = <String>{};
+    final device = await _loadDevice(accountId);
+    for (final (index, word) in device.indexed) {
+      final topic = clipped[word.id];
+      if (topic == null) continue;
+      device[index] = word.copyWith(topic: topic);
+      changed.add(word.id);
+    }
+    if (changed.isNotEmpty) await _saveDevice(accountId, device);
+    final rest = {
+      for (final MapEntry(key: id, value: topic) in clipped.entries)
+        if (!changed.contains(id)) id: topic,
+    };
+    final server = _useCloud(accountId) ? cloud : null;
+    if (rest.isNotEmpty && server is WordCloudTopics) {
+      changed.addAll(await (server as WordCloudTopics).setTopics(rest));
+    }
+    revision.value++;
+    return changed;
+  }
+
+  static bool _sameExamples(List<WordExample> a, List<WordExample> b) =>
+      a.length == b.length &&
+      Iterable<int>.generate(a.length)
+          .every((i) => mapEquals(a[i].toJson(), b[i].toJson()));
 
   static Future<bool> addExample(
     String accountId,
@@ -634,18 +926,35 @@ class MyWordStore {
     String accountId, {
     required String language,
     required String word,
-  }) async {
-    final words = await loadFor(accountId, language);
-    final typed = _normalize(word);
+  }) async =>
+      relatedWordsIn(await loadForSoon(accountId, language),
+          language: language, word: word);
+
+  /// [findRelatedWords]와 같되, 이미 읽어 둔 [words]에서 찾는다.
+  ///
+  /// 여러 낱말로 된 말은 낱말마다 견준다. 'gave up'을 고르면 'give up'을 찾는다.
+  static List<MyWord> relatedWordsIn(
+    List<MyWord> words, {
+    required String language,
+    required String word,
+  }) {
+    final typed = sameWordKey(word);
+    if (typed.isEmpty) return const [];
     final same = <MyWord>[];
     final related = <MyWord>[];
 
     final typedBases = canGuessBaseForm(language)
-        ? guessBaseForms(word).map(_normalize).toSet()
+        ? {
+            ...guessBaseForms(tidyTypedWord(word)).map(_normalize),
+            if (englishIrregularBaseOf(typed) case final base?) base,
+          }
         : <String>{};
+    final typedParts = canGuessBaseForm(language) && typed.contains(' ')
+        ? [for (final part in typed.split(' ')) _englishForms(part)]
+        : const <Set<String>>[];
 
     for (final w in words) {
-      final saved = _normalize(w.word);
+      final saved = sameWordKey(w.word);
       if (saved == typed) {
         same.add(w);
         continue;
@@ -655,14 +964,31 @@ class MyWordStore {
         continue;
       }
       if (canGuessBaseForm(language) &&
-          guessBaseForms(w.word).map(_normalize).contains(typed)) {
+          (englishIrregularBaseOf(saved) == typed ||
+              guessBaseForms(w.word).map(_normalize).contains(typed))) {
+        related.add(w);
+        continue;
+      }
+      if (typedParts.isEmpty || !saved.contains(' ')) continue;
+      // 'look after sb'로 모았어도 looked after에서 찾는다.
+      final parts = sameWordKey(wordGameSpokenText(w.word)).split(' ');
+      if (parts.length == typedParts.length &&
+          parts.indexed.every((part) =>
+              _englishForms(part.$2).any(typedParts[part.$1].contains))) {
         related.add(w);
       }
     }
     return [...same, ...related];
   }
 
-  /// 그 언어에 **같은 낱말**(앞뒤 빈칸·대소문자 무시)이 이미 있으면 그 단어.
+  /// 영어 낱말 [word](소문자)와 그 원형일 수 있는 것들.
+  static Set<String> _englishForms(String word) => {
+        word,
+        ...guessBaseForms(word),
+        if (englishIrregularBaseOf(word) case final base?) base,
+      };
+
+  /// 그 언어에 **같은 낱말**([sameWordKey])이 이미 있으면 그 단어.
   /// 어형만 다른 것은 보지 않는다. 단어 추가가 '이미 있는 단어예요'를 물을 때
   /// 쓴다 - add가 막는 기준과 같다(2026-12-08, 사용자 요청).
   static Future<MyWord?> findSame(
@@ -670,10 +996,10 @@ class MyWordStore {
     required String language,
     required String word,
   }) async {
-    final typed = _normalize(word);
+    final typed = sameWordKey(word);
     if (typed.isEmpty) return null;
-    for (final w in await loadFor(accountId, language)) {
-      if (_normalize(w.word) == typed) return w;
+    for (final w in await loadForSoon(accountId, language)) {
+      if (sameWordKey(w.word) == typed) return w;
     }
     return null;
   }
@@ -690,16 +1016,158 @@ class MyWordStore {
   }
 
   /// 단어만 지운다. 예문으로 붙은 원래 문장은 건드리지 않는다.
-  static Future<void> remove(String accountId, String id) async {
+  ///
+  /// 서버가 거절해 못 지웠으면 false다. 목록에는 그대로 두어 다시 지울 수 있다.
+  static Future<bool> remove(String accountId, String id) async {
     final device = await _loadDevice(accountId);
     final next = device.where((w) => w.id != id).toList();
+    var removed = true;
     if (next.length != device.length) await _saveDevice(accountId, next);
     if (_useCloud(accountId) && next.length == device.length) {
       try {
         await cloud!.remove(id);
-      } catch (_) {/* 다음에 다시 지울 수 있게 목록에는 그대로 둔다 */}
+      } catch (_) {
+        removed = false;
+      }
     }
     revision.value++;
+    return removed;
+  }
+
+  /// 여러 단어를 한꺼번에 지운다. 지운 id를 돌려준다(손님 눈 목록 36 '데2',
+  /// 12-26).
+  static Future<Set<String>> removeMany(
+    String accountId,
+    Set<String> ids,
+  ) async {
+    if (ids.isEmpty) return {};
+    final device = await _loadDevice(accountId);
+    final removed = {
+      for (final w in device)
+        if (ids.contains(w.id)) w.id,
+    };
+    if (removed.isNotEmpty) {
+      await _saveDevice(
+          accountId, device.where((w) => !removed.contains(w.id)).toList());
+    }
+    final rest = ids.difference(removed);
+    if (_useCloud(accountId) && rest.isNotEmpty) {
+      final server = cloud!;
+      if (server is WordCloudBulkRemove) {
+        removed.addAll(await (server as WordCloudBulkRemove).removeAll(rest));
+      } else {
+        for (final id in rest) {
+          try {
+            await server.remove(id);
+            removed.add(id);
+          } catch (_) {/* 못 지운 것은 목록에 남는다 */}
+        }
+      }
+    }
+    revision.value++;
+    return removed;
+  }
+
+  /// [removeMany]로 지운 단어를 [restore]처럼 되돌린다. 서버에 못 올린 것은 이
+  /// 기기에 둔다.
+  static Future<void> restoreMany(String accountId, List<MyWord> words) async {
+    final here = {for (final w in await loadSoon(accountId)) w.id};
+    final missing = words.where((w) => !here.contains(w.id)).toList();
+    if (missing.isEmpty) return;
+    final server = _useCloud(accountId) ? cloud : null;
+    final onDevice = server is WordCloudBulkRemove
+        ? await (server as WordCloudBulkRemove).restoreAll(accountId, missing)
+        : missing;
+    if (onDevice.isNotEmpty) {
+      await _saveDevice(
+          accountId, [...await _loadDevice(accountId), ...onDevice]);
+    }
+    revision.value++;
+  }
+
+  /// 방금 [remove]로 지운 단어를 되돌린다(12-26). 복습 기록은 id에 묶여 남아
+  /// 있어, 같은 id로 돌아오면 하던 단계에서 이어진다. 서버에 못 올리면 [add]처럼
+  /// 이 기기에 둔다.
+  static Future<void> restore(String accountId, MyWord word) async {
+    final all = await loadSoon(accountId);
+    if (all.any((w) => w.id == word.id)) return;
+    final server = _useCloud(accountId) ? cloud : null;
+    var onServer = false;
+    if (server is WordCloudRestore) {
+      try {
+        await (server as WordCloudRestore).restore(accountId, word);
+        onServer = true;
+      } catch (_) {/* 아래에서 이 기기에 둔다 */}
+    }
+    if (!onServer) {
+      await _saveDevice(accountId, [...await _loadDevice(accountId), word]);
+    }
+    revision.value++;
+  }
+
+  /// 문장을 고쳤을 때 그 문장에서 담은 단어의 예문도 같이 고친다. [edits]는 문장
+  /// id와 고치기 전·뒤의 글이다.
+  ///
+  /// 단어는 문장을 베껴 예문으로 둔다. 전에는 문장의 오타를 고쳐도 예문은 옛 글
+  /// 그대로라, 복습과 빈칸 채우기에 오타가 계속 나왔다(손님 눈 목록 48 '드3',
+  /// 12-27). 예문을 따로 고쳐 둔 것과, 고친 문장에 그 단어가 더는 없는 것은 그대로
+  /// 둔다. 못 고쳐도 문장은 이미 고쳤으니 알리지 않는다.
+  static Future<void> followSentences(
+    String accountId,
+    Map<String, ({WordExample before, WordExample after})> edits,
+  ) async {
+    if (edits.isEmpty) return;
+    try {
+      final changed = <String, List<WordExample>>{};
+      for (final word in await loadSoon(accountId)) {
+        final next = [
+          for (final example in word.examples)
+            _followed(word, example, edits[example.sourceSentenceId]),
+        ];
+        if (!listEquals(next, word.examples)) changed[word.id] = next;
+      }
+      if (changed.isEmpty) return;
+      final device = await _loadDevice(accountId);
+      var onDevice = false;
+      for (final (index, word) in device.indexed) {
+        final next = changed.remove(word.id);
+        if (next == null) continue;
+        device[index] = word.copyWith(examples: next);
+        onDevice = true;
+      }
+      if (onDevice) await _saveDevice(accountId, device);
+      if (_useCloud(accountId)) {
+        await Future.wait([
+          for (final MapEntry(key: id, value: next) in changed.entries)
+            cloud!.setExamples(id, next),
+        ]);
+      }
+    } catch (_) {/* 예문은 옛 글로 남는다 */}
+    revision.value++;
+  }
+
+  static WordExample _followed(
+    MyWord word,
+    WordExample example,
+    ({WordExample before, WordExample after})? edit,
+  ) {
+    if (edit == null) return example;
+    // 긴 문장은 예문으로 둘 때 잘린다.
+    final before = clipWordExamples([edit.before]).firstOrNull;
+    final after = clipWordExamples([edit.after]).firstOrNull;
+    if (before == null || after == null) return example;
+    if (example.text.trim() != before.text.trim()) return example;
+    bool has(String text) =>
+        blankOutWord(text, word.word, language: word.language) != null;
+    if (has(before.text) && !has(after.text)) return example;
+    return WordExample(
+      text: after.text,
+      // 뜻만 따로 고쳐 두었을 수 있다.
+      translation: example.translation.trim() == before.translation.trim()
+          ? after.translation
+          : example.translation,
+      sourceSentenceId: example.sourceSentenceId,
+    );
   }
 
   /// 고친 예문 목록을 적어 둔다(정리 잡 반복 118).
@@ -774,6 +1242,9 @@ const int topicMaxLength = 40;
 /// 자동으로 예문을 만들 수 있게 되면서 5개로는 금방 찼다(5차 467, 사용자 요청).
 const int examplesMaxCount = 10;
 
+/// 예문 자리가 다 찼을 때 할 말.
+const String examplesFullMessage = '예문은 $examplesMaxCount개까지 넣을 수 있어요.';
+
 /// 예문 뜻만 적고 예문을 비워 둔 칸이 있을 때 막는 까닭(5차 504).
 ///
 /// 저장은 빈 예문 칸을 버린다(칸만 열어 두고 저장해도 괜찮아야 하니까).
@@ -824,8 +1295,8 @@ List<String> clipWordSynonyms(List<String> synonyms) {
 }
 
 /// 사람이 적은 한 줄('big, large')을 목록으로 나눈다. 쉼표·가운뎃점으로 나눈다.
-List<String> parseSynonymInput(String text) =>
-    clipWordSynonyms(text.split(RegExp(r'[,，·/]')).toList());
+List<String> parseSynonymInput(String text) => clipWordSynonyms(
+    [for (final one in text.split(RegExp(r'[,，·/]'))) tidyTypedWord(one)]);
 
 /// 목록을 다시 한 줄로. 고치기 칸에 되돌려 넣을 때 쓴다.
 String synonymInputText(List<String> synonyms) => synonyms.join(', ');

@@ -5,6 +5,7 @@
 // 알 수 있었다(5차, 원칙 '버튼에 이름 붙이기').
 
 import 'package:flutter/material.dart';
+import 'package:parrokit/core/shared/widgets/keyboard_focus_ring.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 
 class CommentReplyButton extends StatelessWidget {
@@ -23,17 +24,29 @@ class CommentReplyButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.chat_bubble_outline, size: 16, color: color),
-          const SizedBox(width: 4),
-          Text(label, style: context.texts.labelMedium.copyWith(color: color)),
-        ],
-      ),
+    // 전에는 `GestureDetector`라 자판 초점을 받지 못했다 — Tab이 '답글 쓰기'를
+    // 건너뛰어 자판으로는 답글을 달 수 없었다(손님 눈 목록 16 '레', 12-24
+    // 에뮬레이터). 손가락으로 누를 때의 모습은 그대로 두고(물결·덮개 없음), 자판
+    // 초점은 띠로 보인다.
+    return KeyboardFocusRing(
+      borderRadius: BorderRadius.circular(8),
+      outset: 5,
+      child: Semantics(
+          button: true,
+          child: InkWell(
+            onTap: onTap,
+            splashFactory: NoSplash.splashFactory,
+            overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.chat_bubble_outline, size: 16, color: color),
+                const SizedBox(width: 4),
+                Text(label,
+                    style: context.texts.labelMedium.copyWith(color: color)),
+              ],
+            ),
+          )),
     );
   }
 }

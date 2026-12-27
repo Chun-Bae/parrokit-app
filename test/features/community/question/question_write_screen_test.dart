@@ -264,11 +264,38 @@ void main() {
       await open(tester);
       await write(tester);
       await slideToMax(tester, 0);
-      expect(find.text('$questionMaxReward'), findsOneWidget);
+      expect(find.text('5,000'), findsOneWidget);
 
       await submit(tester);
       expect(repo.sent.single.reward, questionMaxReward);
       expect(repo.sent.single.post.rewardCrackers, questionMaxReward);
+    });
+
+    // 1700이 1699로 잘려 서버가 거절했다. 500·900·1700·2800·3300·3800은 몇 번을
+    // 눌러도 못 올렸다(손님 눈 목록 30 '푸2').
+    testWidgets('보상은 어느 눈금에서도 100 단위다', (tester) async {
+      await open(tester);
+      await write(tester);
+      final shown = <String>[];
+      for (var i = 0; i <= questionRewardDivisions; i++) {
+        final slider = tester.widget<Slider>(find.byType(Slider).first);
+        // 슬라이더가 눈금을 값으로 바꾸는 식 그대로.
+        slider.onChanged!(
+            i / questionRewardDivisions * (slider.max - slider.min) +
+                slider.min);
+        await tester.pump();
+        shown.add(tester
+            .widget<Slider>(find.byType(Slider).first)
+            .value
+            .toInt()
+            .toString());
+      }
+      expect(shown, [
+        for (var r = questionMinReward;
+            r <= questionMaxReward;
+            r += questionRewardStep)
+          '$r'
+      ]);
     });
 
     testWidgets('보상을 올려 가진 것을 넘으면 막힌다', (tester) async {
@@ -381,6 +408,16 @@ void main() {
     repo.gate!.complete();
     await tester.pumpAndSettle();
     expect(find.byType(QuestionWriteScreen), findsNothing);
+  });
+
+  testWidgets('긴 제목은 접혀서 다 보인다', (tester) async {
+    await open(tester);
+    final field = find.byType(TextField).at(0);
+    final oneLine = tester.getSize(field).height;
+    await tester.enterText(field,
+        'What does it mean when someone says break a leg before a show?');
+    await tester.pump();
+    expect(tester.getSize(field).height, greaterThan(oneLine));
   });
 
   testWidgets('내용의 글자 수를 아래에 적는다', (tester) async {

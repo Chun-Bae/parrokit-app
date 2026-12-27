@@ -86,6 +86,7 @@ abstract class AppRoutes {
   static const clipsCreatePath = 'create';
   static const clipsEditPath = 'edit';
   static const clipsPlayPath = 'play';
+
   /// 콘텐츠 제작 화면들의 길 앞부분(`/content-studio/hub` 등). 예전 첫 화면(bridge)의
   /// 길이었는데 그 화면은 지웠다(2026-12-03). 셸이 이 앞부분으로 탭 바를 숨긴다.
   static const contentStudioBridgePath = '/content-studio';
@@ -151,16 +152,23 @@ abstract class AppRoutes {
   static const clipIdQuery = 'clipId';
 
   /// 클립 재생 화면 주소. `/clips/play?clipId=7`.
-  static String clipsPlayPathOf(int clipId) =>
-      '$clipsPath/$clipsPlayPath?$clipIdQuery=$clipId';
+  /// [segment]는 여기부터 열 자막 줄(0부터). 없으면 보던 자리에서 잇는다.
+  static String clipsPlayPathOf(int clipId, {int? segment}) =>
+      '$clipsPath/$clipsPlayPath?$clipIdQuery=$clipId'
+      '${segment != null ? '&$segmentQuery=$segment' : ''}';
 
   /// 만들기·고치기 화면이 처음 고를 콜렉션 이름의 질의 키.
   static const collectionNameQuery = 'collectionName';
 
+  /// 고치기 화면이 처음 보여 줄 구간의 질의 키(0부터).
+  static const segmentQuery = 'segment';
+
   /// 클립 고치기 화면 주소. [collectionName]을 주면 인코딩해 붙인다
-  /// (`/clips/edit?clipId=7&collectionName=…`).
-  static String clipsEditPathOf(int clipId, {String? collectionName}) =>
+  /// (`/clips/edit?clipId=7&collectionName=…`). [segment]는 처음 보여 줄 구간.
+  static String clipsEditPathOf(int clipId,
+          {String? collectionName, int? segment}) =>
       '$clipsPath/$clipsEditPath?$clipIdQuery=$clipId'
+      '${segment != null && segment > 0 ? '&$segmentQuery=$segment' : ''}'
       '${collectionName != null ? '&$collectionNameQuery=${Uri.encodeComponent(collectionName)}' : ''}';
 
   /// 내 활동 목록이 받는 질의 키(게시판 종류·활동 종류).

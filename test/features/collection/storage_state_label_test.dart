@@ -13,6 +13,13 @@ void main() {
     expect(storageStateLabel(ClipStorageConstants.storageModeServer), '백업됨');
   });
 
+  test('서버에 있는데 이 기기로 안 받은 클립은 따로 말한다', () {
+    expect(
+        storageStateLabel(ClipStorageConstants.storageModeServer,
+            onDevice: false),
+        '서버에만');
+  });
+
   test('예전 Drive 클립은 따로 적는다', () {
     expect(storageStateLabel(ClipStorageConstants.storageModeGoogleDrive),
         'Drive에 있음');

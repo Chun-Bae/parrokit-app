@@ -59,6 +59,38 @@ void main() {
     expect(await ownerOf('옛이름'), isNull, reason: '옛 닉네임은 푼다');
   });
 
+  // 구글·카카오가 준 이름으로 들어온 사람은 그 이름을 선점한 적이 없다. 규칙은
+  // 없는 문서나 남의 문서를 지우는 것을 거절하므로(test_rules의 '닉네임'), 지우려
+  // 들면 저장이 통째로 막힌다(손님 눈 목록 31 '느2').
+  test('선점한 적 없는 옛 이름은 지우려 하지 않는다', () async {
+    await service.updateUserDisplayName(
+        uid: 'u1', newNickname: '새이름', oldNickname: '구글이름');
+
+    expect((await user())!['displayName'], '새이름');
+    expect(await ownerOf('새이름'), 'u1');
+  });
+
+  test('남이 선점한 옛 이름은 그대로 둔다', () async {
+    await firestore.collection('nicknames').doc('김민수').set({'uid': 'u2'});
+
+    await service.updateUserDisplayName(
+        uid: 'u1', newNickname: '새이름', oldNickname: '김민수');
+
+    expect((await user())!['displayName'], '새이름');
+    expect(await ownerOf('김민수'), 'u2', reason: '남의 선점을 풀면 안 된다');
+  });
+
+  for (final old in ['김민수/영업팀', '.', '..', '__나__']) {
+    test("문서로 둘 수 없는 옛 이름('$old')이어도 바꿀 수 있다", () async {
+      await service.updateUserDisplayName(
+          uid: 'u1', newNickname: '새이름', oldNickname: old);
+      expect((await user())!['displayName'], '새이름');
+
+      // 풀 것이 없으니 그냥 지나간다.
+      await service.releaseNickname(uid: 'u1', nickname: old);
+    });
+  }
+
   test('새 닉네임이 비었으면 아무것도 안 한다', () async {
     await service.updateUserDisplayName(
         uid: 'u1', newNickname: '', oldNickname: '옛이름');

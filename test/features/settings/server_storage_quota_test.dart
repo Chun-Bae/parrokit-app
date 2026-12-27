@@ -79,6 +79,13 @@ void main() {
     expect(serverStorageSubtitle(SubscriptionTier.pro), isNot(contains('구독하면')));
   });
 
+  test('구독이 끝난 사람에게는 서버에 둔 영상이 그대로라고 한다', () {
+    // '3.2 GB' 옆에서 '지금은 이 기기에만 있어요'라고 했다.
+    final text = serverStorageSubtitle(SubscriptionTier.free, usedBytes: 3 * gb);
+    expect(text, contains('그대로 볼 수 있어요'));
+    expect(text, isNot(contains('이 기기에만')));
+  });
+
   test('서버가 센 용량을 읽는다', () async {
     final db = FakeFirebaseFirestore();
     await db.collection('users').doc('uid-1').set({

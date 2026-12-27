@@ -1,3 +1,4 @@
+import 'package:parrokit/core/content/typed_tags.dart';
 import 'package:parrokit/features/content-studio/captioning/domain/caption_draft_notice.dart';
 import 'package:parrokit/features/content-studio/captioning/data/constants/edit_strings.dart';
 import 'dart:async';
@@ -14,14 +15,17 @@ import 'dart:async';
 // ============================================================================
 
 import 'package:parrokit/core/content/parrot_cost_text.dart';
+import 'package:parrokit/core/shared/utils/keep_screen_on.dart';
 import 'package:parrokit/core/shared/utils/user_error_message.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
+import 'package:parrokit/core/shared/utils/write_draft_keeper.dart';
 import 'package:flutter/material.dart';
 
 import 'package:parrokit/core/state/provider/clip_provider.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/data/local/dao/collections_dao.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart' as utils;
+import 'package:parrokit/features/collection/clip/player/presentation/clip_time_format.dart';
 import 'package:parrokit/features/settings/subscription/presentation/not_enough_parrots_sheet.dart';
 
 import '../../data/adapters/asr_engine.dart';
@@ -45,6 +49,7 @@ import '../../domain/models/clip_form_data.dart';
 import '../../domain/models/edit_mode.dart';
 import '../../domain/validators/clip_validator.dart';
 import '../models/edit_state.dart';
+import 'package:parrokit/features/collection/library/presentation/folder_tree.dart';
 
 import 'mixins/edit_file_mixin.dart';
 import 'mixins/edit_segment_mixin.dart';
@@ -60,8 +65,11 @@ class CaptioningProvider extends ChangeNotifier
     required this.collectionsDao,
     this.clipId,
     this.initialCollectionName,
+    this.restoreKept = true,
+    int? initialSegment,
     Map<AsrEngine, GenerateDraftUseCase>? generateDraftByEngine,
   }) : _injectedDraftByEngine = generateDraftByEngine {
+    segmentToShow.value = initialSegment;
     _init();
   }
 
@@ -71,6 +79,10 @@ class CaptioningProvider extends ChangeNotifier
   final Map<AsrEngine, GenerateDraftUseCase>? _injectedDraftByEngine;
 
   final String? initialCollectionName;
+
+  /// 지난번에 만들던 것을 채울지. 음성·영상 만들기에서 파일을 들고 왔으면 그
+  /// 파일로 새로 만드는 것이라 채우지 않는다.
+  final bool restoreKept;
 
   // ─────────────────────────────────────────────────────────────────
   // 의존성
@@ -131,6 +143,9 @@ class CaptioningProvider extends ChangeNotifier
 
   // 에디터 모드
   EditModeBase _mode = const CreateMode();
+
+  /// 편집을 열 때 이 클립이 들어 있던 폴더.
+  String _folderBeforeEdit = '';
   EditModeBase get mode => _mode;
   bool get isEdit => _mode is EditMode;
 
@@ -152,11 +167,20 @@ class CaptioningProvider extends ChangeNotifier
   /// 편집 모드는 불러오기가 끝나야 [isEdit]가 켜지므로 [clipId]로 판단한다.
   bool get isUntouchedNew =>
       clipId == null &&
-      picked == null &&
+      (picked == null || _formFingerprint() == _anotherFingerprint) &&
       titleCtl.text.trim().isEmpty &&
       tagsCtl.text.trim().isEmpty &&
-      tags.isEmpty &&
-      collectionNameCtl.text.trim() == (initialCollectionName ?? '').trim();
+      (_anotherFingerprint != null ||
+          tags.isEmpty &&
+              collectionNameCtl.text.trim() ==
+                  (initialCollectionName ?? '').trim());
+
+  /// 저장하고 같은 영상으로 하나 더 만들려고 비운 직후의 모습. 그대로면 나갈 때
+  /// 묻지 않는다.
+  String? _anotherFingerprint;
+
+  /// 하나 더 만들려고 칸을 비울 때마다 늘어난다. 화면이 맨 위로 올린다.
+  final another = ValueNotifier<int>(0);
 
   /// 불러온 직후의 모습. 편집 모드에서 바뀐 것이 있는지 견준다(5차 523).
   String? _loadedFingerprint;
@@ -192,12 +216,33 @@ class CaptioningProvider extends ChangeNotifier
   @override
   void showToast(String msg) => utils.showToast(msg);
 
+  @override
+  int get linesFromMs => partFromMs;
+
+  @override
+  String? get partLabel {
+    if (usedPart case final part?) {
+      return segmentRangeLabel(part.startMs, part.endMs);
+    }
+    // 만들던 것을 다시 열면 어디서 잘랐는지만 남아 있다.
+    if (partFromMs == 0) return null;
+    final lengthMs = int.tryParse(durationCtl.text) ?? 0;
+    return segmentRangeLabel(partFromMs, partFromMs + lengthMs);
+  }
+
+  @override
+  void onPartOpened(int? fromBefore) {
+    if (fromBefore == null) return dropHeldLines();
+    final said = moveLinesToPart(fromBefore: fromBefore);
+    if (said != null) showToast(said);
+  }
+
   void _init() {
     staging = FileStagingService();
     // 앱이 편집 중에 죽으면(설치·메모리 부족) 닫을 때 지우는 길을 못 타서
     // 스테이징 영상이 남는다. 48시간 지난 것은 편집기를 열 때 치운다 - 전에는
     // sweepOld를 부르는 곳이 없었다(안드로이드 점검 102번, 12-21).
-    unawaited(staging.sweepOld());
+    _swept = staging.sweepOld();
     audioToVideo = FfmpegAudioToVideoService();
     extractThumb = ExtractThumbnailUseCase(VideoMetaServiceImpl());
     extractDuration = ExtractDurationUseCase(VideoMetaServiceImpl());
@@ -221,6 +266,8 @@ class CaptioningProvider extends ChangeNotifier
     if (clipId != null) {
       _isLoadingForEdit = true;
       _loadForEdit(clipId!);
+    } else {
+      _keepDraft();
     }
 
     // 컬렉션 이름 목록 로드
@@ -231,6 +278,83 @@ class CaptioningProvider extends ChangeNotifier
       collectionNameCtl.text = initialCollectionName!;
     }
   }
+
+  // ─────────────────────────────────────────────────────────────────
+  // 만들던 것 남기기
+  // ─────────────────────────────────────────────────────────────────
+
+  /// 만들던 클립을 기기에 남긴다. 앱이 뒤에서 닫히면 고른 영상, 손으로 고친
+  /// 구간, 패롯을 쓴 자동 자막까지 모두 사라졌다(안드로이드 점검 221번).
+  WriteDraftKeeper? _keeper;
+  late final Future<void> _swept;
+
+  /// 새 클립은 화면을 열 때, 편집은 다 불러온 뒤에 부른다. 편집은 고치기 전
+  /// 모습이 남길 때와 같을 때만 채운다. 그 사이 클립이 바뀌었으면 새것을 옛
+  /// 글로 덮지 않는다.
+  void _keepDraft() {
+    if (_disposed) return;
+    _keeper = WriteDraftKeeper(
+      kind: clipId == null ? 'clip' : 'clip.$clipId',
+      accountId: userProvider.currentUser?.id ?? '',
+      read: _readDraft,
+      restore: _restoreDraft,
+    );
+  }
+
+  Map<String, Object?>? _readDraft() {
+    if (isUntouchedNew || isUnchangedEdit) return null;
+    return {
+      'loaded': _loadedFingerprint,
+      'title': titleCtl.text,
+      'collection': collectionNameCtl.text,
+      'duration': durationCtl.text,
+      'tags': _allTags,
+      'segments': [
+        for (final seg in _segmentInputs())
+          [seg.start, seg.end, seg.original, seg.pron, seg.ko],
+      ],
+      'file': picked?.path,
+      'fileName': picked?.name,
+      'original': originalStagedPath,
+      'from': partFromMs,
+    };
+  }
+
+  Future<void> _restoreDraft(Map<String, dynamic> draft) async {
+    if (_disposed || !restoreKept) return;
+    if (draft['loaded'] != _loadedFingerprint) return;
+    titleCtl.text = draft['title'] as String;
+    collectionNameCtl.text = draft['collection'] as String;
+    durationCtl.text = draft['duration'] as String;
+    tags
+      ..clear()
+      ..addAll((draft['tags'] as List).cast<String>());
+    _fillSegmentsFromDraft([
+      for (final seg in (draft['segments'] as List).cast<List<dynamic>>())
+        SegmentInput(
+          start: seg[0] as String,
+          end: seg[1] as String,
+          original: seg[2] as String,
+          pron: seg[3] as String,
+          ko: seg[4] as String,
+        ),
+    ]);
+    // 치우는 중인 옛 영상을 걸지 않게, 다 치운 뒤에 본다.
+    await _swept;
+    if (_disposed) return;
+    final file = draft['file'] as String?;
+    if (file != null && file != picked?.path) {
+      await reopenFile(
+        file,
+        name: draft['fileName'] as String?,
+        originalPath: draft['original'] as String?,
+        partFromMs: draft['from'] as int? ?? 0,
+      );
+    }
+  }
+
+  /// 사용자가 '나가기'를 골랐다. 남기지 않고, 고른 영상도 닫을 때 지운다.
+  void discardDraft() => _keeper?.finish();
 
   // ─────────────────────────────────────────────────────────────────
   // STT + 초안 생성 (UseCase 위임)
@@ -291,12 +415,12 @@ class CaptioningProvider extends ChangeNotifier
 
       if (result.segments.isNotEmpty) {
         // UI에 세그먼트 채우기
-        _fillSegmentsFromDraft(result.segments);
+        replaceAllSegments(result.segments);
 
         // 패롯은 서버(generateCaptions)가 자막을 만든 뒤 깎았다. 모자라면
         // 가진 만큼만 깎는다. 잔액은 사용자 문서 구독으로 반영된다.
         //
-        // 해석·발음이 비어 오면 그 자리에서 함께 말한다. 안 그러면
+        // 해석이 비어 오면 그 자리에서 함께 말한다. 안 그러면
         // 패롯을 쓰고 '완료'를 본 뒤에야 저장이 막힌 것을 안다(5차 567).
         final charged = result.coinCost;
         final message = captionDraftToast(
@@ -329,6 +453,8 @@ class CaptioningProvider extends ChangeNotifier
   }
 
   String _sttFailureMessage(Object error) {
+    if (isDiskFullError(error)) return diskFullMessage;
+
     if (error is OpenAIApiException) {
       return error.userMessage;
     }
@@ -378,6 +504,13 @@ class CaptioningProvider extends ChangeNotifier
   ///
   /// 구간도 같이 본다. 영상을 고르고 제목까지 적으면 버튼이 켜지는데, 구간이
   /// 비어 있으면 눌러도 화면이 그대로여서 고장난 것처럼 보였다(5차).
+  /// 저장을 막은 것이 구간이면 그 자리(0부터). 다른 까닭이면 null.
+  int? get saveBlockedSegment {
+    final durationMs = videoDurationMs;
+    if (durationMs == null) return null;
+    return _validator.validateSegments(_segmentInputs(), durationMs).segment;
+  }
+
   String? get saveBlockedReason => ClipValidator.blockedReason(
         filePath: picked?.path ?? '',
         folder: collectionNameCtl.text,
@@ -411,7 +544,8 @@ class CaptioningProvider extends ChangeNotifier
           ))
       .toList();
 
-  Future<void> save() async {
+  /// [another]면 닫지 않고, 같은 영상으로 다음 클립을 만들 자리를 연다.
+  Future<void> save({bool another = false}) async {
     final stagedPath = picked?.path;
     if (stagedPath == null || stagedPath.isEmpty) {
       showToast(ClipValidator.noFileMessage);
@@ -445,12 +579,23 @@ class CaptioningProvider extends ChangeNotifier
         formData: formData,
         mode: _mode,
         stagedFilePath: normalizedPath,
+        keepStaged: another,
       );
-      showToast(isEdit ? '업데이트 완료!' : '저장 완료!');
-      _saveState = EditSaveState.success;
-      _shouldClose = true;
+      _keeper?.finish();
+      final folder = normalizeFolderPath(formData.collectionName ?? '');
+      showToast(!isEdit
+          ? '저장 완료!'
+          : folder != _folderBeforeEdit
+              ? "'${folder.split('/').last}' 폴더로 옮겼어요."
+              : '저장했어요.');
       _closeResult = true;
-      notifyListeners();
+      if (another) {
+        _startAnother();
+      } else {
+        _saveState = EditSaveState.success;
+        _shouldClose = true;
+        notifyListeners();
+      }
     } catch (e, st) {
       AppLogger.e('클립 저장 실패', error: e, stackTrace: st);
       showToast(userErrorMessage(e, fallback: '저장하지 못했어요. 잠시 뒤 다시 시도해 주세요.'));
@@ -461,11 +606,37 @@ class CaptioningProvider extends ChangeNotifier
     // 때문에 방금 넣은 success와 error를 바로 덮어썼다. 두 상태는 밖에서
     // 한 번도 보이지 않았다. 지금은 성공·실패 상태가 그대로 남는다.
     // isSaving은 saving일 때만 참이라 저장 버튼은 똑같이 다시 열린다.
+    final next = nextPartStart;
+    if (another && next != null && _saveState == EditSaveState.idle) {
+      await pickPart(fromMs: next);
+    }
+  }
+
+  /// 방금 저장한 영상으로 하나 더. 영상·폴더·태그는 두고 제목과 자막만 비운다.
+  void _startAnother() {
+    if (_disposed) return;
+    _keeper?.dispose();
+    final kept = _allTags;
+    tags
+      ..clear()
+      ..addAll(kept);
+    tagsCtl.clear();
+    titleCtl.clear();
+    // 같은 영상의 다음 부분을 고르면 거기 든 줄이 들어간다. 자막 파일을 클립마다
+    // 다시 고르지 않아도 된다.
+    holdLines();
+    disposeSegmentForms();
+    initSegmentForms();
+    _anotherFingerprint = _formFingerprint();
+    _saveState = EditSaveState.idle;
+    _keepDraft();
+    another.value++;
+    notifyListeners();
   }
 
   /// 현재 UI 상태에서 ClipFormData를 빌드합니다.
   ClipFormData _buildFormData({String? filePath}) {
-    final segments = _segmentInputs();
+    final segments = _validator.written(_segmentInputs());
 
     final colName = collectionNameCtl.text.trim();
 
@@ -474,10 +645,18 @@ class CaptioningProvider extends ChangeNotifier
       clipTitle: titleCtl.text.trim(),
       durationMs: int.tryParse(durationCtl.text.trim()),
       segments: segments,
-      tags: tags,
+      tags: _allTags,
       filePath: filePath ?? picked?.path,
     );
   }
+
+  /// 붙인 태그와, 칸에 적고 '추가'를 아직 안 누른 태그. 전에는 적어 둔 것이
+  /// 말없이 빠진 채 저장됐다(손님 눈 목록 39 '라3').
+  List<String> get _allTags => [
+        ...tags,
+        for (final tag in typedTags(tagsCtl.text))
+          if (!hasTag(tags, tag)) tag,
+      ];
 
   // ─────────────────────────────────────────────────────────────────
   // 편집 모드 로드 (UseCase 위임)
@@ -496,6 +675,7 @@ class CaptioningProvider extends ChangeNotifier
       final form = result.formData;
       collectionNameCtl.text =
           form.collectionName ?? initialCollectionName ?? '';
+      _folderBeforeEdit = normalizeFolderPath(form.collectionName ?? '');
       titleCtl.text = form.clipTitle;
 
       if (form.durationMs != null && form.durationMs! > 0) {
@@ -528,6 +708,7 @@ class CaptioningProvider extends ChangeNotifier
 
       // 다 채운 뒤의 모습을 적어 둔다. 나갈 때 이것과 같으면 묻지 않는다.
       if (!_disposed) _loadedFingerprint = _formFingerprint();
+      _keepDraft();
     } catch (e, st) {
       if (_disposed) return;
       AppLogger.e('편집할 클립 불러오기 실패', error: e, stackTrace: st);
@@ -554,8 +735,14 @@ class CaptioningProvider extends ChangeNotifier
   bool _disposed = false;
 
   @override
+  bool get editorClosed => _disposed;
+
+  @override
   void notifyListeners() {
     if (_disposed) return;
+    // 자동 자막·저장(올리기)·소리 파일 바꾸기는 몇 분 걸리기도 한다. 그동안
+    // 화면이 꺼지지 않게 한다(손님 눈 목록 30 '주2').
+    KeepScreenOn.set(this, isSttProcessing || isSaving || isVideoLoading);
     super.notifyListeners();
   }
 
@@ -567,13 +754,19 @@ class CaptioningProvider extends ChangeNotifier
 
   @override
   void dispose() {
+    // 알림을 눌러 화면이 닫히는 때처럼 묻지 않고 닫혔으면 만들던 것을 남긴다.
+    // 그때는 고른 영상도 지우지 않는다. 안 쓰면 48시간 뒤 sweepOld가 치운다.
+    final kept = _keeper?.dispose() ?? false;
     _disposed = true;
+    KeepScreenOn.set(this, false);
     // 저장 중이면 finalize가 아직 스테이징 영상을 읽고 있다. 지우지 않는다.
-    if (!isSaving) discardStagedOnClose();
+    discardStagedOnClose(keepPicked: isSaving || kept);
     titleCtl.dispose();
     collectionNameCtl.dispose();
     durationCtl.dispose();
     tagsCtl.dispose();
+    segmentToShow.dispose();
+    another.dispose();
     for (final f in segmentForms) {
       f.dispose();
     }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:parrokit/data/models/post.dart';
+import 'package:parrokit/core/shared/theme/app_tokens.dart';
 
 class CommunityNotificationChip extends StatelessWidget {
   final String boardType;
@@ -19,7 +20,7 @@ class CommunityNotificationChip extends StatelessWidget {
         label,
         style: theme.textTheme.labelMedium?.copyWith(
           fontWeight: FontWeight.w700,
-          color: theme.colorScheme.primary,
+          color: context.tokens.primary,
         ),
       ),
       side:

@@ -10,6 +10,8 @@ import 'dart:typed_data';
 
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:dio/dio.dart';
+import 'package:parrokit/core/shared/utils/write_whole_file.dart';
+import 'package:parrokit/core/shared/utils/user_error_message.dart';
 import 'package:parrokit/core/infrastructure/services/cloud/user_file_storage.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
 
@@ -149,7 +151,7 @@ class R2StorageService implements UserFileStorage {
         options: Options(receiveTimeout: const Duration(minutes: 30)),
       );
     } on DioException catch (e, st) {
-      await tempFile.delete().catchError((_) => tempFile);
+      await deleteFileQuietly(tempFile);
       final status = e.response?.statusCode;
       // 공개 주소가 죽었거나(옛 토큰 주소 등) 403/404면 서버에 서명 주소를
       // 한 번 더 묻는다.
@@ -165,7 +167,13 @@ class R2StorageService implements UserFileStorage {
         );
       }
       AppLogger.e('[R2] download failed', error: e, stackTrace: st);
-      throw const UserFileStorageException('파일을 받지 못했어요.');
+      // 받다가 폰이 꽉 찬 것이면 그렇게 말한다('마3', 12-26). 전에는 연결 탓처럼
+      // 들려 몇 번이고 다시 받았다.
+      throw UserFileStorageException(
+          isDiskFullError(e) ? diskFullMessage : '파일을 받지 못했어요.');
+    } on FileSystemException {
+      await deleteFileQuietly(tempFile);
+      rethrow;
     }
     if (await destination.exists()) {
       await destination.delete();

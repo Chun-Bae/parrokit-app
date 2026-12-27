@@ -9,6 +9,8 @@
 //
 // [레이어]
 // Presentation Layer > Screens
+import 'package:parrokit/features/community/shared/presentation/widgets/community_avatar.dart';
+import 'package:parrokit/features/community/shared/presentation/widgets/reply_cancel_button.dart';
 import 'package:parrokit/features/community/shared/presentation/comment_list_scroll.dart';
 import 'package:parrokit/features/community/shared/presentation/comment_submit.dart';
 import 'package:parrokit/core/shared/widgets/draft_pop_scope.dart';
@@ -22,7 +24,6 @@ import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/data/models/post.dart';
 import 'package:parrokit/data/models/comment.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'vote_screen.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:parrokit/features/community/shared/presentation/widgets/comment_options_sheet.dart';
@@ -34,6 +35,7 @@ import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme
 import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/features/community/shell/presentation/missing_post_view.dart';
 import 'package:parrokit/features/community/shared/presentation/widgets/comment_row.dart';
+import 'package:parrokit/features/community/shared/presentation/widgets/comments_load_failed.dart';
 import 'package:parrokit/features/community/shared/presentation/community_delete_text.dart';
 
 class VoteViewScreen extends StatefulWidget {
@@ -46,8 +48,7 @@ class VoteViewScreen extends StatefulWidget {
 }
 
 class _VoteViewScreenState extends State<VoteViewScreen>
-    with CommentListScroll<VoteViewScreen>,
-        CommentSubmit<VoteViewScreen> {
+    with CommentListScroll<VoteViewScreen>, CommentSubmit<VoteViewScreen> {
   // ─────────────────────────────────────────────────────────────────
   // 상태 & 데이터
   // ─────────────────────────────────────────────────────────────────
@@ -93,7 +94,6 @@ class _VoteViewScreenState extends State<VoteViewScreen>
     super.dispose();
   }
 
-
   void _focusCommentInput() {
     FocusScope.of(context).requestFocus(_commentFocusNode);
   }
@@ -130,7 +130,15 @@ class _VoteViewScreenState extends State<VoteViewScreen>
 
     if (voteItem == null) {
       // 전에는 글자 한 줄만 있고 위 바가 없어 뒤로 갈 길도 없었다(5차).
-      return const MissingPostView(boardType: votePostType, appBarTitle: '투표');
+      return MissingPostView(
+        boardType: votePostType,
+        appBarTitle: '투표',
+        blocked: provider.isPostByBlocked(widget.voteId),
+        onRetry: provider.postFailed
+            ? () => provider.retryPost(widget.voteId,
+                userId: context.read<UserProvider>().currentUser?.id)
+            : null,
+      );
     }
 
     // 댓글을 적다 뒤로를 누르면 버릴지 묻는다(안드로이드 점검 139).
@@ -175,8 +183,8 @@ class _VoteViewScreenState extends State<VoteViewScreen>
                       showResult: false,
                       showToggleResultButton: false,
                       enablePostActions: true,
-                      isPostLiked: provider.isCurrentPostLiked,
-                      isPostScrapped: provider.isCurrentPostScrapped,
+                      isPostLiked: provider.isPostLiked(widget.voteId),
+                      isPostScrapped: provider.isPostScrapped(widget.voteId),
                       onTogglePostLike: () =>
                           togglePostLike(context, voteItem.id),
                       onTogglePostScrap: () =>
@@ -207,14 +215,18 @@ class _VoteViewScreenState extends State<VoteViewScreen>
                     padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
                     child: Text(
                       // 게시판 상세와 같은 말('댓글 3'). 예전 '토론 & 의견 (3)'.
-                      '댓글 ${provider.currentPostComments.length}',
+                      provider.commentsFailedIn(widget.voteId)
+                          ? '댓글'
+                          : '댓글 ${provider.commentsOf(widget.voteId).length}',
                       style: context.texts.titleMedium
                           .copyWith(color: colorScheme.onSurface),
                     ),
                   ),
 
                   // List of comments
-                  if (provider.currentPostComments.isEmpty)
+                  if (provider.commentsFailedIn(widget.voteId))
+                    CommentsLoadFailed(postId: widget.voteId)
+                  else if (provider.commentsOf(widget.voteId).isEmpty)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 40.0),
                       child: Center(
@@ -227,7 +239,7 @@ class _VoteViewScreenState extends State<VoteViewScreen>
                     )
                   else
                     ..._buildStructuredComments(
-                        provider.currentPostComments, voteItem.authorId),
+                        provider.commentsOf(widget.voteId), voteItem.authorId),
                 ],
               ),
             ),
@@ -277,19 +289,20 @@ class _VoteViewScreenState extends State<VoteViewScreen>
     // 이렇게 했고 **투표만 댓글에 박힌 값(authorAvatarUrl·authorNickname)을
     // 그대로 썼다.** 그래서 이름이나 사진을 바꿔도 투표 댓글에는 옛 것이
     // 남았다. 게다가 프사를 바꾸면 옛 파일을 지우므로, 박힌 주소는 404가 되고
-    // 그 자리는 **빈 원**이 된다(아래 아이콘은 주소가 비었을 때만 뜬다).
+    // 그 자리는 **빈 원**이 됐다.
     //
     // 박힌 값은 폴백으로 둔다 - 아직 못 읽었거나 떠난 사람의 몫이다.
     final cached = provider.getCachedUser(comment.authorId);
     final isMine = currentUser != null && comment.authorId == currentUser.id;
-    final authorPhotoUrl = isBlocked
-        ? null
-        : (isMine ? currentUser.photoUrl : cached?.photoUrl) ??
-            comment.authorAvatarUrl;
-    final authorNickname = isBlocked
-        ? blockedAuthorName
-        : (isMine ? currentUser.displayName : cached?.displayName) ??
-            comment.authorNickname;
+    final author = liveCommunityAuthor(
+      isMine: isMine,
+      currentUser: currentUser,
+      cached: cached,
+      storedName: comment.authorNickname,
+      storedPhotoUrl: comment.authorAvatarUrl,
+    );
+    final authorPhotoUrl = isBlocked ? null : author.photoUrl;
+    final authorNickname = isBlocked ? blockedAuthorName : author.name;
 
     return GestureDetector(
       onLongPress: () => _showCommentOptionsSheet(comment),
@@ -299,22 +312,13 @@ class _VoteViewScreenState extends State<VoteViewScreen>
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            CircleAvatar(
+            CommunityAvatar(
+              photoUrl: isDeleted ? null : authorPhotoUrl,
               radius: 18,
               backgroundColor: context.tokens.surfaceContainerHigh,
-              backgroundImage: (authorPhotoUrl != null &&
-                      authorPhotoUrl.isNotEmpty &&
-                      !isDeleted &&
-                      !isBlocked)
-                  ? CachedNetworkImageProvider(authorPhotoUrl)
-                  : null,
-              child: (authorPhotoUrl == null ||
-                      authorPhotoUrl.isEmpty ||
-                      isDeleted ||
-                      isBlocked)
-                  ? Icon(isBlocked ? Icons.block_rounded : Icons.person,
-                      color: context.tokens.textDisabled, size: 20)
-                  : null,
+              icon: isBlocked ? Icons.block_rounded : Icons.person,
+              iconSize: 20,
+              iconColor: context.tokens.textDisabled,
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -324,32 +328,44 @@ class _VoteViewScreenState extends State<VoteViewScreen>
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      // 지운 댓글에는 이름을 적지 않는다(5차 403).
-                      if (!isDeleted)
-                        Text(
-                          authorNickname,
-                          style: context.texts.bodyMedium
-                              .copyWith(color: colorScheme.onSurface),
+                      // 긴 이름이 시간·메뉴를 화면 밖으로 밀지 않게 줄인다.
+                      // 질문 답변과 같은 꼴이다(손님 눈 목록 31 '느2').
+                      Expanded(
+                        child: Row(
+                          children: [
+                            // 지운 댓글에는 이름을 적지 않는다(5차 403).
+                            if (!isDeleted)
+                              Flexible(
+                                child: Text(
+                                  authorNickname,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: context.texts.bodyMedium
+                                      .copyWith(color: colorScheme.onSurface),
+                                ),
+                              ),
+                            if (comment.authorId == postAuthorId &&
+                                !isDeleted &&
+                                !isBlocked) ...[
+                              const SizedBox(width: 4),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 4, vertical: 1),
+                                decoration: BoxDecoration(
+                                  color: context.tokens.primarySoft,
+                                  borderRadius:
+                                      BorderRadius.circular(AppRadius.xs),
+                                ),
+                                child: Text(
+                                  '작성자',
+                                  style: context.texts.labelSmall
+                                      .copyWith(color: context.tokens.primary),
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
-                      if (comment.authorId == postAuthorId &&
-                          !isDeleted &&
-                          !isBlocked) ...[
-                        const SizedBox(width: 4),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 4, vertical: 1),
-                          decoration: BoxDecoration(
-                            color: context.tokens.primarySoft,
-                            borderRadius: BorderRadius.circular(AppRadius.xs),
-                          ),
-                          child: Text(
-                            '작성자',
-                            style: context.texts.labelSmall
-                                .copyWith(color: context.tokens.primary),
-                          ),
-                        ),
-                      ],
-                      const Spacer(),
+                      ),
                       // 지운 댓글에는 시간도 적지 않는다. 게시판은 숨기는데
                       // 투표만 남아서, 이름 없는 줄에 시간만 떠 있었다(5차 406).
                       if (comment.createdAt != null && !isBlocked && !isDeleted)
@@ -403,40 +419,45 @@ class _VoteViewScreenState extends State<VoteViewScreen>
                   if (!isDeleted && !isBlocked)
                     Row(
                       children: [
-                        GestureDetector(
-                          // 전에는 로그인하지 않았으면 말없이 돌아섰다(반복 360).
-                          onTap: () {
-                            final user = signedInUserOrNotify(context);
-                            if (user == null) return;
-                            provider.toggleCommentLike(
-                                widget.voteId, comment.id, user.id);
-                          },
-                          child: Row(
-                            children: [
-                              Icon(
-                                isLiked
-                                    ? Icons.favorite_rounded
-                                    : Icons.favorite_border_rounded,
-                                size: 15,
-                                color: isLiked
-                                    ? context.tokens.danger
-                                    : colorScheme.onSurfaceVariant,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                '${comment.likeCount}',
-                                style: context.texts.bodySmall.copyWith(
+                        Semantics(
+                            container: true,
+                            button: true,
+                            selected: isLiked,
+                            label: '좋아요',
+                            child: GestureDetector(
+                              // 전에는 로그인하지 않았으면 말없이 돌아섰다(반복 360).
+                              onTap: () {
+                                final user = signedInUserOrNotify(context);
+                                if (user == null) return;
+                                provider.toggleCommentLike(
+                                    widget.voteId, comment.id, user.id);
+                              },
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    isLiked
+                                        ? Icons.favorite_rounded
+                                        : Icons.favorite_border_rounded,
+                                    size: 15,
                                     color: isLiked
                                         ? context.tokens.danger
-                                        : colorScheme.onSurfaceVariant),
+                                        : colorScheme.onSurfaceVariant,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    '${comment.likeCount}',
+                                    style: context.texts.bodySmall.copyWith(
+                                        color: isLiked
+                                            ? context.tokens.danger
+                                            : colorScheme.onSurfaceVariant),
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
-                        ),
+                            )),
                         const SizedBox(width: 16),
                         CommentReplyButton(
                           onTap: () {
-                            provider.setReplyingTo(comment);
+                            provider.setReplyingTo(widget.voteId, comment);
                             _focusCommentInput();
                           },
                           color: colorScheme.onSurfaceVariant,
@@ -475,25 +496,25 @@ class _VoteViewScreenState extends State<VoteViewScreen>
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (provider.replyingTo != null)
+        if (provider.replyingToIn(widget.voteId) != null)
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 1),
             color: context.tokens.surfaceContainer,
             child: Row(
               children: [
                 Expanded(
                   child: Text(
-                    replyingToLabel(provider.replyingTo?.authorNickname ?? ''),
+                    replyingToLabel(
+                        provider.replyingToIn(widget.voteId)?.authorNickname ??
+                            ''),
                     style: context.texts.labelMedium
                         .copyWith(color: context.tokens.textSecondary),
                   ),
                 ),
-                GestureDetector(
-                  onTap: () => provider.setReplyingTo(null),
-                  child: Icon(Icons.close,
-                      size: 16, color: context.tokens.textTertiary),
-                ),
+                ReplyCancelButton(
+                    onTap: () => provider.setReplyingTo(widget.voteId, null),
+                    color: context.tokens.textTertiary),
               ],
             ),
           ),
@@ -516,18 +537,12 @@ class _VoteViewScreenState extends State<VoteViewScreen>
           child: SafeArea(
             child: Row(
               children: [
-                CircleAvatar(
+                CommunityAvatar(
+                  photoUrl: currentUser?.photoUrl,
                   radius: 16,
                   backgroundColor: context.tokens.surfaceContainerHigh,
-                  backgroundImage: (currentUser?.photoUrl != null &&
-                          currentUser!.photoUrl!.isNotEmpty)
-                      ? CachedNetworkImageProvider(currentUser.photoUrl!)
-                      : null,
-                  child: (currentUser?.photoUrl == null ||
-                          currentUser!.photoUrl!.isEmpty)
-                      ? Icon(Icons.person,
-                          color: context.tokens.textDisabled, size: 18)
-                      : null,
+                  iconSize: 18,
+                  iconColor: context.tokens.textDisabled,
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -545,7 +560,8 @@ class _VoteViewScreenState extends State<VoteViewScreen>
                       onSubmitted: (_) => _submitComment(),
                       decoration: InputDecoration(
                         hintText: commentInputHint(
-                            replying: provider.replyingTo != null),
+                            replying:
+                                provider.replyingToIn(widget.voteId) != null),
                         fillColor: colorScheme.surfaceContainerHigh,
                         border: InputBorder.none,
                         focusedBorder: InputBorder.none,
@@ -560,8 +576,8 @@ class _VoteViewScreenState extends State<VoteViewScreen>
                 ),
                 const SizedBox(width: 8),
                 IconButton(
-                  tooltip:
-                      commentSendTooltip(replying: provider.replyingTo != null),
+                  tooltip: commentSendTooltip(
+                      replying: provider.replyingToIn(widget.voteId) != null),
                   icon: Icon(
                     Icons.send_rounded,
                     color: _canSubmitComment
@@ -574,7 +590,8 @@ class _VoteViewScreenState extends State<VoteViewScreen>
                       ? _submitComment
                       : () => showToast(commentBlockedReason(
                             hasText: _canSubmitComment,
-                            replying: provider.replyingTo != null,
+                            replying:
+                                provider.replyingToIn(widget.voteId) != null,
                           )!),
                 ),
               ],

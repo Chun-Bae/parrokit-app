@@ -100,7 +100,7 @@ void main() {
 
     // 푼 단어는 그 게임의 횟수가 하나씩 오른다(2026-12-10, 사용자 요청).
     final game = WordGame.meaningChoice.name;
-    expect(after[wrongWord.id]!.gamePlays, {game: 1});
+    expect(after[wrongWord.id]!.gamePlays, {game: 1, 'missed': 1});
     expect(after[rightWord.id]!.gamePlays, {game: 1});
     final untouched =
         _words.firstWhere((w) => w.id != wrongWord.id && w.id != rightWord.id);

@@ -7,6 +7,13 @@ import 'package:parrokit/core/shared/utils/app_logger.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:provider/provider.dart';
 
+/// 테스트가 넣는 가짜 서버.
+@visibleForTesting
+RewardService? debugRewardService;
+
+/// 크래커를 청할 서버. 레벨 보따리(`parrot_level_grant.dart`)도 이것을 쓴다.
+RewardService get currentRewardService => debugRewardService ?? RewardService();
+
 /// 연습 한 번에 크래커를 받아 온다(5차 505, 서버로 옮김 5차 568).
 ///
 /// 뽑기와 상한은 **서버**가 쥔다([RewardService]). 전에는 앱이 뽑고 앱이
@@ -38,7 +45,8 @@ Future<RewardGrant> grantPracticeReward(
   // 레벨이 오르면 하루 상한이 늘어난다(5차 566). 서버가 300~600으로 끊고,
   // 주·달 상한은 서버가 쥐고 있어 한 달 총량은 움직이지 않는다.
   final level = levelForXp(await loadParrotXp(accountId));
-  final raw = await (service ?? RewardService()).practiceReward(level: level);
+  final raw =
+      await (service ?? currentRewardService).practiceReward(level: level);
   // 이번에 쓰인 하루 상한을 같이 실어 보낸다(6차 반복 69). 서버는 우리가
   // 보낸 이 레벨로 상한을 정하므로 같은 식이면 같은 값이다. 글귀가 이 값을
   // 쓰지 않으면 레벨이 높은 사람은 400을 받고 나서 "300까지"를 보게 된다.
@@ -47,6 +55,7 @@ Future<RewardGrant> grantPracticeReward(
     rolled: raw.rolled,
     cap: raw.cap,
     dailyCap: rewardDailyCapFor(level),
+    failed: raw.failed,
   );
   if (grant.isEmpty) return grant;
 

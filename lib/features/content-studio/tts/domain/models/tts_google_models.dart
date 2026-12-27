@@ -55,3 +55,28 @@ String googleVoiceLabel(String voiceId, {String? ssmlGender}) {
   if (ssmlGender == null || ssmlGender.isEmpty) return tail;
   return '${googleGenderLabel(ssmlGender)} $tail';
 }
+
+/// 목소리를 안 골라도 서버가 그 언어의 기본 목소리를 아는지
+/// (functions/src/contentStudioAi.ts의 `defaultGoogleVoice`).
+bool serverKnowsDefaultVoice(String language) =>
+    const {'en-US', 'ko-KR', 'ja-JP'}.contains(language);
+
+/// 목소리를 안 골랐을 때 서버에 보낼 이름. 서버가 알아서 고르는 언어면 null.
+///
+/// 서버는 영어·한국어·일본어만 기본 목소리를 알고, 나머지 언어에는 영어 목소리
+/// 이름을 붙여 보냈다. 구글은 언어와 이름이 다르면 거절하므로, 중국어를 배우는
+/// 사람은 '기본 목소리'로는 한 번도 만들 수 없었다(12-26). 받아 둔 목록 [voices]에서
+/// 이름이 가장 앞선 Standard를 고른다.
+String? defaultGoogleVoice(
+  String language,
+  List<Map<String, dynamic>> voices,
+) {
+  if (serverKnowsDefaultVoice(language)) return null;
+  final names = [
+    for (final voice in voices)
+      if (voice['name'] case final String name
+          when name.startsWith('$language-Standard-'))
+        name,
+  ]..sort();
+  return names.firstOrNull;
+}

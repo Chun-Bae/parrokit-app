@@ -14,8 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   final assist =
       File('lib/core/content/cloud_sentence_assist.dart').readAsStringSync();
-  final providers =
-      File('lib/core/state/di/providers.dart').readAsStringSync();
+  final providers = File('lib/core/state/di/providers.dart').readAsStringSync();
 
   test('앱에 하나만 둔다', () {
     expect(providers.contains('ChangeNotifierProvider<CloudSentenceAssist>'),
@@ -102,7 +101,7 @@ void main() {
       assist.indexOf('Future<void> refreshUsage'),
     );
     expect(fresh.contains("_fetchedDate != _todayKst()"), isTrue);
-    expect(assist.contains("add(const Duration(hours: 9))"), isTrue);
+    expect(assist.contains('kstDayKey(newDayClock())'), isTrue);
   });
 
   // 실패했을 때 받은 때를 적어 두면, 서버가 안 깨어난 그 순간이 '싱싱한'
@@ -132,7 +131,8 @@ void main() {
   // 화면이 옛 숫자를 들고 있지 않게, 받을 때마다 알린다.
   test('값이 바뀌면 알린다', () {
     expect(assist.contains('extends ChangeNotifier'), isTrue);
-    expect('notifyListeners()'.allMatches(assist).length, greaterThanOrEqualTo(2));
+    expect(
+        'notifyListeners()'.allMatches(assist).length, greaterThanOrEqualTo(2));
   });
 
   // 패롯으로 몫을 사는 것은 다른 함수라 이 객체가 알 수 없다. 더보기 화면은

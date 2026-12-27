@@ -49,6 +49,11 @@ class _Notifs extends ChangeNotifier implements CommunityNotificationProvider {
   int get unreadCount => items.where((item) => !item.isRead).length;
   @override
   bool get hasNotifications => items.isNotEmpty;
+  bool failed = false;
+  @override
+  bool get loadFailed => failed;
+  @override
+  bool get failedOffline => false;
 
   @override
   Future<void> activate() async => calls.add('activate');
@@ -146,6 +151,21 @@ void main() {
     notifs.error = '알림을 불러오지 못했어요.';
     await open(tester);
     expect(find.text('알림을 불러오지 못했어요.'), findsOneWidget);
+  });
+
+  // 손님 눈 목록 28 '포2': 못 불러온 화면이 '읽지 않은 알림 0개 · 전체 0개'라고 했다.
+  testWidgets('하나도 못 불러왔으면 0개라고 하지 않고, 까닭은 한 번만 적는다', (tester) async {
+    notifs
+      ..error = '알림을 불러오지 못했어요.'
+      ..failed = true;
+    await open(tester);
+    expect(find.text('전체 0개'), findsNothing);
+    expect(find.text('알림을 불러오지 못했어요.'), findsNothing);
+    expect(find.text('불러오지 못했어요.'), findsOneWidget);
+
+    await tester.tap(find.text('다시 불러오기'));
+    await tester.pumpAndSettle();
+    expect(notifs.calls, contains('refresh'));
   });
 
   testWidgets('설정 단추는 알림 설정으로 간다', (tester) async {

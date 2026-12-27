@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/features/settings/subscription/domain/subscription_quota.dart';
+import 'package:parrokit/features/settings/subscription/domain/subscription_state.dart';
 import 'package:parrokit/features/settings/subscription/domain/subscription_tier.dart';
 import 'package:parrokit/features/settings/subscription/presentation/paywall_presenter.dart';
 import 'package:parrokit/features/settings/subscription/presentation/subscription_preview_sheet.dart';
@@ -29,9 +30,35 @@ void main() {
       expect(subscriptionTierName(SubscriptionTier.free), '무료');
       expect(subscriptionTierName(SubscriptionTier.light), '라이트');
       expect(subscriptionTierName(SubscriptionTier.pro), '프로');
-      expect(subscriptionRowSubtitle(SubscriptionTier.free),
+      expect(subscriptionRowSubtitle(SubscriptionState.free),
           '광고 없이, 매달 패롯을 받아요.');
-      expect(subscriptionRowSubtitle(SubscriptionTier.pro), contains('구독 중'));
+      expect(
+          subscriptionRowSubtitle(const SubscriptionState(
+              tier: SubscriptionTier.pro, status: SubscriptionStatus.active)),
+          contains('구독 중'));
+    });
+
+    // 광고가 다시 나오고 패롯이 줄었는데 까닭을 아는 자리가 없었다(쿠2, 12-26).
+    test('끝난 구독은 한 달 동안 언제 끝났는지 적는다', () {
+      final end = DateTime(2026, 12, 15, 9);
+      final ended = SubscriptionState(periodEnd: end);
+      String at(DateTime now) => subscriptionRowSubtitle(ended, now: now);
+      expect(at(DateTime(2026, 12, 16)), '12월 15일에 구독이 끝났어요.');
+      expect(at(DateTime(2027, 1, 3)), '2026년 12월 15일에 구독이 끝났어요.');
+      expect(at(DateTime(2027, 3, 1)), '광고 없이, 매달 패롯을 받아요.');
+      // 환불처럼 기간이 남은 채 끝나면 앞날을 '끝났어요'라고 하지 않는다.
+      expect(at(DateTime(2026, 12, 1)), isNot(contains('12월 15일')));
+    });
+
+    test('밀린 결제와 해지 예약은 눌러 보지 않아도 보인다', () {
+      String row(SubscriptionStatus status) => subscriptionRowSubtitle(
+          SubscriptionState(
+              tier: SubscriptionTier.light,
+              status: status,
+              periodEnd: DateTime(2026, 12, 15)),
+          now: DateTime(2026, 12, 1));
+      expect(row(SubscriptionStatus.grace), contains('결제가 밀렸어요'));
+      expect(row(SubscriptionStatus.canceled), startsWith('12월 15일에 끝나요'));
     });
 
     test('광고는 무료이면서 1회 구매도 없을 때만 보여 준다', () {

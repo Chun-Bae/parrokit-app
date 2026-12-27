@@ -1,10 +1,16 @@
+import 'dart:async';
+
 import 'package:parrokit/features/auth/auth_result_text.dart';
+import 'package:parrokit/features/auth/auth_fields.dart';
 import 'package:parrokit/features/auth/auth_input_text.dart';
 import 'package:parrokit/features/auth/legal_consent_notice.dart';
+import 'package:parrokit/features/auth/sign_in_way.dart';
 import 'package:parrokit/core/shared/utils/user_error_message.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:go_router/go_router.dart';
 import 'package:parrokit/core/app/router/app_routes.dart';
@@ -26,6 +32,38 @@ class _SignInScreenState extends State<SignInScreen> {
   final _passwordController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
 
+  /// 한 번 막힌 뒤에는 고치는 대로 다시 본다. 전에는 칸을 채워도 빨간
+  /// '적어 주세요'가 단추를 다시 누를 때까지 남았다(안드로이드 점검 12-23).
+  var _autovalidate = AutovalidateMode.disabled;
+
+  /// 이메일이나 비밀번호가 틀렸을 때. 고쳐 치면 사라진다. 전에는 잠깐 뜨는
+  /// 알림뿐이라, 구글로 가입한 사람이 비밀번호를 거듭 치다 막혔다(12-26).
+  bool _wrongAccount = false;
+
+  /// 이 폰에서 로그아웃한 사람이 들어왔던 길. 처음이면 null.
+  String? _lastWay;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadLastWay());
+    _emailController.addListener(_clearWrongAccount);
+    _passwordController.addListener(_clearWrongAccount);
+  }
+
+  Future<void> _loadLastWay() async {
+    try {
+      final way = await loadLastSignInWay();
+      if (mounted && way != null) setState(() => _lastWay = way);
+    } catch (e) {
+      AppLogger.w('[Auth] 마지막 로그인 길을 못 읽음: $e');
+    }
+  }
+
+  void _clearWrongAccount() {
+    if (_wrongAccount) setState(() => _wrongAccount = false);
+  }
+
   @override
   void dispose() {
     _emailController.dispose();
@@ -35,8 +73,21 @@ class _SignInScreenState extends State<SignInScreen> {
 
   bool get _isLoading => context.watch<UserProvider>().isLoading;
 
+  /// 적던 이메일을 들고 가고, 거기서 고친 것을 들고 온다.
+  Future<void> _openFindPassword() async {
+    final email = await context.pushNamed<String>(AppRoutes.findPw,
+        extra: _emailController.text.trim());
+    if (!mounted || email == null || email.isEmpty) return;
+    if (email != _emailController.text.trim()) _emailController.text = email;
+  }
+
   Future<void> _onSubmit() async {
-    if (!_formKey.currentState!.validate()) return;
+    // 키보드의 '완료'로도 들어온다.
+    if (context.read<UserProvider>().isLoading) return;
+    if (!_formKey.currentState!.validate()) {
+      setState(() => _autovalidate = AutovalidateMode.onUserInteraction);
+      return;
+    }
 
     final email = _emailController.text.trim();
     final password = _passwordController.text;
@@ -44,6 +95,8 @@ class _SignInScreenState extends State<SignInScreen> {
 
     try {
       await userProvider.signInWithEmail(email: email, password: password);
+      // 맞은 비밀번호만 폰에 저장할지 묻게 한다.
+      TextInput.finishAutofillContext();
       if (!mounted) return;
       showToast(signedInMessage());
     } on FirebaseAuthException catch (e) {
@@ -51,7 +104,7 @@ class _SignInScreenState extends State<SignInScreen> {
       switch (e.code) {
         case 'invalid-credential':
         case 'wrong-password':
-          showToast('이메일 또는 비밀번호가 올바르지 않아요.');
+          setState(() => _wrongAccount = true);
         case 'user-not-found':
           showToast(emailNotFoundMessage);
         default:
@@ -88,7 +141,9 @@ class _SignInScreenState extends State<SignInScreen> {
       await signIn(userProvider);
       if (!mounted) return;
       if (userProvider.currentUser != null) {
-        showToast(signedInMessage(name));
+        showToast(userProvider.createdAccount
+            ? signedUpMessage(name)
+            : signedInMessage(name));
       }
     } on NaverEmailInUseException catch (e) {
       if (!mounted) return;
@@ -150,11 +205,25 @@ class _SignInScreenState extends State<SignInScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 64),
+                  if (_lastWay case final way?) ...[
+                    const SizedBox(height: 24),
+                    Text(
+                      lastSignInWayText(way),
+                      textAlign: TextAlign.center,
+                      style: context.texts.bodyMedium
+                          .copyWith(color: context.tokens.textSecondary),
+                    ),
+                    const SizedBox(height: 32),
+                  ] else
+                    const SizedBox(height: 64),
                   // 입력 폼
                   Form(
                     key: _formKey,
-                    child: _buildFormFields(),
+                    autovalidateMode: _autovalidate,
+                    child: AutofillGroup(
+                      onDisposeAction: AutofillContextAction.cancel,
+                      child: _buildFormFields(),
+                    ),
                   ),
                   // '자동 로그인' 체크 상자가 있었지만 값이 어디에도 쓰이지
                   // 않았다. 꺼 두어도 로그인 상태는 그대로 남아서, 끄면 안
@@ -163,40 +232,23 @@ class _SignInScreenState extends State<SignInScreen> {
                   const SizedBox(height: 32),
                   // 로그인 버튼
                   _buildSubmitButton(),
-                  const SizedBox(height: 32),
+                  const SizedBox(height: 16),
                   // 비밀번호 재설정 | 회원가입
                   Row(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
-                      GestureDetector(
-                        onTap: () => context.pushNamed(AppRoutes.findPw),
-                        child: Text(
-                          '비밀번호를 잊으셨나요?',
-                          style: context.texts.labelMedium
-                              .copyWith(color: context.tokens.primary),
-                        ),
-                      ),
+                      _buildTextLink('비밀번호를 잊으셨나요?', _openFindPassword),
                       // 꾸밈 구분선이라 화면 읽기에서 뺀다 — TalkBack이 '|'를 따로 읽었다(12-20).
                       ExcludeSemantics(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          child: Text('|',
-                              style: TextStyle(
-                                  color: context.tokens.textTertiary)),
-                        ),
+                        child: Text('|',
+                            style:
+                                TextStyle(color: context.tokens.textTertiary)),
                       ),
-                      GestureDetector(
-                        onTap: () => context.pushNamed(AppRoutes.signUp),
-                        child: Text(
-                          '회원가입',
-                          style: context.texts.labelMedium
-                              .copyWith(color: context.tokens.primary),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
+                      _buildTextLink(
+                          '회원가입', () => context.pushNamed(AppRoutes.signUp)),
                     ],
                   ),
-                  const SizedBox(height: 32),
+                  const SizedBox(height: 16),
                   // 또는 구분선
                   Row(
                     children: [
@@ -223,9 +275,14 @@ class _SignInScreenState extends State<SignInScreen> {
                       const SizedBox(width: 32),
                       _buildSocialIcon('assets/icons/naver_icon.png',
                           label: '네이버로 로그인', onTap: _onNaverSignIn),
-                      const SizedBox(width: 32),
-                      _buildSocialIcon('assets/icons/apple_icon.png',
-                          label: '애플로 로그인', onTap: _onAppleSignIn),
+                      // 안드로이드의 애플 로그인은 웹 로그인 설정(애플 Service ID와
+                      // Firebase 콘솔)이 있어야 하는데 아직 없어 누르면 늘
+                      // 실패했다(점검 12-23). 설정하면 이 조건을 지운다.
+                      if (defaultTargetPlatform != TargetPlatform.android) ...[
+                        const SizedBox(width: 32),
+                        _buildSocialIcon('assets/icons/apple_icon.png',
+                            label: '애플로 로그인', onTap: _onAppleSignIn),
+                      ],
                     ],
                   ),
                   const SizedBox(height: 32),
@@ -239,61 +296,58 @@ class _SignInScreenState extends State<SignInScreen> {
     );
   }
 
-  Widget _buildFormFields() {
-    final WidgetStateColor iconColor = WidgetStateColor.resolveWith((states) {
-      if (states.contains(WidgetState.focused)) {
-        return context.tokens.primary;
-      }
-      return context.tokens.textTertiary;
-    });
+  /// 글자만 있는 단추. 누르는 자리가 글자 높이(17)뿐이라 자꾸 빗나갔다(12-26).
+  Widget _buildTextLink(String text, VoidCallback onPressed) => TextButton(
+        onPressed: onPressed,
+        style: TextButton.styleFrom(
+          minimumSize: const Size(48, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+        ),
+        child: Text(
+          text,
+          style:
+              context.texts.labelMedium.copyWith(color: context.tokens.primary),
+        ),
+      );
 
+  Widget _buildFormFields() {
     return Column(
       children: [
-        // 이메일
-        TextFormField(
+        AuthEmailField(
           controller: _emailController,
-          keyboardType: TextInputType.emailAddress,
-          decoration: InputDecoration(
-            labelText: '이메일',
-            labelStyle: TextStyle(
-                color: context.tokens.textTertiary,
-                fontWeight: FontWeight.w500),
-            floatingLabelStyle: TextStyle(
-                color: context.tokens.primary, fontWeight: FontWeight.bold),
-            prefixIconColor: iconColor,
-            prefixIcon: const Icon(Icons.person),
-            enabledBorder: UnderlineInputBorder(
-              borderSide: BorderSide(color: context.tokens.borderStrong),
-            ),
-            focusedBorder: UnderlineInputBorder(
-              borderSide: BorderSide(color: context.tokens.primary, width: 2),
-            ),
-          ),
           validator: emailFieldError,
         ),
         const SizedBox(height: 16),
-        // 비밀번호
-        TextFormField(
+        AuthPasswordField(
           controller: _passwordController,
-          obscureText: true,
-          decoration: InputDecoration(
-            labelText: '비밀번호',
-            labelStyle: TextStyle(
-                color: context.tokens.textTertiary,
-                fontWeight: FontWeight.w500),
-            floatingLabelStyle: TextStyle(
-                color: context.tokens.primary, fontWeight: FontWeight.bold),
-            prefixIconColor: iconColor,
-            prefixIcon: const Icon(Icons.lock),
-            enabledBorder: UnderlineInputBorder(
-              borderSide: BorderSide(color: context.tokens.borderStrong),
-            ),
-            focusedBorder: UnderlineInputBorder(
-              borderSide: BorderSide(color: context.tokens.primary, width: 2),
-            ),
-          ),
+          autofillHints: const [AutofillHints.password],
+          textInputAction: TextInputAction.done,
+          onSubmitted: _onSubmit,
           validator: passwordFieldError,
         ),
+        if (_wrongAccount)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Semantics(
+              liveRegion: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    wrongAccountMessage,
+                    style: context.texts.bodyMedium
+                        .copyWith(color: context.tokens.danger),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    otherWayHint,
+                    style: context.texts.bodySmall
+                        .copyWith(color: context.tokens.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+          ),
       ],
     );
   }

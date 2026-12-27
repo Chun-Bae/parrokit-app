@@ -66,15 +66,48 @@ void main() {
     expect(body, contains('catch (_)'));
   });
 
-  test('광고 SDK 준비를 첫 화면 앞에서 기다리지 않는다', () {
-    for (final MapEntry(key: path, value: source) in lib.entries) {
-      expect(_code(source), isNot(contains('await initAds()')), reason: path);
-    }
+  // 느린 망에서 첫 화면이 9~12초 늦었다(점검 216번). 망을 타는 준비는 앱이 뜨기
+  // 전에 기다리지 않거나, 기다려도 끝이 있어야 한다.
+  test('첫 화면 앞에서 망을 끝없이 기다리지 않는다', () {
     final boot = lib.values
         .map(_code)
-        .firstWhere((s) => s.contains('unawaited(initAds())'));
-    // 첫 화면보다 앞에 있어야 의미가 있다.
-    expect(boot.indexOf('unawaited(initAds())'),
-        lessThan(boot.indexOf('runApp(')));
+        .firstWhere((s) => s.contains('Future<void> bootstrap() async'));
+    final before = boot.substring(0, boot.indexOf('MultiProvider('));
+    expect(before, contains('unawaited(showOfflineUntilApp('));
+    expect(before, isNot(contains('await hasInternet()')));
+    expect(before, isNot(contains('await iapProvider.init()')));
+    final purchases = before.indexOf('await initRevenueCat(');
+    expect(purchases, isNot(-1));
+    expect(before.substring(purchases, before.indexOf(';', purchases)),
+        contains('.timeout('));
+  });
+
+  test('망 조회가 앱보다 늦게 끝나면 이미 뜬 앱을 덮지 않는다', () {
+    final step = lib.values
+        .map(_code)
+        .firstWhere((s) => s.contains('Future<void> showOfflineUntilApp('));
+    expect(step, contains('if (await hasInternet() || appShown()) return;'));
+    final boot = lib.values
+        .map(_code)
+        .firstWhere((s) => s.contains('Future<void> bootstrap() async'));
+    expect(boot, matches(RegExp(r'appShown = true;\s*runApp\(')));
+  });
+
+  test('앱을 켤 때 광고 SDK를 켜지 않는다', () {
+    // SDK가 화면 줄기에서 WebView를 띄워 켠 직후 멈칫했다(점검 215번). 켜는 곳은
+    // 첫 광고를 부르는 AdService 하나뿐이다.
+    final starters = [
+      for (final MapEntry(key: path, value: source) in lib.entries)
+        if (_code(source).contains('MobileAds.instance')) path,
+    ];
+    expect(starters, hasLength(1));
+    expect(lib[starters.single], contains('class AdService'));
+
+    final starting = lib.entries.where(
+        (e) => e.key.contains('/bootstrap/') || e.value.contains('runApp('));
+    expect(starting, isNotEmpty);
+    for (final MapEntry(key: path, value: source) in starting) {
+      expect(_code(source), isNot(contains('AdService')), reason: path);
+    }
   });
 }

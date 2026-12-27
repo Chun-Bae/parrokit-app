@@ -16,6 +16,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
+import 'package:parrokit/features/content-studio/captioning/domain/models/clip_form_data.dart';
 import 'package:parrokit/features/content-studio/captioning/domain/utils/timecode_service.dart';
 import 'package:parrokit/features/content-studio/captioning/presentation/providers/mixins/edit_segment_mixin.dart';
 
@@ -231,10 +232,15 @@ void main() {
       expect(host.validateSegmentAt(0), isTrue);
       expect(ranges()[0], (t(0), t(2000)));
 
-      // 끝도 0이면 형식 오류가 아니라 끝을 시작 + 50ms로 옮긴다.
-      put(0, 0, 0);
+      // 시각이 있던 구간의 끝을 0으로 치면 끝을 시작 + 50ms로 옮긴다.
+      host.segmentForms[0].endCtl.text = t(0);
       expect(host.validateSegmentAt(0), isTrue);
       expect(ranges()[0], (t(0), t(50)));
+
+      // 새 구간의 0은 아직 안 넣은 것이라 그대로 둔다(12-26).
+      put(0, 0, 0);
+      expect(host.validateSegmentAt(0), isTrue);
+      expect(ranges()[0], (t(0), t(0)));
     });
 
     // 끝이 영상 끝과 꼭 같으면 영상 길이 탓이 아니다. `endMs > upperBound`를
@@ -281,6 +287,231 @@ void main() {
       host.validateSegmentAt(1);
       await tester.pump();
       expect(find.text('앞뒤 구간과 겹치지 않게 시각을 옮겼어요.'), findsOneWidget);
+    });
+  });
+
+  // 자동 자막이 틀려서 손으로 고치는 사람(손님 눈 목록 32 '츠2', 12-26).
+  group('나누기·합치기·되돌리기', () {
+    List<String> texts() => [
+          for (final f in host.segmentForms)
+            [f.originalCtl.text, f.koCtl.text, f.pronCtl.text].join('/')
+        ];
+    void line(int i, int start, int end, String original, String ko) =>
+        host.setSegmentAt(i,
+            start: t(start), end: t(end), original: original, pron: '', ko: ko);
+
+    setUp(() {
+      host.ensureSegmentFormsLength(3);
+      line(0, 0, 2000, 'One', '하나');
+      line(1, 2000, 6000, 'Hello there. How are you?', '안녕. 잘 지내?');
+      line(2, 6000, 8000, 'Three', '셋');
+    });
+
+    test('나누면 시각과 글이 두 줄이 되고, 되돌리면 한 줄이다', () {
+      expect(host.canUndoSegments, isFalse);
+      expect(host.splitSegment(1, 4000), 2);
+      expect(ranges(), [
+        (t(0), t(2000)),
+        (t(2000), t(4000)),
+        (t(4050), t(6000)),
+        (t(6000), t(8000)),
+      ]);
+      expect(texts(),
+          ['One/하나/', 'Hello there./안녕./', 'How are you?/잘 지내?/', 'Three/셋/']);
+
+      expect(host.undoSegments(), 1);
+      expect(ranges()[1], (t(2000), t(6000)));
+      expect(texts()[1], 'Hello there. How are you?/안녕. 잘 지내?/');
+      expect(host.segmentForms, hasLength(3));
+      expect(host.canUndoSegments, isFalse);
+    });
+
+    test('구간 밖이나 끝자락에서는 나누지 않는다', () {
+      for (final at in [0, 2000, 2049, 5901, 6000, 9000]) {
+        expect(host.splitSegment(1, at), isNull, reason: '$at');
+      }
+      expect(host.splitSegment(7, 100), isNull);
+      expect(host.segmentForms, hasLength(3));
+      expect(host.canUndoSegments, isFalse);
+    });
+
+    test('합치면 앞의 시작과 뒤의 끝, 두 글이 이어진다', () {
+      host.mergeWithNext(1);
+      expect(ranges(), [(t(0), t(2000)), (t(2000), t(8000))]);
+      expect(texts()[1], 'Hello there. How are you? Three/안녕. 잘 지내? 셋/');
+      expect(host.undoSegments(), 1);
+      expect(texts(), hasLength(3));
+      host.mergeWithNext(2);
+      expect(host.segmentForms, hasLength(3), reason: '마지막 줄 뒤에는 없다');
+    });
+
+    test('시각을 안 넣은 새 줄과 합치면 앞 줄의 끝을 둔다', () {
+      host.addSegment();
+      host.mergeWithNext(2);
+      expect(ranges()[2], (t(6000), t(8000)));
+    });
+
+    test('지운 줄은 적은 글까지 제자리로 돌아온다. 여러 번도 된다', () {
+      host.removeSegment(1);
+      host.removeSegment(0);
+      expect(texts(), ['Three/셋/']);
+      expect(host.undoSegments(), 0);
+      expect(host.undoSegments(), 1);
+      expect(texts(),
+          ['One/하나/', 'Hello there. How are you?/안녕. 잘 지내?/', 'Three/셋/']);
+    });
+
+    test('나눈 줄을 고친 뒤에는 되돌리지 않는다. 고친 글이 사라진다', () {
+      host.removeSegment(0);
+      host.splitSegment(0, 4000);
+      host.segmentForms[1].originalCtl.text = 'How are you, Tom?';
+      expect(host.canUndoSegments, isFalse);
+      expect(host.undoSegments(), isNull);
+      expect(texts()[1], 'How are you, Tom?/잘 지내?/');
+
+      // 그다음에 지운 것은 되돌아온다. 그보다 앞의 일은 잊는다.
+      host.removeSegment(2);
+      expect(host.undoSegments(), 2);
+      expect(host.canUndoSegments, isFalse);
+    });
+
+    test('자동 자막이 덮은 글은 되돌리고, 한 번 더 누르면 자막이 다시 나온다', () {
+      const made = [
+        SegmentInput(start: '00:01.000', end: '00:02.000', original: 'New'),
+      ];
+      host.replaceAllSegments(made);
+      expect(texts(), ['New//']);
+      expect(host.undoSegments(), 0);
+      expect(texts(), hasLength(3));
+      expect(host.undoSegments(), 0);
+      expect(texts(), ['New//']);
+    });
+
+    test('빈 화면에 처음 만든 자막은 되돌릴 것이 없다', () {
+      final fresh = _Host()..initSegmentForms();
+      addTearDown(fresh.disposeSegmentForms);
+      fresh.replaceAllSegments(const [
+        SegmentInput(start: '00:01.000', end: '00:02.000', original: 'New'),
+      ]);
+      expect(fresh.canUndoSegments, isFalse);
+    });
+  });
+
+  group('빠진 줄을 가운데에 넣기', () {
+    setUp(() {
+      host.ensureSegmentFormsLength(2);
+      put(0, 0, 2000);
+      put(1, 9000, 12000);
+      host.addSegment();
+      host.durationCtl.text = '12000';
+    });
+
+    test('새 줄은 시작 시각의 차례로 간다', () {
+      final form = host.segmentForms[2];
+      form.startCtl.text = t(6000);
+      expect(host.segmentUnderNew(2), isNull);
+      expect(host.placeNewSegment(2), 1);
+      expect(host.segmentForms[1], same(form));
+      form.endCtl.text = t(8000);
+      host.validateSegmentAt(1);
+      expect(
+          ranges(), [(t(0), t(2000)), (t(6000), t(8000)), (t(9000), t(12000))]);
+      expect(host.placeNewSegment(1), 1);
+    });
+
+    test('맨 뒤나 다른 줄 위면 자리를 옮기지 않는다', () {
+      expect(host.placeNewSegment(2), 2);
+      host.segmentForms[2].startCtl.text = t(1000);
+      expect(host.segmentUnderNew(2), 0);
+      host.segmentForms[2].startCtl.text = t(8950);
+      expect(host.segmentUnderNew(2), 1);
+    });
+
+    // 손으로 적는 사람은 듣고 멈추고 '끝'만 찍으며 내려간다(손님 눈 목록 34 '디2').
+    test('끝만 찍으면 시작은 앞 줄 바로 뒤다', () {
+      final form = host.segmentForms[2];
+      form.startCtl.text = '';
+      form.endCtl.text = t(6000);
+      host.fillNewSegmentStart(2);
+      expect(form.startCtl.text, t(2050));
+
+      // 더한 뒤에 앞 줄이 길어져 시작이 그 위에 놓여도 끝이 그 뒤면 맞춘다.
+      put(0, 0, 3000);
+      form.startCtl.text = t(2000);
+      host.fillNewSegmentStart(2);
+      expect(form.startCtl.text, t(3050));
+    });
+
+    test('넣은 시작은 그대로 두고, 끝이 없으면 아무것도 안 한다', () {
+      final form = host.segmentForms[2];
+      form.startCtl.text = t(4000);
+      host.fillNewSegmentStart(2);
+      expect(form.startCtl.text, t(4000));
+      form.endCtl.text = t(6000);
+      host.fillNewSegmentStart(2);
+      expect(form.startCtl.text, t(4000));
+      // 이미 자리가 있던 줄은 건드리지 않는다.
+      host.segmentForms[1].startCtl.text = t(0);
+      host.fillNewSegmentStart(1);
+      expect(host.segmentForms[1].startCtl.text, t(0));
+    });
+
+    test('시각이 있던 줄은 숫자를 잘못 쳐도 차례가 안 바뀐다', () {
+      host.segmentForms[0].startCtl.text = t(7000);
+      expect(host.segmentUnderNew(0), isNull);
+      expect(host.placeNewSegment(0), 0);
+    });
+  });
+
+  // 글부터 다 적고 나중에 시각을 찍는 사람. 첫 줄에 시각을 넣자 아직 빈 둘째 줄
+  // 뒤로 밀려 '구간 #2'가 됐다(12-26 에뮬레이터).
+  test('빈 줄이 뒤에 있어도 첫 줄은 첫 줄이고, 차례로 찍으면 차례가 그대로다', () {
+    final lines = _Host()..initSegmentForms();
+    addTearDown(lines.disposeSegmentForms);
+    lines.durationCtl.text = '12000';
+    lines
+      ..addSegment()
+      ..addSegment();
+    final forms = [...lines.segmentForms];
+    for (final (i, end) in [3000, 6000, 9000].indexed) {
+      forms[i].endCtl.text = t(end);
+      lines.fillNewSegmentStart(i);
+      expect(lines.segmentUnderNew(i), isNull);
+      expect(lines.placeNewSegment(i), i);
+      lines.validateSegmentAt(i);
+    }
+    expect(lines.segmentForms, forms);
+    expect([
+      for (final f in forms) (f.startCtl.text, f.endCtl.text)
+    ], [
+      (t(0), t(3000)),
+      (t(3050), t(6000)),
+      (t(6050), t(9000)),
+    ]);
+  });
+
+  group('딱 붙은 줄(자동 자막)', () {
+    testWidgets('틈만큼 움직인 것은 알리지 않는다', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+          scaffoldMessengerKey: scaffoldMessengerKey, home: const Scaffold()));
+      host.ensureSegmentFormsLength(3);
+      put(0, 0, 2000);
+      put(1, 2000, 5000);
+      put(2, 5000, 8000);
+      host.segmentForms[1].endCtl.text = t(4500);
+      host.validateSegmentAt(1);
+      await tester.pump();
+      expect(ranges()[1], (t(2050), t(4500)));
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    test('사이에 끼인 짧은 줄에서 터지지 않는다', () {
+      host.ensureSegmentFormsLength(3);
+      put(0, 0, 1000);
+      put(1, 1000, 1120);
+      put(2, 1120, 3000);
+      expect(host.validateSegmentAt(1), isTrue);
+      expect(ranges()[1], (t(1000), t(1120)));
     });
   });
 

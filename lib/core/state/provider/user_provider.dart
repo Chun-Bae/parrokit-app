@@ -62,13 +62,42 @@ class UserProvider extends ChangeNotifier {
   /// 앱 시작 시 혹은 필요한 시점에 호출해서
   /// - 저장된 유저를 불러오거나
   /// - 없으면 게스트 유저를 생성합니다.
+  ///
+  /// 이 기기에 적어 둔 유저가 있으면 그것으로 바로 끝내고, 서버 것은 뒤에서
+  /// 읽는다. 첫 화면이 이것을 기다리는데, 서버를 읽느라 온라인에서 2~4초, 느린
+  /// 망에서 5초를 스플래시에 머물렀다(안드로이드 점검 216번).
   Future<void> init() async {
-    await _whileLoading(() async {
-      _currentUser = await _userRepository.getCurrentUser();
+    final cached = _userRepository.cachedCurrentUser();
+    if (cached == null) {
+      await _whileLoading(() async {
+        _currentUser = await _userRepository.getCurrentUser();
+        _startUserSubscription();
+        _checkAndNotifyRouter();
+      });
+    } else {
+      _currentUser = cached;
       _startUserSubscription();
       _checkAndNotifyRouter();
-    });
+      notifyListeners();
+      unawaited(_refreshAfterCachedStart(cached));
+    }
     _authSubscription ??= _authUidChanges?.listen(_handleAuthUid);
+  }
+
+  /// 적어 둔 것으로 켠 뒤 서버 것을 읽어 바꾼다(기기에도 다시 적힌다).
+  ///
+  /// 그 사이 문서 지켜보기나 사용자가 무엇이든 바꿨으면 그쪽이 더 새것이라
+  /// 그대로 둔다.
+  Future<void> _refreshAfterCachedStart(AppUser cached) async {
+    try {
+      final user = await _userRepository.getCurrentUser();
+      if (user == null || !identical(_currentUser, cached)) return;
+      _currentUser = user;
+      notifyListeners();
+      _checkAndNotifyRouter();
+    } catch (e) {
+      AppLogger.w('[UserProvider] 켠 뒤 사용자 정보를 못 읽음: $e');
+    }
   }
 
   /// Firebase가 앱 몰래 로그아웃시켰을 때(uid가 null로 바뀜) 로그인 화면으로 보낸다.
@@ -203,6 +232,9 @@ class UserProvider extends ChangeNotifier {
     });
   }
 
+  /// 방금 한 소셜 로그인이 계정을 새로 만들었는지.
+  bool get createdAccount => _userRepository.createdAccount;
+
   /// Google 로그인 래핑
   Future<void> signInWithGoogle() async {
     await _whileLoading(() async {
@@ -250,8 +282,11 @@ class UserProvider extends ChangeNotifier {
   }
 
   /// 비밀번호 재설정 이메일 전송
+  ///
+  /// 보내는 동안 읽는 중으로 둔다. 전에는 단추가 그대로라 느린 망에서 여러 번
+  /// 눌러 메일이 여러 통 갔다(12-26). 인증 메일도 같다.
   Future<void> sendPasswordResetEmail(String email) async {
-    await _userRepository.sendPasswordResetEmail(email);
+    await _whileLoading(() => _userRepository.sendPasswordResetEmail(email));
   }
 
   /// 이메일 인증 여부 반환
@@ -261,7 +296,18 @@ class UserProvider extends ChangeNotifier {
 
   /// 이메일 인증 메일 재발송
   Future<void> sendEmailVerification() async {
-    await _userRepository.sendEmailVerification();
+    await _whileLoading(() => _userRepository.sendEmailVerification());
+  }
+
+  /// 메일에서 인증을 마치고 돌아왔는지 조용히 본다. 못 읽으면 그대로 둔다.
+  Future<void> refreshEmailVerified() async {
+    try {
+      if (await _userRepository.isEmailVerified()) return;
+      await _userRepository.reloadAuthUser();
+      if (await _userRepository.isEmailVerified()) notifyListeners();
+    } catch (e) {
+      AppLogger.w('[UserProvider] 이메일 인증 여부를 못 읽음: $e');
+    }
   }
 
   /// Firebase 유저 정보 새로고침 (주로 이메일 인증 직후 사용)
@@ -277,36 +323,25 @@ class UserProvider extends ChangeNotifier {
     });
   }
 
-  /// 프로필 아바타(사진) URL 업데이트
+  /// 프로필 아바타(사진) URL 업데이트. 못 바꿨으면 던진다.
+  ///
+  /// 저장한 뒤에 화면에 반영한다. 전에는 먼저 바꿔 보이고 실패는 로그에만
+  /// 적어서, 저장이 안 됐는데도 '프로필을 바꿨어요.'가 떴다. 프로필 편집은 그
+  /// 말을 믿고 예전 사진 파일까지 지웠다(손님 눈 목록 31 '후2', 12-26).
   Future<void> updatePhotoUrl(String? photoUrl) async {
-    AppLogger.d('[UserProvider] updatePhotoUrl requested: $photoUrl');
-
-    // 1. Optimistic Update (즉시 UI 반영)
-    if (_currentUser != null) {
-      AppLogger.d('[UserProvider] Applying optimistic update');
-      _currentUser = _currentUser!.copyWith(
-        photoUrl: photoUrl,
-        clearPhotoUrl: photoUrl == null,
-      );
-      // 공유 문장 같은 다른 화면의 작은 프로필 사진도 바로 바뀌게 한다(5차 344).
-      AuthorProfiles.remember(_currentUser!.id, photoUrl);
-      notifyListeners();
-      _checkAndNotifyRouter();
-    }
-
     await _whileLoading(() async {
-      try {
-        await _userRepository.updatePhotoUrl(photoUrl);
-        AppLogger.d('[UserProvider] Repository update complete');
-
-        // ⚠️ 주의: reloadFirebaseUser()를 바로 호출하면
-        // Firestore의 Eventual Consistency로 인해 아직 갱신되지 않은 과거 데이터를
-        // 받아와서 UI가 롤백되는 현상이 발생할 수 있음.
-        // 이미 로컬 state와 repo/storage를 갱신했으므로 재조회 불필요.
-        // await reloadFirebaseUser();
-      } catch (e) {
-        AppLogger.d('[UserProvider] Update failed, error: $e');
-        // 에러 발생 시 롤백 로직이 필요할 수 있으나, 일단 로그만 출력
+      await _userRepository.updatePhotoUrl(photoUrl);
+      // 저장한 값을 그대로 쓴다. reloadFirebaseUser()로 바로 다시 읽으면 아직
+      // 안 바뀐 옛 값이 와서 화면이 되돌아갈 수 있다.
+      if (_currentUser != null) {
+        _currentUser = _currentUser!.copyWith(
+          photoUrl: photoUrl,
+          clearPhotoUrl: photoUrl == null,
+        );
+        // 공유 문장 같은 다른 화면의 작은 프로필 사진도 바로 바뀌게 한다(5차 344).
+        AuthorProfiles.remember(_currentUser!.id, photoUrl);
+        notifyListeners();
+        _checkAndNotifyRouter();
       }
     });
   }
@@ -318,7 +353,8 @@ class UserProvider extends ChangeNotifier {
     required bool isParrotsToCrackers,
     required String requestId,
   }) async {
-    if (_currentUser == null) return;
+    final before = _currentUser;
+    if (before == null) return;
 
     // 1. Optimistic Update (화면에 남은 돈/받은 돈 즉시 반영)
     int newParrots = _currentUser!.parrots;
@@ -347,33 +383,46 @@ class UserProvider extends ChangeNotifier {
           requestId: requestId,
         );
       } catch (e) {
-        // 롤백 (실패 시 데이터베이스에서 유저 정보를 다시 가져와 복구)
         AppLogger.e('[UserProvider] 환전 실패', error: e);
-        await reloadFirebaseUser();
+        // 미리 바꿔 보인 잔액을 되돌린다. 전에는 서버에서 다시 읽기만 해서,
+        // 인터넷이 없으면 그 읽기도 실패해 바꾼 잔액이 그대로 남았다(손님 눈
+        // 목록 31 '후2'). 그 사이 서버 값이 왔으면 건드리지 않는다.
+        final now = _currentUser;
+        if (now != null &&
+            now.id == before.id &&
+            now.parrots == newParrots &&
+            now.crackers == newCrackers) {
+          _currentUser = now.copyWith(
+            parrots: before.parrots,
+            crackers: before.crackers,
+          );
+          notifyListeners();
+        }
+        // 답만 못 받고 서버에서는 바뀌었을 수 있어 다시 읽어 맞춘다.
+        try {
+          await reloadFirebaseUser();
+        } catch (reloadError) {
+          AppLogger.w('[UserProvider] 환전 뒤 잔액을 못 읽음: $reloadError');
+        }
         rethrow;
       }
     });
   }
 
-  /// 닉네임(DisplayName) 업데이트
+  /// 닉네임(DisplayName) 업데이트. 못 바꿨으면 던진다.
+  ///
+  /// 사진과 같은 까닭으로 저장한 뒤에 반영한다. 처음 가입한 사람은 이름이 먼저
+  /// 바뀐 것으로 보여 온보딩을 지나쳤다가, 앱을 다시 켜면 이름이 없었다.
   Future<void> updateDisplayName(String? displayName) async {
-    AppLogger.d('[UserProvider] updateDisplayName requested: $displayName');
-
-    // 1. Optimistic Update
-    if (_currentUser != null) {
-      _currentUser = _currentUser!.copyWith(
-        displayName: displayName,
-        clearDisplayName: displayName == null,
-      );
-      notifyListeners();
-      _checkAndNotifyRouter();
-    }
-
     await _whileLoading(() async {
-      try {
-        await _userRepository.updateDisplayName(displayName);
-      } catch (e) {
-        AppLogger.d('[UserProvider] Update failed, error: $e');
+      await _userRepository.updateDisplayName(displayName);
+      if (_currentUser != null) {
+        _currentUser = _currentUser!.copyWith(
+          displayName: displayName,
+          clearDisplayName: displayName == null,
+        );
+        notifyListeners();
+        _checkAndNotifyRouter();
       }
     });
   }
@@ -469,6 +518,7 @@ class UserProvider extends ChangeNotifier {
                 photoUrl: user.photoUrl,
                 parrots: user.parrots,
                 crackers: user.crackers,
+                subParrots: user.subParrots,
                 unreadNotificationCount: user.unreadNotificationCount,
                 blockedUserIds: user.blockedUserIds,
                 createdAt: user.createdAt,

@@ -14,7 +14,7 @@ String _code(String path) => File(path)
 void main() {
   test('문장 상세의 단어 칩이 단어 탭과 같은 말을 쓴다', () {
     final detail = _code(
-      'lib/features/collection/shell/presentation/widgets/sentence_collection_preview.dart',
+      'lib/features/collection/shell/presentation/widgets/word_pick_sheet.dart',
     );
     expect(detail, contains("const Text('직접 추가')"));
     expect(detail.contains("const Text('직접 입력')"), isFalse);

@@ -9,6 +9,8 @@ import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/core/shared/theme/app_spacing.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
+import 'package:parrokit/core/shared/utils/short_screen.dart';
+import 'package:parrokit/core/shared/widgets/second_tap_guard.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/word_game_frame.dart';
 
 /// 틀린 짝을 빨갛게 보여 주는 시간.
@@ -81,6 +83,11 @@ class _WordMatchSheetState extends State<WordMatchSheet> {
   late DateTime startedAt;
   Duration? elapsed;
 
+  /// 앱을 나가 있던 동안은 걸린 시간에 넣지 않는다. 전화를 받고 오면 그 시간까지
+  /// 기록에 들어갔다(12-25 에뮬레이터: 40초 나갔다 오니 129초).
+  late final AppLifecycleListener _lifecycle;
+  DateTime? _leftAt;
+
   /// 지금까지의 가장 빠른 기록(초). '다시 하기'로 세운 것도 든다.
   late int? best = widget.bestSeconds;
 
@@ -97,10 +104,20 @@ class _WordMatchSheetState extends State<WordMatchSheet> {
   void initState() {
     super.initState();
     startedAt = widget.now();
+    _lifecycle = AppLifecycleListener(
+      onHide: () => _leftAt = widget.now(),
+      onShow: () {
+        final left = _leftAt;
+        if (left == null) return;
+        startedAt = startedAt.add(widget.now().difference(left));
+        _leftAt = null;
+      },
+    );
   }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _wrongTimer?.cancel();
     super.dispose();
   }
@@ -143,6 +160,8 @@ class _WordMatchSheetState extends State<WordMatchSheet> {
           }
         }
       });
+      // 마지막 카드 자리에 결과의 단추가 들어선다.
+      if (done) SecondTapGuard.hold();
       wordGameHaptic(correct: true);
       // 마지막 짝이면 짝을 지었다는 말 대신 결과를 읽어 준다.
       announceWordGame(
@@ -208,7 +227,7 @@ class _WordMatchSheetState extends State<WordMatchSheet> {
               progressText: '$matchedPairs / $pairCount',
               progress: pairCount == 0 ? 0 : matchedPairs / pairCount,
             ),
-            const SizedBox(height: 20),
+            SizedBox(height: wordGameHeaderGap(context)),
             if (done)
               Flexible(
                 child: WordGameResultView(
@@ -241,16 +260,30 @@ class _WordMatchSheetState extends State<WordMatchSheet> {
         // (사용자 결정 2026-12-14 - 설명 글을 늘리지 않는다).
         Flexible(
           child: LayoutBuilder(builder: (context, constraints) {
+            // 가로로 눕힌 폰은 한 줄에 넉 장씩, 판이 한 화면에 들어오게 높이를
+            // 맞춘다. 석 장씩 두면 첫 줄 반만 보여, 짝을 찾느라 위아래로 밀어야
+            // 했다(손님 눈 목록 20 '겨', 12-25).
+            final short = isShortScreen(context);
+            final columns = short ? _shortColumns : _columns;
+            final rows = (cards.length / columns).ceil();
             return GridView.builder(
               key: const ValueKey('word-match-grid'),
               shrinkWrap: true,
               itemCount: cards.length,
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: _columns,
+                crossAxisCount: columns,
                 mainAxisSpacing: AppSpacing.sm,
                 crossAxisSpacing: AppSpacing.sm,
-                mainAxisExtent:
-                    _cardHeight(context, constraints.maxWidth, cardAspectRatio),
+                mainAxisExtent: _cardHeight(
+                  context,
+                  constraints.maxWidth,
+                  cardAspectRatio,
+                  columns: columns,
+                  fitHeight: short && rows > 0 && constraints.hasBoundedHeight
+                      ? (constraints.maxHeight - AppSpacing.sm * (rows - 1)) /
+                          rows
+                      : double.infinity,
+                ),
               ),
               itemBuilder: (context, i) => _MatchCardTile(
                 key: ValueKey('word-match-card-$i'),
@@ -276,10 +309,14 @@ class _WordMatchSheetState extends State<WordMatchSheet> {
   /// (2026-12-12, 많아도 [wordMatchCardMaxLines] 줄까지). 높이를 그대로 두면
   /// 마지막 줄이 카드 아래로 반쯤 잘린다 - 카드에 들어가는 줄 수가 폭 320에서
   /// 뜻 세 줄·단어 두 줄, 360에서 세 줄씩, 393에서 뜻 네 줄·단어 세 줄이었다.
+  ///
+  /// [fitHeight]는 판이 한 화면에 들어오는 카드 높이다. 보통 높이가 그보다 크면
+  /// 거기에 맞춘다(글이 더 들면 그래도 높인다).
   double _cardHeight(
-      BuildContext context, double boardWidth, double aspectRatio) {
-    final cardWidth = (boardWidth - AppSpacing.sm * (_columns - 1)) / _columns;
-    final usual = cardWidth / aspectRatio;
+      BuildContext context, double boardWidth, double aspectRatio,
+      {required int columns, required double fitHeight}) {
+    final cardWidth = (boardWidth - AppSpacing.sm * (columns - 1)) / columns;
+    final usual = max(_minCardHeight, min(cardWidth / aspectRatio, fitHeight));
     final textWidth = cardWidth - _cardInset * 2;
     if (!boardWidth.isFinite || textWidth <= 0) return usual;
     final textScaler = MediaQuery.textScalerOf(context);
@@ -300,8 +337,12 @@ class _WordMatchSheetState extends State<WordMatchSheet> {
   }
 }
 
-/// 판의 한 줄에 놓는 카드 수.
+/// 판의 한 줄에 놓는 카드 수. 가로로 눕힌 폰은 [_shortColumns].
 const int _columns = 3;
+const int _shortColumns = 4;
+
+/// 카드는 누르는 단추라 이보다 낮게는 줄이지 않는다.
+const double _minCardHeight = 48;
 
 /// 카드 테두리에서 글까지(안쪽 여백 + 테두리 굵기).
 const double _cardBorder = 1.5;
@@ -677,48 +718,62 @@ class _MatchCardTile extends StatelessWidget {
           child: InkWell(
             borderRadius: BorderRadius.circular(AppRadius.md),
             onTap: isMatched ? null : onTap,
-            child: Container(
-              padding: const EdgeInsets.all(AppSpacing.sm),
-              decoration: BoxDecoration(
-                border: Border.all(color: border, width: _cardBorder),
-                borderRadius: BorderRadius.circular(AppRadius.md),
-              ),
-              alignment: Alignment.center,
-              child: LayoutBuilder(builder: (context, constraints) {
-                final textScaler = MediaQuery.textScalerOf(context);
-                final fitted = _fittedCardStyle(
-                  card.text,
-                  _cardTextStyle(context, card),
-                  constraints.maxWidth,
-                  textScaler,
-                );
-                // 여러 낱말이면 띄어쓰기에서만 줄을 바꾼다. 그대로 두면 한글은
-                // 낱말 가운데서 줄이 바뀐다('잘 부러지/는, 깨지기/쉬운').
-                final shown = wordMatchCardWrapped(
-                  card.text,
-                  fitted,
-                  constraints.maxWidth,
-                  maxHeight: constraints.maxHeight,
-                  textScaler: textScaler,
-                );
-                return Text(
-                  shown,
-                  textAlign: TextAlign.center,
-                  // 카드에 온전히 들어가는 줄까지만 적는다(반쯤 잘린 줄이 없게).
-                  maxLines: wordMatchCardLinesThatFit(
-                    shown,
+            // 틀린 짝은 고른 카드와 테두리 색으로만 갈렸다(파랑 대 빨강). 폰을
+            // 흑백으로 쓰면 둘이 같아 보여서, 고르기 게임들처럼 X 그림을 함께
+            // 둔다(손님 눈 목록 10 '후', 12-24).
+            child: Stack(fit: StackFit.expand, children: [
+              Container(
+                padding: const EdgeInsets.all(AppSpacing.sm),
+                decoration: BoxDecoration(
+                  border: Border.all(color: border, width: _cardBorder),
+                  borderRadius: BorderRadius.circular(AppRadius.md),
+                ),
+                alignment: Alignment.center,
+                child: LayoutBuilder(builder: (context, constraints) {
+                  final textScaler = MediaQuery.textScalerOf(context);
+                  final fitted = _fittedCardStyle(
+                    card.text,
+                    _cardTextStyle(context, card),
+                    constraints.maxWidth,
+                    textScaler,
+                  );
+                  // 여러 낱말이면 띄어쓰기에서만 줄을 바꾼다. 그대로 두면 한글은
+                  // 낱말 가운데서 줄이 바뀐다('잘 부러지/는, 깨지기/쉬운').
+                  final shown = wordMatchCardWrapped(
+                    card.text,
                     fitted,
                     constraints.maxWidth,
-                    constraints.maxHeight,
+                    maxHeight: constraints.maxHeight,
                     textScaler: textScaler,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                  // 줄을 나눈 글은 화면 읽기에 원래 글로 읽힌다.
-                  semanticsLabel: shown == card.text ? null : card.text,
-                  style: fitted,
-                );
-              }),
-            ),
+                  );
+                  return Text(
+                    shown,
+                    textAlign: TextAlign.center,
+                    // 카드에 온전히 들어가는 줄까지만 적는다(반쯤 잘린 줄이 없게).
+                    maxLines: wordMatchCardLinesThatFit(
+                      shown,
+                      fitted,
+                      constraints.maxWidth,
+                      constraints.maxHeight,
+                      textScaler: textScaler,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                    // 줄을 나눈 글은 화면 읽기에 원래 글로 읽힌다.
+                    semanticsLabel: shown == card.text ? null : card.text,
+                    style: fitted,
+                  );
+                }),
+              ),
+              if (state == _CardState.wrong)
+                Positioned(
+                  top: 4,
+                  right: 4,
+                  child: Icon(Icons.cancel_rounded,
+                      key: const ValueKey('word-match-wrong-mark'),
+                      size: 18,
+                      color: tokens.danger),
+                ),
+            ]),
           ),
         ),
       ),

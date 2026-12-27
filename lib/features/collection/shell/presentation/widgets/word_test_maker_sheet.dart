@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'package:parrokit/core/shared/utils/user_error_message.dart';
 import 'package:parrokit/core/content/learning_languages.dart';
 import 'package:parrokit/core/content/my_word_store.dart';
 import 'package:parrokit/core/content/word_review_store.dart';
@@ -25,6 +26,8 @@ Future<void> openWordTestMaker(
   required List<MyWord> words,
   required Map<String, WordReview> reviews,
   required String language,
+  String topic = '',
+  bool missedOnly = false,
 }) =>
     showAppSheet<void>(
       context: context,
@@ -32,6 +35,8 @@ Future<void> openWordTestMaker(
         words: words,
         reviews: reviews,
         initialLanguage: language,
+        initialTopic: topic,
+        initialFilters: {if (missedOnly) WordTestFilter.missed},
       ),
     );
 
@@ -41,11 +46,19 @@ class WordTestMakerSheet extends StatefulWidget {
     required this.words,
     required this.reviews,
     required this.initialLanguage,
+    this.initialTopic = '',
+    this.initialFilters = const {},
   });
 
   final List<MyWord> words;
   final Map<String, WordReview> reviews;
   final String initialLanguage;
+
+  /// 단어 탭에서 보던 주제. 비어 있으면 모든 주제다.
+  final String initialTopic;
+
+  /// 처음에 켜 둘 조건. 단어 탭에서 틀린 단어를 보다가 열었으면 그것이다.
+  final Set<WordTestFilter> initialFilters;
 
   @override
   State<WordTestMakerSheet> createState() => _WordTestMakerSheetState();
@@ -54,13 +67,16 @@ class WordTestMakerSheet extends StatefulWidget {
 enum _Output { print, share }
 
 class _WordTestMakerSheetState extends State<WordTestMakerSheet> {
-  late WordTestOptions options =
-      WordTestOptions(language: widget.initialLanguage);
+  late WordTestOptions options = WordTestOptions(
+      language: widget.initialLanguage,
+      topic: widget.initialTopic,
+      filters: widget.initialFilters);
   _Output? busy;
 
   WordTestOptions _with({
     String? language,
     Set<WordTestFilter>? filters,
+    String? topic,
     WordTestDirection? direction,
     WordTestOrder? order,
     int? Function()? count,
@@ -69,6 +85,7 @@ class _WordTestMakerSheetState extends State<WordTestMakerSheet> {
       WordTestOptions(
         language: language ?? options.language,
         filters: filters ?? options.filters,
+        topic: topic ?? options.topic,
         direction: direction ?? options.direction,
         order: order ?? options.order,
         count: count != null ? count() : options.count,
@@ -77,14 +94,21 @@ class _WordTestMakerSheetState extends State<WordTestMakerSheet> {
 
   void _set(WordTestOptions next) => setState(() => options = next);
 
+  List<String> _topicsOf(String language) =>
+      wordTopicsIn(widget.words.where((w) => w.language == language));
+
+  /// 언어를 바꾼다. 그 언어에 없는 주제를 걸어 두면 뽑을 단어가 없다.
+  void _setLanguage(String language) => _set(_with(
+      language: language,
+      topic: _topicsOf(language).contains(options.topic) ? null : ''));
+
   WordTestPool get pool =>
       wordTestPool(widget.words, widget.reviews, options, DateTime.now());
 
   Future<void> _make(_Output output) async {
     if (busy != null) return;
     final now = DateTime.now();
-    final questions =
-        buildWordTestQuestions(pool, widget.reviews, options);
+    final questions = buildWordTestQuestions(pool, widget.reviews, options);
     if (questions.isEmpty) return;
     // 공유 시트를 아이패드에서 띄울 자리. await 앞에서 잡아 둔다.
     final box = context.findRenderObject() as RenderBox?;
@@ -93,7 +117,9 @@ class _WordTestMakerSheetState extends State<WordTestMakerSheet> {
     setState(() => busy = output);
     try {
       final fonts = await loadWordTestFonts(
-        [for (final q in questions) ...[q.prompt, q.answer]],
+        [
+          for (final q in questions) ...[q.prompt, q.answer]
+        ],
         language: options.language,
       );
       final bytes = await buildWordTestPdf(
@@ -110,9 +136,9 @@ class _WordTestMakerSheetState extends State<WordTestMakerSheet> {
         await _share(bytes, name, origin);
       }
     } on WordTestFontException catch (e) {
-      showToast(_fontFailedText(e.font));
-    } catch (_) {
-      showToast('시험지를 만들지 못했어요. 다시 시도해 주세요.');
+      showToast(e.message);
+    } catch (e) {
+      showToast(userErrorMessage(e, fallback: '시험지를 만들지 못했어요. 다시 시도해 주세요.'));
     } finally {
       if (mounted) setState(() => busy = null);
     }
@@ -129,19 +155,11 @@ class _WordTestMakerSheetState extends State<WordTestMakerSheet> {
     ));
   }
 
-  static String _fontFailedText(WordTestExtraFont font) {
-    final what = switch (font) {
-      WordTestExtraFont.japanese => '일본어',
-      WordTestExtraFont.chinese => '중국어',
-      WordTestExtraFont.latin => '글자',
-    };
-    return '$what 글꼴을 받지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.';
-  }
-
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final muted = context.texts.bodySmall.copyWith(color: cs.onSurfaceVariant);
+    final topics = _topicsOf(options.language);
     final current = pool;
     final available = current.words.length;
     final questionCount = options.count == null
@@ -209,18 +227,28 @@ class _WordTestMakerSheetState extends State<WordTestMakerSheet> {
                       style: context.texts.titleLarge
                           .copyWith(fontWeight: FontWeight.w800)),
                   const SizedBox(height: 4),
-                  Text('모은 단어로 A4 시험지를 만들어 인쇄하거나 파일로 보내요.',
-                      style: muted),
+                  Text('모은 단어로 A4 시험지를 만들어 인쇄하거나 파일로 보내요.', style: muted),
                   section(
                     '언어',
                     chips<LearningLanguage>(
                       availableLearningLanguages,
                       (l) => l.label,
                       (l) => l.label == options.language,
-                      (l) => _set(_with(language: l.label)),
+                      (l) => _setLanguage(l.label),
                       keyPrefix: 'word-test-language-',
                     ),
                   ),
+                  if (topics.isNotEmpty)
+                    section(
+                      '주제',
+                      chips<String>(
+                        ['', ...topics],
+                        (t) => t.isEmpty ? '모두' : t,
+                        (t) => t == options.topic,
+                        (t) => _set(_with(topic: t)),
+                        keyPrefix: 'word-test-topic-',
+                      ),
+                    ),
                   section(
                     '어떤 단어로',
                     hint: options.filters.isEmpty

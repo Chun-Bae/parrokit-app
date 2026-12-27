@@ -32,8 +32,11 @@ class SentenceReviewStore {
     String sentenceId, {
     required ReviewRating rating,
     DateTime? now,
+    bool notify = true,
+    void Function(WordReview? before)? onBefore,
   }) =>
-      book.record(accountId, sentenceId, rating: rating, now: now);
+      book.record(accountId, sentenceId,
+          rating: rating, now: now, notify: notify, onBefore: onBefore);
 
   /// [now] 기준으로 복습할 문장. 기한이 지난 것부터, 처음 보는 문장은 뒤에.
   static List<DefaultConversationSentence> dueSentences(

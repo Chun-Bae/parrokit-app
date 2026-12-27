@@ -10,10 +10,12 @@
 // 쓰는 use case는 생성자로 받으므로 가짜 저장소를 끼운다.
 //
 // 실행: flutter test test/features/content-studio/video/video_provider_test.dart
+import 'dart:async';
 import 'dart:io';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/core/shared/utils/keep_screen_on.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/features/content-studio/video/domain/models/video_generation_models.dart';
 import 'package:parrokit/features/content-studio/video/domain/repositories/video_generation_repository.dart';
@@ -162,6 +164,31 @@ void main() {
       expect(screen, contains('provider.isGenerating || !provider.hasPrompt'));
       expect(screen, isNot(contains('provider.dialogue.trim()')));
       expect(screen, isNot(contains('provider.scenePrompt.trim()')));
+    });
+  });
+
+  // 손님 눈 목록 30 '주2'(12-26): 영상 하나에 몇 분 걸리는데 기다리다 화면이 꺼졌다.
+  test('만드는 동안 화면을 켜 두고, 다 되거나 화면을 떠나면 놓는다', () {
+    addTearDown(KeepScreenOn.reset);
+    fakeAsync((async) {
+      vp.updateDialogue('안녕');
+      expect(KeepScreenOn.heldBy(vp), isFalse);
+      repo.answers.addAll([
+        {'done': false},
+        {'done': true, 'videoUri': 'https://v/1.mp4'},
+      ]);
+      unawaited(vp.generateVideo());
+      async.elapse(const Duration(seconds: 6));
+      expect(KeepScreenOn.heldBy(vp), isTrue);
+      async.elapse(const Duration(seconds: 6));
+      expect(vp.isGenerating, isFalse);
+      expect(KeepScreenOn.heldBy(vp), isFalse);
+
+      unawaited(vp.generateVideo());
+      async.elapse(const Duration(seconds: 1));
+      expect(KeepScreenOn.heldBy(vp), isTrue);
+      vp.dispose();
+      expect(KeepScreenOn.heldBy(vp), isFalse);
     });
   });
 

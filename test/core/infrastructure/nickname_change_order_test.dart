@@ -125,6 +125,8 @@ void main() {
     expect(at, greaterThan(0));
     final body = service.substring(at, service.indexOf('Future<void> blockUser(', at));
     expect(body, contains('oldNickname != newNickname'));
-    expect(body, contains("transaction.delete(_firestore.collection('nicknames')"));
+    // 내가 선점한 것인지 읽어 본 뒤에만 지운다(손님 눈 목록 31 '느2').
+    expect(body, contains('ownsOldNickname'));
+    expect(body, contains('transaction.delete(oldNickRef)'));
   });
 }

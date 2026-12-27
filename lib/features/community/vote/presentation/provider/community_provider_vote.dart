@@ -8,8 +8,10 @@ extension CommunityProviderVote on CommunityProvider {
 
   // 여러 투표글에 대한 내 투표 기록 일괄 조회 및 캐싱
   Future<void> fetchMyVotes(String userId) async {
-    final votePosts =
-        _posts.where((p) => p.postType == votePostType).map((p) => p.id).toList();
+    final votePosts = _posts
+        .where((p) => p.postType == votePostType)
+        .map((p) => p.id)
+        .toList();
     if (votePosts.isEmpty) return;
 
     final fetchedVotes = await _repository.getMyVotes(userId, votePosts);
@@ -42,6 +44,13 @@ extension CommunityProviderVote on CommunityProvider {
     // 가짜 글(개발 빌드 전용)은 서버에 쓰지 않고 앱 안에서만 반영해 결과 화면을
     // 볼 수 있게 한다. 예전엔 바로 끝나서 투표해도 아무 변화가 없었다.
     final fake = isFakePost(postId);
+
+    // 카드를 펴 둔 사이 마감이 지났을 수 있다. 서버는 마감을 보지 않는다.
+    if (_posts.any((p) => p.id == postId && isVoteClosed(p))) {
+      _errorMessage = voteClosedText;
+      _notifyListenersSafe();
+      return false;
+    }
 
     _isLoading = true;
     _errorMessage = null;

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
+import 'package:parrokit/core/shared/theme/app_tokens.dart';
 
 /// 파형 창이 아무리 확대해도 줄어들지 않는 길이(ms). 영상이 더 짧으면 영상
 /// 길이가 아래 끝이다.
@@ -450,7 +451,8 @@ class _AudioWaveformBarState extends State<AudioWaveformBar> {
                 ),
                 Text(
                   _formatDuration(c?.value.position.inMilliseconds ?? 0),
-                  style: context.texts.labelSmall.copyWith(color: cs.primary),
+                  style: context.texts.labelSmall
+                      .copyWith(color: context.tokens.primary),
                 ),
               ],
             ),
@@ -639,6 +641,7 @@ class _OverlayRangeTile extends StatelessWidget {
             // 구간 탭의 '구간 #1'과 같은 이름을 쓴다.
             child: Semantics(
               label: '구간 #${range.segmentIndex + 1}',
+              button: true,
               selected: isSelected,
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,

@@ -9,9 +9,11 @@
 // Data Layer > Services
 // ============================================================================
 
+import 'package:parrokit/core/domain/collection_clip/data/utils/missing_clip_file.dart';
 import 'package:parrokit/core/state/provider/clip_provider.dart';
 import 'package:parrokit/core/domain/collection_clip/data/datasources/clip_detail_query_datasource.dart';
 import 'package:parrokit/data/local/app_database.dart' as db;
+import 'package:parrokit/data/models/clip_view.dart';
 import 'package:parrokit/features/content-studio/captioning/domain/models/clip_form_data.dart';
 import 'package:parrokit/features/content-studio/captioning/domain/models/edit_mode.dart';
 import 'package:parrokit/features/content-studio/captioning/domain/utils/timecode_service.dart';
@@ -42,7 +44,13 @@ class ClipLoadService {
     // 고른 폴더에서만 채우는 목록)에서 찾았다. 새 보관함·플레이어에서 열면
     // 이 목록이 비어 있어 '편집할 클립을 찾을 수 없습니다'로 늘 실패했다(5차).
     // DB에서 직접 읽는다.
-    final clipView = await clipProvider.fetchClipById(clipId);
+    ClipView? clipView;
+    try {
+      clipView = await clipProvider.fetchClipById(clipId);
+    } on MissingClipFileError catch (e) {
+      // 영상만 없으면 자막은 그대로 열고, 영상을 다시 고르게 한다.
+      clipView = e.view;
+    }
     if (clipView == null) {
       throw Exception('편집할 클립을 찾을 수 없습니다.');
     }

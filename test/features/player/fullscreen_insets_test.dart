@@ -13,15 +13,64 @@ import 'package:parrokit/features/collection/clip/player/presentation/widgets/fu
 void main() {
   const screen = EdgeInsets.fromLTRB(1, 24, 3, 48); // 왼·위(상태 줄)·오른·아래(단추 줄)
 
-  test('세로면 화면 아래 여백이 돌린 판의 오른쪽이 된다', () {
-    final inset = fullscreenRotatedInsets(screen, portrait: true);
+  test('돌리면 화면 아래 여백이 돌린 판의 오른쪽이 된다', () {
+    final inset = fullscreenRotatedInsets(screen, rotated: true);
     expect(inset.right, 48); // 두 단추가 단추 줄 위로 올라간다
     expect(inset.left, 24);
     expect(inset.top, 3);
     expect(inset.bottom, 1);
   });
 
-  test('가로면 돌리지 않으니 화면 여백 그대로다', () {
-    expect(fullscreenRotatedInsets(screen, portrait: false), screen);
+  test('돌리지 않으면 화면 여백 그대로다', () {
+    expect(fullscreenRotatedInsets(screen, rotated: false), screen);
   });
+
+  // 전체 화면 영상을 언제 돌리나(손님 눈 목록 26 허2, 12-25).
+  group('shouldRotateFullscreenVideo', () {
+    bool rotates(Size screen, double aspect) =>
+        shouldRotateFullscreenVideo(screen: screen, videoAspect: aspect);
+    const phone = Size(411, 914);
+
+    test('세워 든 폰에서 가로 영상은 돌린다', () {
+      expect(rotates(phone, 16 / 9), isTrue);
+      expect(rotates(phone, 4 / 3), isTrue);
+      expect(rotates(phone, 0), isTrue, reason: '비율을 아직 모르면 16:9로 본다');
+    });
+
+    test('세로 영상과 정사각 영상은 세운 채 둔다', () {
+      expect(rotates(phone, 9 / 16), isFalse);
+      expect(rotates(phone, 1), isFalse);
+    });
+
+    test('펼친 접는 폰(거의 정사각형)에서는 돌리지 않는다', () {
+      expect(rotates(const Size(690, 829), 16 / 9), isFalse);
+    });
+
+    test('눕혀 든 화면에서는 돌리지 않는다', () {
+      expect(rotates(const Size(914, 411), 16 / 9), isFalse);
+      expect(rotates(const Size(914, 411), 9 / 16), isFalse);
+    });
+  });
+
+  // 화면을 채우느라 자르던 것 → 통째로 보인다.
+  for (final video in const [Size(1280, 720), Size(720, 1280)]) {
+    testWidgets('$video 영상이 잘리지 않고 다 들어온다', (tester) async {
+      const key = Key('video');
+      await tester.pumpWidget(Center(
+        child: SizedBox(
+          width: 400,
+          height: 300,
+          child: FullscreenVideoFrame(
+              videoSize: video, child: const SizedBox.expand(key: key)),
+        ),
+      ));
+      final frame = tester.getRect(find.byType(FullscreenVideoFrame));
+      final shown = tester.getRect(find.byKey(key));
+      expect(shown.left, greaterThanOrEqualTo(frame.left - .01));
+      expect(shown.top, greaterThanOrEqualTo(frame.top - .01));
+      expect(shown.right, lessThanOrEqualTo(frame.right + .01));
+      expect(shown.bottom, lessThanOrEqualTo(frame.bottom + .01));
+      expect(shown.width / shown.height, closeTo(video.aspectRatio, .01));
+    });
+  }
 }

@@ -1,4 +1,5 @@
 import 'package:parrokit/core/domain/collection_clip/data/utils/clip_lookup.dart';
+import 'package:parrokit/core/domain/collection_clip/data/utils/clip_row_deletion.dart';
 import 'package:parrokit/core/domain/collection_clip/data/utils/collection_pruning.dart';
 import 'package:parrokit/features/collection/shared/drive_disconnect.dart';
 // ============================================================================
@@ -733,6 +734,95 @@ class ClipMigrationRepositoryImpl implements ClipMigrationRepository {
     await fileSyncDatasource.clearCacheForOwner(
       ownerScope: ClipStorageConstants.ownerScopeAppAccount,
       ownerKey: uid,
+    );
+  }
+
+  /// 전에는 탈퇴해도 그 사람이 서버에 둔 클립의 제목·자막과 받아 둔 영상이 이
+  /// 폰에 남았다. 다시 가입해도 계정 번호가 새것이라 아무도 못 보고, 지울 길도
+  /// 없이 자리만 차지했다(손님 눈 목록 34 '비2', 12-26).
+  @override
+  Future<void> forgetAccountClips(String uid) async {
+    final clips = await (db.select(db.clips)
+          ..where((c) =>
+              c.ownerScope.equals(ClipStorageConstants.ownerScopeAppAccount) &
+              c.ownerKey.equals(uid)))
+        .get();
+    final files = <String>{};
+    for (final clip in clips) {
+      final cached = await (db.select(db.clipCacheEntries)
+            ..where((c) => c.clipId.equals(clip.id)))
+          .get();
+      files.addAll([
+        clip.sourceFilePath ?? clip.filePath,
+        clip.thumbnailFilePath ?? '',
+        for (final entry in cached) entry.filePath,
+      ]);
+      await deleteClipRows(db, clip.id);
+    }
+    // 지운 클립이 하나뿐이던 폴더. 다른 계정의 클립이 든 폴더는 남는다. 다른
+    // 계정의 빈 폴더는 그 계정이 로그인할 때 서버에서 다시 받는다.
+    await _dropEmptyServerFolders();
+    // 남은 클립이 같은 파일을 쓰면 둔다.
+    for (final clip in await db.select(db.clips).get()) {
+      files
+        ..remove(clip.sourceFilePath)
+        ..remove(clip.filePath)
+        ..remove(clip.thumbnailFilePath);
+    }
+    for (final path in files.where((path) => path.isNotEmpty)) {
+      try {
+        final file = File(await ClipPathUtils.absolutePathFor(path));
+        if (await file.exists()) await file.delete();
+      } catch (e) {
+        AppLogger.w('[Clip][Storage] 탈퇴한 계정의 파일을 못 지움: $e');
+      }
+    }
+  }
+
+  Future<void> _dropEmptyServerFolders() => db.transaction(() async {
+        const server = ClipStorageConstants.storageModeServer;
+        final collections = await (db.select(db.collections)
+              ..where((c) => c.storageMode.equals(server)))
+            .get();
+        for (final collection in collections) {
+          final clip = await (db.select(db.clips)
+                ..where((c) => c.collectionId.equals(collection.id))
+                ..limit(1))
+              .getSingleOrNull();
+          if (clip != null) continue;
+          await (db.delete(db.groupCollections)
+                ..where((gc) => gc.collectionId.equals(collection.id)))
+              .go();
+          await (db.delete(db.collections)
+                ..where((c) => c.id.equals(collection.id)))
+              .go();
+        }
+        final groups = await (db.select(db.groups)
+              ..where((g) => g.storageMode.equals(server)))
+            .get();
+        for (final group in groups) {
+          final link = await (db.select(db.groupCollections)
+                ..where((gc) => gc.groupId.equals(group.id))
+                ..limit(1))
+              .getSingleOrNull();
+          if (link != null) continue;
+          await (db.delete(db.groups)..where((g) => g.id.equals(group.id)))
+              .go();
+        }
+      });
+
+  @override
+  Future<({int device, int server})> countClipsBeforeLeaving() async {
+    final uid = _currentUid();
+    final all = await db.select(db.clips).get();
+    int owned(bool Function(Clip clip) test) => all.where(test).length;
+    return (
+      device: owned(
+          (clip) => clip.ownerScope == ClipStorageConstants.ownerScopeDevice),
+      server: owned((clip) =>
+          clip.ownerScope == ClipStorageConstants.ownerScopeAppAccount &&
+          uid != null &&
+          clip.ownerKey == uid),
     );
   }
 

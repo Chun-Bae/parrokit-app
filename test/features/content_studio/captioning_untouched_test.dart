@@ -18,12 +18,18 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/state/provider/clip_provider.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
+import 'package:parrokit/data/models/user.dart';
 import 'package:parrokit/data/local/app_database.dart';
 import 'package:parrokit/features/content-studio/captioning/presentation/providers/captioning_provider.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
-class _Wallet extends Fake implements UserProvider {}
+import '../../support/delete_busy_folder.dart';
+
+class _Wallet extends Fake implements UserProvider {
+  @override
+  AppUser? get currentUser => null;
+}
 
 class _Paths extends PathProviderPlatform with MockPlatformInterfaceMixin {
   _Paths(this.root);
@@ -74,7 +80,7 @@ void main() {
     }
     vms.clear();
     await db.close();
-    root.deleteSync(recursive: true);
+    await deleteBusyFolder(root);
   });
 
   _Vm open({int? clipId, String? initialCollectionName}) {
@@ -177,6 +183,14 @@ void main() {
       expect(vm.isUntouchedNew, isFalse);
       expect(vm.isUnchangedEdit, isTrue);
       vm.segmentForms.first.koCtl.text = '안녕하세요';
+      expect(vm.isUnchangedEdit, isFalse);
+    });
+
+    test("'추가'를 안 누른 태그만 있어도 바뀐 것이다", () async {
+      final vm = open(clipId: await seedClip());
+      await pumpEventQueue(times: 50);
+      expect(vm.isUnchangedEdit, isTrue);
+      vm.tagsCtl.text = '여름';
       expect(vm.isUnchangedEdit, isFalse);
     });
 

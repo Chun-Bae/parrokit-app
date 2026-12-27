@@ -19,8 +19,9 @@ void main() {
   late String validWord;
 
   setUp(() {
-    final rules =
-        File('firestore.rules').readAsStringSync().replaceAll(RegExp(r'\s+'), ' ');
+    final rules = File('firestore.rules')
+        .readAsStringSync()
+        .replaceAll(RegExp(r'\s+'), ' ');
     final at = rules.indexOf('function validWord(d)');
     expect(at, greaterThan(0), reason: 'validWord를 찾지 못했다');
     // 함수 하나만 본다. 규칙 전체에서 찾으면 다른 컬렉션의 한도가 걸린다
@@ -77,12 +78,12 @@ void main() {
     // 일곱 번째로 걸렸다).
     final at = source.indexOf('static Future<WordAddResult> add(');
     expect(at, greaterThan(0));
-    final store =
-        source.substring(at, source.indexOf('static Future<bool> setMeaning(', at));
+    final store = source.substring(
+        at, source.indexOf('static Future<bool> setMeaning(', at));
     for (final call in [
       'clipToLength(trimmed, wordMaxLength)',
       'clipToLength(meaning.trim(), meaningMaxLength)',
-      'clipToLength(pronunciation.trim(), meaningMaxLength)',
+      'clipToLength( tidyPronunciation(pronunciation, language), meaningMaxLength)',
       'clipToLength(topic, topicMaxLength)',
     ]) {
       expect(store, contains(call), reason: call);
@@ -156,7 +157,8 @@ void main() {
         .replaceAll(RegExp(r'\s+'), ' ');
     final at = store.indexOf('static Future<WordAddResult> add(');
     expect(at, greaterThan(0));
-    final body = store.substring(at, store.indexOf('static Future<bool> setMeaning(', at));
+    final body = store.substring(
+        at, store.indexOf('static Future<bool> setMeaning(', at));
     expect(body, contains('result = WordAddResult.savedOnDevice'));
   });
 }

@@ -5040,6 +5040,23 @@ void main() {
       }
     });
 
+    // 답한 뒤에는 예문의 빈칸이 채워지는데 해석만 빈칸으로 남았다(손님 눈 목록
+    // 10 '투', 12-24 에뮬레이터). 비운 해석에는 채운 해석을 함께 싣는다.
+    test('비운 해석에는 답한 뒤에 보일 채운 해석을 싣는다', () {
+      final masked = ask('iPhone', 'I bought an iPhone.', ' iPhone을 샀다. ')!;
+      expect(masked.hint, '$b을 샀다.');
+      expect(masked.hintReveal, 'iPhone을 샀다.');
+      // 보기를 섞어도 따라간다(틀린 문제를 다시 풀 때).
+      expect(masked.withShuffledChoices(Random(3)).hintReveal, 'iPhone을 샀다.');
+
+      // 비운 것이 없으면 바꿔 보일 것도 없다.
+      expect(ask('coffee', 'I drank coffee.', '커피를 마셨다.')!.hintReveal, '');
+      // 해석이 빈칸뿐이라 줄을 두지 않은 문제는 답한 뒤에도 줄을 만들지 않는다.
+      final gone = ask('OK', 'It is OK.', 'OK!')!;
+      expect(gone.hint, '');
+      expect(gone.hintReveal, '');
+    });
+
     test('단어가 없는 해석은 그대로다', () {
       expect(ask('coffee', 'I drank coffee.', ' 커피를 마셨다. ')?.hint, '커피를 마셨다.');
       expect(ask('cat', 'The cat sleeps.', '고양이(category 아님)가 잔다.')?.hint,

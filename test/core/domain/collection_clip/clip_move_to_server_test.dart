@@ -294,6 +294,24 @@ void main() {
     expect(await db.collectionsDao.findById(oldCollection), isNull);
   });
 
+  // 옛 폰에서 올린 클립과 기기 안 번호가 겹쳐도 그 문서는 남는다(안드로이드
+  // 점검 209번).
+  test('다른 기기에서 올린, 번호가 같은 클립의 서버 문서는 그대로 둔다', () async {
+    final (id, _) = await localClip();
+    final clips = firestore.collection('users/u1/namespaces/library/clips');
+    await clips.doc('phone-a').set({
+      ClipStorageConstants.localIdField: id,
+      'remoteDocId': 'phone-a',
+      'storagePath': 'users/u1/clips/phone-a/video.mp4',
+      'title': '옛 폰에서 올린 것',
+    });
+
+    await repo.moveClipToServer(id);
+
+    expect(
+        (await clips.get()).docs.map((d) => d.id).toSet(), {'phone-a', 'r1'});
+  });
+
   // 옆 클립은 그대로(정리 잡 반복 923). 위 테스트는 클립이 하나뿐이라 클립 줄 고치기와
   // 콜렉션 고르기의 `..where(...)`를 통째로 빼도 통과했다 - 빠지면 **클립 하나를
   // 올리는데 기기의 모든 클립이 서버 것(빈 경로)으로 바뀌고**, 서버 문서의 폴더

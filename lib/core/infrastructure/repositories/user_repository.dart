@@ -1,6 +1,8 @@
 // lib/services/auth_repository.dart (지금은 한 파일 안에 두고, 나중에 분리해도 됨)
 
 // firebase_auth accessed via FirebaseAuthService
+import 'package:firebase_auth/firebase_auth.dart'
+    show FirebaseAuthException, User, UserCredential;
 import 'package:parrokit/core/shared/utils/app_logger.dart';
 import 'package:parrokit/data/local/prefs/user_prefs.dart';
 import 'package:parrokit/core/infrastructure/repositories/app_user_merge.dart';
@@ -62,23 +64,39 @@ class UserRepository {
       serverUser = null;
     }
 
-    // 3. 로컬 캐시(SharedPreferences)에 저장된 유저 (폴백용)
-    final localUser = _userPrefs.loadUser();
+    // 읽는 사이 로그아웃·탈퇴했거나 다른 계정으로 바뀌었으면 버린다. 적어 두면
+    // 떠난 사람의 이름·메일이 이 기기에 다시 남는다.
+    if (_authService.currentUser?.uid != fbUser.uid) return null;
 
-    // 4. 최종적으로 앱에서 쓸 AppUser 조합(합치는 규칙은 한 곳에서, 5차 385)
-    final user = mergeAppUser(
-      uid: fbUser.uid,
-      authDisplayName: fbUser.displayName,
-      authEmail: fbUser.email,
-      authPhotoUrl: fbUser.photoURL,
-      server: serverUser,
-      local: localUser,
-    );
+    // 3. 로컬 캐시(SharedPreferences)에 저장된 유저를 폴백으로 합친다
+    final user = _mergeWithAuth(fbUser, server: serverUser);
 
-    // 5. 최신 상태를 로컬에도 다시 캐싱
+    // 4. 최신 상태를 로컬에도 다시 캐싱
     await _userPrefs.saveUser(user);
 
     return user;
+  }
+
+  /// 인증 정보·서버 문서·기기 캐시를 합친다(합치는 규칙은 한 곳에서, 5차 385).
+  AppUser _mergeWithAuth(User fbUser, {AppUser? server}) => mergeAppUser(
+        uid: fbUser.uid,
+        authDisplayName: fbUser.displayName,
+        authEmail: fbUser.email,
+        authPhotoUrl: fbUser.photoURL,
+        server: server,
+        local: _userPrefs.loadUser(),
+      );
+
+  /// 서버를 기다리지 않고, 이 기기에 적어 둔 것만으로 만든 지금 유저.
+  ///
+  /// 앱을 켤 때 첫 화면을 바로 띄우려고 쓴다. 적어 둔 것이 없거나 다른 계정
+  /// 것이면 null. 닉네임을 모를 때도 null이다 - 라우터가 닉네임이 없으면 닉네임
+  /// 정하기로 보내므로, 그때는 서버에 물어봐야 한다.
+  AppUser? cachedCurrentUser() {
+    final fbUser = _authService.currentUser;
+    if (fbUser == null || _userPrefs.loadUser()?.id != fbUser.uid) return null;
+    final user = _mergeWithAuth(fbUser);
+    return (user.displayName ?? '').isEmpty ? null : user;
   }
 
   /// 특정 UID의 유저 정보를 단건으로 불러옵니다. (주로 다른 유저 프로필 조회용)
@@ -104,10 +122,7 @@ class UserRepository {
     required String password,
     bool sendEmailVerification = true,
   }) async {
-    final cred = await _authService.signUpWithEmail(
-      email: email,
-      password: password,
-    );
+    final cred = await _createAccount(email: email, password: password);
 
     final fbUser = cred.user;
     if (fbUser == null) {
@@ -119,8 +134,14 @@ class UserRepository {
       email: fbUser.email ?? email,
     );
 
+    // 메일을 못 보냈다고 가입까지 실패로 끝내지 않는다. 계정은 이미 만들어졌는데
+    // '가입하지 못했어요'가 떴다(12-26). 메일은 더보기에서 다시 보낼 수 있다.
     if (sendEmailVerification && !fbUser.emailVerified) {
-      await fbUser.sendEmailVerification();
+      try {
+        await fbUser.sendEmailVerification();
+      } catch (e) {
+        AppLogger.w('[UserRepository] 가입 인증 메일을 못 보냄: $e');
+      }
     }
 
     final now = DateTime.now();
@@ -137,6 +158,31 @@ class UserRepository {
 
     await _userPrefs.saveUser(user);
     return user;
+  }
+
+  /// 계정을 만든다.
+  ///
+  /// 만든 바로 뒤에 끊기면 '가입하지 못했어요'를 보고 다시 누르게 되는데, 계정은
+  /// 이미 있어서 '이미 가입한 이메일'로 막혔다(12-26). 방금 만든 그 계정이면 같은
+  /// 비밀번호로 들어가 나머지를 이어 간다.
+  Future<UserCredential> _createAccount({
+    required String email,
+    required String password,
+  }) async {
+    final madeHere =
+        _authService.currentUser?.email?.toLowerCase() == email.toLowerCase();
+    try {
+      return await _authService.signUpWithEmail(
+          email: email, password: password);
+    } on FirebaseAuthException catch (e) {
+      if (!madeHere || e.code != 'email-already-in-use') rethrow;
+      try {
+        return await _authService.signInWithEmail(
+            email: email, password: password);
+      } catch (_) {
+        throw e;
+      }
+    }
   }
 
   /// 이메일 + 비밀번호로 로그인합니다.
@@ -268,6 +314,9 @@ class UserRepository {
     final fbUser = _authService.currentUser;
     return fbUser?.emailVerified ?? false;
   }
+
+  /// Firebase가 기기에 들고 있는 유저 정보만 새로 읽는다.
+  Future<void> reloadAuthUser() => _authService.reloadCurrentUser();
 
   /// 현재 로그인된 Firebase 유저에게 이메일 인증 메일을 다시 보냅니다.
   Future<void> sendEmailVerification() async {
@@ -557,6 +606,14 @@ class UserRepository {
     await _userPrefs.clear();
   }
 
+  /// 방금 한 소셜 로그인이 계정을 **새로 만들었는지**. 문서를 못 읽은 것과는
+  /// 가린다.
+  ///
+  /// 쓰던 사람이 다른 단추를 누르면 빈 계정이 생기는데 '구글로 로그인했어요'
+  /// 라고만 해서, 모아 둔 것이 다 사라진 줄 알게 됐다(손님 눈 목록 37 '에2',
+  /// 12-26).
+  bool createdAccount = false;
+
   /// Apple SSO 로그인 연동
   Future<AppUser?> signInWithApple() async {
     final cred = await _appleSsoService.getCredentialAndSignIn();
@@ -633,8 +690,10 @@ class UserRepository {
     required String email,
   }) async {
     AppUser? serverUser;
+    createdAccount = false;
     try {
       serverUser = await _firebaseUserService.loadUserDocument(uid: uid);
+      createdAccount = serverUser == null;
     } catch (_) {
       serverUser = null;
     }
@@ -644,5 +703,4 @@ class UserRepository {
     }
     return serverUser;
   }
-
 }

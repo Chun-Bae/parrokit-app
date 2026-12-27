@@ -66,71 +66,83 @@ class TtsProviderSelector extends StatelessWidget {
               Row(
                 children: [
                   Expanded(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => onTypeChanged(TtsProviderType.google),
-                      child: Center(
-                        child: AnimatedDefaultTextStyle(
-                          duration: const Duration(milliseconds: 200),
-                          style: theme.textTheme.bodyMedium!.copyWith(
-                            fontWeight: FontWeight.w800,
-                            color: selectedType == TtsProviderType.google
-                                ? theme.colorScheme.primary
-                                : (context.tokens.textSecondary),
-                          ),
-                          child: const Text('Google Cloud'),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => onTypeChanged(TtsProviderType.elevenlabs),
-                      child: Center(
-                        child: AnimatedDefaultTextStyle(
-                          duration: const Duration(milliseconds: 200),
-                          style: theme.textTheme.bodyMedium!.copyWith(
-                            fontWeight: FontWeight.w800,
-                            color: selectedType == TtsProviderType.elevenlabs
-                                ? context.tokens.secondary
-                                : (context.tokens.textSecondary),
-                          ),
-                          child: const Text('ElevenLabs'),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => onTypeChanged(TtsProviderType.gemini),
-                      child: Center(
-                        child: selectedType == TtsProviderType.gemini
-                            ? ShaderMask(
-                                shaderCallback: (bounds) => AppColors
-                                    .geminiGradient
-                                    .createShader(bounds),
-                                blendMode: BlendMode.srcIn,
-                                child: Text(
-                                  'Gemini',
-                                  style: theme.textTheme.bodyMedium!.copyWith(
-                                    fontWeight: FontWeight.w900,
-                                    color:
-                                        Colors.white, // Required for ShaderMask
-                                  ),
-                                ),
-                              )
-                            : AnimatedDefaultTextStyle(
-                                duration: const Duration(milliseconds: 200),
-                                style: theme.textTheme.bodyMedium!.copyWith(
-                                  fontWeight: FontWeight.w800,
-                                  color: context.tokens.textSecondary,
-                                ),
-                                child: const Text('Gemini'),
+                    child: Semantics(
+                        button: true,
+                        selected: selectedType == TtsProviderType.google,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => onTypeChanged(TtsProviderType.google),
+                          child: _fit(
+                            AnimatedDefaultTextStyle(
+                              duration: const Duration(milliseconds: 200),
+                              style: theme.textTheme.bodyMedium!.copyWith(
+                                fontWeight: FontWeight.w800,
+                                color: selectedType == TtsProviderType.google
+                                    ? context.tokens.primary
+                                    : (context.tokens.textSecondary),
                               ),
-                      ),
-                    ),
+                              child: const Text('Google Cloud'),
+                            ),
+                          ),
+                        )),
+                  ),
+                  Expanded(
+                    child: Semantics(
+                        button: true,
+                        selected: selectedType == TtsProviderType.elevenlabs,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () =>
+                              onTypeChanged(TtsProviderType.elevenlabs),
+                          child: _fit(
+                            AnimatedDefaultTextStyle(
+                              duration: const Duration(milliseconds: 200),
+                              style: theme.textTheme.bodyMedium!.copyWith(
+                                fontWeight: FontWeight.w800,
+                                color:
+                                    selectedType == TtsProviderType.elevenlabs
+                                        ? context.tokens.secondary
+                                        : (context.tokens.textSecondary),
+                              ),
+                              child: const Text('ElevenLabs'),
+                            ),
+                          ),
+                        )),
+                  ),
+                  Expanded(
+                    child: Semantics(
+                        button: true,
+                        selected: selectedType == TtsProviderType.gemini,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => onTypeChanged(TtsProviderType.gemini),
+                          child: _fit(
+                            selectedType == TtsProviderType.gemini
+                                ? ShaderMask(
+                                    shaderCallback: (bounds) => AppColors
+                                        .geminiGradient
+                                        .createShader(bounds),
+                                    blendMode: BlendMode.srcIn,
+                                    child: Text(
+                                      'Gemini',
+                                      style:
+                                          theme.textTheme.bodyMedium!.copyWith(
+                                        fontWeight: FontWeight.w900,
+                                        color: Colors
+                                            .white, // Required for ShaderMask
+                                      ),
+                                    ),
+                                  )
+                                : AnimatedDefaultTextStyle(
+                                    duration: const Duration(milliseconds: 200),
+                                    style: theme.textTheme.bodyMedium!.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                      color: context.tokens.textSecondary,
+                                    ),
+                                    child: const Text('Gemini'),
+                                  ),
+                          ),
+                        )),
                   ),
                 ],
               ),
@@ -140,4 +152,16 @@ class TtsProviderSelector extends StatelessWidget {
       ),
     );
   }
+
+  /// 칸 가운데에 글자를 한 줄로 둔다. 칸이 좁으면 꺾지 않고 줄인다.
+  ///
+  /// 화면·글씨를 가장 크게 한 폰(너비 320dp, 글씨 1.3배)에서 'Google / Cloud',
+  /// 'ElevenLab / s'로 꺾여 아랫줄이 칸 밖으로 잘렸다(손님 눈 목록 11 '르',
+  /// 12-24 에뮬레이터). 가로 틈은 줄어든 글자가 옆 칸과 붙지 않게 둔다.
+  static Widget _fit(Widget label) => Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: FittedBox(fit: BoxFit.scaleDown, child: label),
+        ),
+      );
 }

@@ -54,9 +54,9 @@ void main() {
 
     test('같은 파일이면 같은 id를 다시 쓴다', () {
       expect(
-        src.contains(
-            "_pendingRequestIds[pendingKey] ??= newLedgerRequestId('cap')"),
+        src.contains('_requestIdFor(user.uid, pendingKey)'),
         isTrue,
+        reason: '메모리 → 기기에 적은 것 → 새 id 차례로 본다',
       );
     });
 

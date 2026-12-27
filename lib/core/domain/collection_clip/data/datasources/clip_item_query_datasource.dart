@@ -34,10 +34,32 @@ class ClipItemQueryDatasource {
     this.thumbnailDatasource,
   );
 
+  /// 보관함 목록에 쓰는 것만 읽는다(클립과 태그). 자막과 표지는 넣지 않는다.
+  ///
+  /// 전에는 클립마다 자막과 표지 그림까지 다 읽고 나서야 목록을 띄웠다. 클립이
+  /// 삼백 개면 그림만 69MB였고, 새 폰에서 백업한 클립이 많으면 표지를 다 내려받을
+  /// 때까지 목록이 안 떴다(손님 눈 목록 31 '드2', 12-26). 표지는 화면에 보이는
+  /// 줄만 그때 읽는다(`LazyClipThumbnail`).
   Future<List<ClipItem>> fetchClipItemsByStorageMode(String storageMode) async {
     final clips =
         await sourceRefDatasource.visibleClipsByStorageMode(storageMode);
-    return buildClipItems(clips);
+    final tagsByClip = await tagsByClipId(db, clips.map((c) => c.id));
+    final serverMode = storageMode == ClipStorageConstants.storageModeServer;
+    final kept = serverMode && clips.isNotEmpty
+        ? {
+            for (final entry in await sourceRefDatasource.currentCacheEntries())
+              entry.clipId
+          }
+        : const <int>{};
+    return [
+      for (final clip in clips)
+        ClipItem(
+          clip: clip,
+          tags: tagsByClip[clip.id] ?? const [],
+          segments: const [],
+          onDevice: !serverMode || kept.contains(clip.id),
+        ),
+    ];
   }
 
   Future<List<ClipItem>> fetchCachedRemoteClipItems() async {

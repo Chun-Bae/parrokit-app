@@ -41,8 +41,8 @@ class RewardService {
 
   /// 연습 한 번의 보상을 받는다. 뽑기와 상한은 서버가 정한다.
   ///
-  /// 못 받으면 빈 [RewardGrant]다. 보상이 연습을 막아서는 안 되므로
-  /// 실패는 조용히 넘어간다.
+  /// 못 받으면 [RewardGrant.failed]인 빈 것을 준다. 보상이 연습을 막아서는 안
+  /// 되므로 던지지 않는다.
   Future<RewardGrant> practiceReward({
     required int level,
     String? requestId,
@@ -62,7 +62,7 @@ class RewardService {
       );
     } catch (e) {
       AppLogger.w('[Reward] 연습 보상을 받지 못했어요: $e');
-      return const RewardGrant(crackers: 0);
+      return const RewardGrant(crackers: 0, failed: true);
     }
   }
 

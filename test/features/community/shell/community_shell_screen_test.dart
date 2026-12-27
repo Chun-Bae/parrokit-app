@@ -227,6 +227,29 @@ void main() {
     });
   });
 
+  // 화면을 위아래로 나누면 펼친 단추가 가운데의 '아직 질문이 없어요'를 덮었다(손님 눈
+  // 목록 28 '구2', 12-26).
+  testWidgets('낮고 좁은 화면에서는 단추를 동그라미로 접고, 화면 읽기는 그대로 읽는다', (tester) async {
+    final handle = tester.ensureSemantics();
+    await open(tester);
+    await goTab(tester, '질문');
+    double width() => tester.getSize(find.byType(ExpandableActionFab)).width;
+    expect(width(), greaterThan(100));
+
+    tester.view.physicalSize = const Size(411, 452);
+    await tester.pumpAndSettle();
+    expect(width(), lessThan(64));
+    expect(find.bySemanticsLabel('질문하기'), findsOneWidget);
+    await tapFab(tester);
+    expect(find.text('질문 쓰기 화면'), findsOneWidget);
+
+    router.pop();
+    tester.view.physicalSize = const Size(800, 360);
+    await tester.pumpAndSettle();
+    expect(width(), greaterThan(100), reason: '눕힌 폰은 넓어서 안 가린다');
+    handle.dispose();
+  });
+
   group('무엇을 올릴지 고르는 시트', () {
     Future<void> pick(WidgetTester tester, String line) async {
       await open(tester);
@@ -256,6 +279,25 @@ void main() {
       await pick(tester, '투표 만들기');
       expect(find.text('투표 만들기 화면'), findsOneWidget);
     });
+  });
+
+  // 머리줄이 바탕색을 칠해서 탭의 초점 덮개가 그 밑에 깔려 안 보였다 — Tab으로
+  // 탭을 옮겨 다녀도 어느 탭에 있는지 표시가 없었다(손님 눈 목록 13 '디', 12-24
+  // 에뮬레이터).
+  testWidgets('탭 줄은 자판 초점일 때만 덮개를 그리고, 제 잉크 바탕 위에 그린다', (tester) async {
+    await open(tester);
+    final bar = tester.widget<TabBar>(find.byType(TabBar));
+    expect(bar.overlayColor!.resolve({WidgetState.focused}),
+        isNot(Colors.transparent));
+    // 손가락으로 누를 때는 전처럼 아무것도 덮지 않는다.
+    expect(
+        bar.overlayColor!.resolve({WidgetState.pressed}), Colors.transparent);
+    expect(bar.overlayColor!.resolve(<WidgetState>{}), Colors.transparent);
+    expect(bar.splashFactory, NoSplash.splashFactory);
+    final ink = tester.widget<Material>(find
+        .ancestor(of: find.byType(TabBar), matching: find.byType(Material))
+        .first);
+    expect(ink.type, MaterialType.transparency);
   });
 
   group('고른 거르기가 목록에 닿는다', () {
@@ -329,7 +371,9 @@ void main() {
     /// 알림 종 위에 얹힌 수.
     Finder badge() => find.descendant(
         of: find
-            .ancestor(of: find.byTooltip('알림'), matching: find.byType(Stack))
+            // 안 읽은 것이 있으면 이름 뒤에 수가 붙는다('알림, 읽지 않은 알림 3개').
+            .ancestor(
+                of: find.byTooltip(RegExp('^알림')), matching: find.byType(Stack))
             .first,
         matching: find.byType(Text));
 
@@ -357,6 +401,33 @@ void main() {
         ..notifyListeners();
       await tester.pump();
       expect(badgeText(tester), '99');
+    });
+
+    // 종 위의 수는 숫자만 그려서 화면 읽기가 '알림' 다음에 뜻 없는 '3'을 따로
+    // 읽었다(손님 눈 목록 9 '쿠', 12-24). 종과 한 덩이로, 무엇의 수인지 읽는다.
+    testWidgets('화면 읽기는 종과 안 읽은 수를 한 덩이로 읽는다', (tester) async {
+      final handle = tester.ensureSemantics();
+      user.unread = 3;
+      await open(tester);
+      expect(find.byTooltip('알림, 읽지 않은 알림 3개'), findsOneWidget);
+      // 숫자만 든 마디는 없다(그림은 그대로 있다).
+      expect(find.bySemanticsLabel('3'), findsNothing);
+      expect(badgeText(tester), '3');
+
+      // 아흔아홉을 넘어도 읽어 줄 때는 진짜 수를 말한다.
+      user
+        ..unread = 120
+        ..notifyListeners();
+      await tester.pump();
+      expect(find.byTooltip('알림, 읽지 않은 알림 120개'), findsOneWidget);
+      expect(badgeText(tester), '99+');
+
+      user
+        ..unread = 0
+        ..notifyListeners();
+      await tester.pump();
+      expect(find.byTooltip('알림'), findsOneWidget);
+      handle.dispose();
     });
 
     testWidgets('알림을 누르면 알림 화면으로, 메뉴를 누르면 커뮤니티 메뉴로 간다', (tester) async {

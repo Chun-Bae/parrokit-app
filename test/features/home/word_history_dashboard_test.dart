@@ -2,6 +2,7 @@
 //
 // 실행: flutter test test/features/home/word_history_dashboard_test.dart
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/content/my_word_store.dart';
 import 'package:parrokit/core/content/word_review_store.dart';
@@ -98,6 +99,32 @@ void main() {
                       onViewAll: onViewAll)))));
       await tester.pumpAndSettle();
     }
+
+    // 문장 기록의 줄과 같다 — 카드 바탕색에 초점 덮개가 깔려 안 보였다(손님 눈
+    // 목록 15 '피', 12-24 에뮬레이터).
+    testWidgets('최근 단어 줄에 Tab이 서면 띠가 보인다', (tester) async {
+      await tester.runAsync(() => MyWordStore.add('guest',
+          language: '영어', word: 'apple', meaning: '사과'));
+      await pump(tester);
+      BoxDecoration ring() => tester
+          .widget<DecoratedBox>(find
+              .ancestor(
+                  of: find.text('apple'),
+                  matching: find.byWidgetPredicate((w) =>
+                      w is DecoratedBox &&
+                      w.position == DecorationPosition.foreground))
+              .first)
+          .decoration as BoxDecoration;
+      expect(ring().border, isNull);
+
+      var reached = false;
+      for (var i = 0; i < 8 && !reached; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        reached = ring().border != null;
+      }
+      expect(reached, isTrue, reason: 'Tab이 줄에 서면 띠가 보여야 한다');
+    });
 
     testWidgets('단어가 없으면 안내 한 줄', (tester) async {
       await pump(tester);

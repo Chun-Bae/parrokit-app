@@ -38,6 +38,8 @@ class _Messaging extends Fake implements FirebaseMessagingService {
 
   @override
   Future<void> clearUserToken(String userId) async {}
+  @override
+  Future<void> requestPermission() async {}
 
   @override
   void dispose() {}

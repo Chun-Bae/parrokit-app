@@ -64,8 +64,20 @@ class SpacedReviewBook {
       knownCount: count('knownCount'),
       easyCount: count('easyCount'),
       gamePlays: _gamePlaysOf(json[gamePlaysField]),
+      resting: json[restingField] == true,
+      restChangedAt: time(restChangedField),
+      rightsSinceMiss:
+          json[rightsField] is int ? json[rightsField] as int : null,
     );
   }
+
+  /// 저장된 기록에서 복습에서 뺐는지와, 그것을 바꾼 때가 든 칸의 이름. 두 기기의
+  /// 기록을 합치는 쪽도 이 이름을 쓴다.
+  static const String restingField = 'resting';
+  static const String restChangedField = 'restChangedAt';
+
+  /// 저장된 기록에서 [WordReview.rightsSinceMiss]가 든 칸의 이름.
+  static const String rightsField = 'rightsSinceMiss';
 
   /// 저장된 기록에서 게임별 푼 횟수가 든 칸의 이름. 두 기기의 기록을 합치는
   /// 쪽(`progress_cloud_sync.dart`)도 이 이름으로 그 칸을 찾는다.
@@ -82,25 +94,62 @@ class SpacedReviewBook {
   }
 
   /// 복습 결과를 남긴다. 간격과 쉬움 계수를 함께 갱신한다.
+  /// [onBefore]는 답하기 전의 기록을 받는다. 되돌릴 때([restore]) 쓴다.
   Future<WordReview> record(
     String accountId,
     String itemId, {
     required ReviewRating rating,
     DateTime? now,
     bool notify = true,
+    void Function(WordReview? before)? onBefore,
   }) async {
-    final next = await _change(
-        accountId,
-        itemId,
-        (current) => _rated(
-            current ?? const WordReview(), rating, now ?? DateTime.now()),
-        notify: notify);
+    final next = await _change(accountId, itemId, (current) {
+      onBefore?.call(current);
+      return _rated(
+          current ?? const WordReview(), rating, now ?? DateTime.now());
+    }, notify: notify);
     return next!;
+  }
+
+  /// 복습에서 빼거나([resting]) 다시 넣는다. 기한·단계는 그대로다.
+  Future<void> setResting(
+    String accountId,
+    String itemId,
+    bool resting, {
+    DateTime? now,
+    bool notify = true,
+    void Function(WordReview? before)? onBefore,
+  }) =>
+      _change(accountId, itemId, (current) {
+        onBefore?.call(current);
+        return _copy(current ?? const WordReview(),
+            resting: resting, restChangedAt: now ?? DateTime.now());
+      }, notify: notify);
+
+  /// 잘못 누른 답을 없던 일로 한다(손님 눈 목록 46 '부3', 12-27): 답하기 전의
+  /// 기록 [before]를 도로 넣는다. 처음 본 것이었으면(null) 기록을 지운다.
+  Future<void> restore(
+    String accountId,
+    String itemId,
+    WordReview? before, {
+    bool notify = true,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = keyFor(accountId);
+    final all = _decode(prefs.getString(key));
+    if (before == null) {
+      all.remove(itemId);
+    } else {
+      all[itemId] = before;
+    }
+    await prefs.setString(key, _encode(all));
+    if (notify) revision.value++;
   }
 
   /// [rating]으로 답한 뒤의 기록.
   static WordReview _rated(
       WordReview current, ReviewRating rating, DateTime at) {
+    final rights = current.rightsSinceMiss;
     final ease = WordReviewStore.nextEase(current.easeOrDefault, rating);
     final interval = WordReviewStore.nextInterval(
       interval: current.intervalOrFromStep,
@@ -121,6 +170,11 @@ class SpacedReviewBook {
       knownCount: current.knownCount + (rating == ReviewRating.known ? 1 : 0),
       easyCount: current.easyCount + (rating == ReviewRating.easy ? 1 : 0),
       gamePlays: current.gamePlays,
+      resting: current.resting,
+      restChangedAt: current.restChangedAt,
+      // '다시'면 단계와 함께 0이다. 따로 적지 않는다.
+      rightsSinceMiss:
+          rating == ReviewRating.again || rights == null ? null : rights + 1,
     );
   }
 
@@ -167,7 +221,8 @@ class SpacedReviewBook {
   /// 그 단어를 다시 보고 고른 답이 그 뒤를 정한다.
   ///
   /// 이미 기한이 됐거나 복습한 적이 없으면(둘 다 이미 오늘 볼 것이다) 아무것도
-  /// 하지 않고 false를 돌려준다.
+  /// 하지 않고 false를 돌려준다. 복습에서 뺀 것이면 다시 넣는다 - 틀렸으니 다
+  /// 외운 것이 아니다.
   Future<bool> bringForward(
     String accountId,
     String itemId, {
@@ -177,9 +232,10 @@ class SpacedReviewBook {
     final at = now ?? DateTime.now();
     try {
       final changed = await _change(accountId, itemId, (current) {
-        final due = current?.dueAt;
-        if (current == null || due == null || !due.isAfter(at)) return null;
-        return _copy(current, dueAt: at);
+        if (current == null || WordReview.isDue(current, at)) return null;
+        return current.resting
+            ? _copy(current, dueAt: at, resting: false, restChangedAt: at)
+            : _copy(current, dueAt: at);
       }, notify: notify);
       return changed != null;
     } catch (_) {
@@ -193,20 +249,29 @@ class SpacedReviewBook {
   /// 기한·단계·간격은 그대로 둔다. 복습한 적 없는 것은 횟수만 든 기록이
   /// 생긴다 — 기한이 없으므로 여전히 '처음 보는 것'이다.
   ///
+  /// 틀렸던 것이면 [WordReview.rightsSinceMiss]가 하나 는다. 이 판에서 틀렸으면
+  /// [right]를 false로 준다. 답을 매기자마자 불러 아직 모르면 그냥 두고, 이어서
+  /// [countGameMiss]를 부르면 0으로 돌아간다.
+  ///
   /// 썼으면 true. 적지 못했으면 false다.
   Future<bool> countGamePlay(
     String accountId,
     String itemId, {
     required String game,
+    bool right = true,
     bool notify = true,
   }) async {
     try {
       await _change(accountId, itemId, (current) {
         final record = current ?? const WordReview();
-        return _copy(record, gamePlays: {
-          ...record.gamePlays,
-          game: record.gamePlayCount(game) + 1,
-        });
+        return _copy(record,
+            gamePlays: {
+              ...record.gamePlays,
+              game: record.gamePlayCount(game) + 1,
+            },
+            rightsSinceMiss: record.missCount == 0 || !right
+                ? null
+                : (record.rightsSinceMiss ?? record.step) + 1);
       }, notify: notify);
       return true;
     } catch (_) {
@@ -215,11 +280,33 @@ class SpacedReviewBook {
     }
   }
 
-  /// [current]에서 기한이나 게임 횟수만 바꾼 기록.
+  /// 게임에서 이것을 틀린 것으로 센다. 기한과 단계는 그대로다. 썼으면 true.
+  Future<bool> countGameMiss(String accountId, String itemId,
+      {bool notify = true}) async {
+    try {
+      await _change(accountId, itemId, (current) {
+        final record = current ?? const WordReview();
+        return _copy(record,
+            gamePlays: {
+              ...record.gamePlays,
+              WordReview.gameMissKey: record.gameMissCount + 1,
+            },
+            rightsSinceMiss: 0);
+      }, notify: notify);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// [current]에서 기한, 게임 횟수, 복습에서 뺐는지만 바꾼 기록.
   static WordReview _copy(
     WordReview current, {
     DateTime? dueAt,
     Map<String, int>? gamePlays,
+    bool? resting,
+    DateTime? restChangedAt,
+    int? rightsSinceMiss,
   }) =>
       WordReview(
         step: current.step,
@@ -231,6 +318,9 @@ class SpacedReviewBook {
         knownCount: current.knownCount,
         easyCount: current.easyCount,
         gamePlays: gamePlays ?? current.gamePlays,
+        resting: resting ?? current.resting,
+        restChangedAt: restChangedAt ?? current.restChangedAt,
+        rightsSinceMiss: rightsSinceMiss ?? current.rightsSinceMiss,
       );
 
   /// 기록을 저장할 글로 바꾼다.
@@ -249,6 +339,11 @@ class SpacedReviewBook {
             if (e.value.knownCount > 0) 'knownCount': e.value.knownCount,
             if (e.value.easyCount > 0) 'easyCount': e.value.easyCount,
             if (e.value.gamePlays.isNotEmpty) gamePlaysField: e.value.gamePlays,
+            if (e.value.resting) restingField: true,
+            if (e.value.restChangedAt != null)
+              restChangedField: e.value.restChangedAt!.millisecondsSinceEpoch,
+            if (e.value.rightsSinceMiss != null)
+              rightsField: e.value.rightsSinceMiss,
           },
       });
 
@@ -259,12 +354,9 @@ class SpacedReviewBook {
     Map<String, WordReview> reviews,
     DateTime now,
   ) {
-    bool isDue(T item) {
-      final due = reviews[idOf(item)]?.dueAt;
-      return due == null || !due.isAfter(now);
-    }
-
-    final due = items.where(isDue).toList();
+    final due = items
+        .where((item) => WordReview.isDue(reviews[idOf(item)], now))
+        .toList();
     due.sort((a, b) {
       final da = reviews[idOf(a)]?.dueAt, db = reviews[idOf(b)]?.dueAt;
       if (da == null && db == null) return 0;

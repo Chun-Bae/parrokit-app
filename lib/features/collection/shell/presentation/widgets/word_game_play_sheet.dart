@@ -10,7 +10,9 @@ import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/core/shared/theme/app_spacing.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
+import 'package:parrokit/core/shared/utils/short_screen.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
+import 'package:parrokit/core/shared/widgets/second_tap_guard.dart';
 import 'package:parrokit/core/shared/widgets/speak_controls.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/notice_state.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/word_game_frame.dart';
@@ -21,7 +23,8 @@ import 'package:parrokit/features/collection/shell/presentation/widgets/word_gam
 /// 단어 게임을 연다: 고르기 시트를 띄우고, 고르면 그 게임을 시작한다
 /// (2026-12-10, 사용자 요청). **여는 자리는 이 함수 하나다.**
 ///
-/// [words]는 지금 보고 있는 언어의 단어다.
+/// [words]는 지금 보고 있는 언어의 단어고, [topic]은 단어 탭에서 보던 주제다.
+/// [missedOnly]면 틀린 단어만 내는 것으로 연다.
 ///
 /// 틀린 단어는 오늘 복습할 것으로 당긴다(2026-12-10, 사용자 결정). 기한만
 /// 당기고 등급은 그대로 둔다(`WordReviewStore.bringForward`).
@@ -31,6 +34,8 @@ Future<void> openWordGames(
   required List<MyWord> words,
   required Map<String, WordReview> reviews,
   required String language,
+  String topic = '',
+  bool missedOnly = false,
 }) async {
   // 복습 기록은 **지금 적혀 있는 것**으로 본다(2026-12-12). [reviews]는 단어 탭이
   // 마지막으로 읽은 것이다. 앞 판을 닫으면 탭이 다시 읽는데, 그 사이에(로그인
@@ -40,19 +45,32 @@ Future<void> openWordGames(
   final latest = await _latestReviews(accountId, reviews);
   if (!context.mounted) return;
   final start = await openWordGamePicker(context,
-      words: words, reviews: latest, language: language);
+      words: words,
+      reviews: latest,
+      language: language,
+      topic: topic,
+      missedOnly: missedOnly);
   if (start == null || !context.mounted) return;
   // 판을 하는 동안 적는 것들. **적을 때마다 알리지 않고 판을 닫을 때 한 번
   // 알린다**(2026-12-12): 알림이 가면 단어 탭과 홈이 단어와 기록을 전부 다시
   // 읽고, 로그인 계정은 서버에서 단어 전체를 다시 받는다. 답 하나마다 알리면
   // 열 문제짜리 한 판에 그 일이 열 번에서 스무 번 일어났다.
   final writes = <Future<bool>>[];
-  void onWrong(String wordId) => writes
-      .add(WordReviewStore.bringForward(accountId, wordId, notify: false));
+  final missed = <String>{};
+  void onWrong(String wordId) {
+    missed.add(wordId);
+    writes
+      ..add(WordReviewStore.countGameMiss(accountId, wordId, notify: false))
+      ..add(WordReviewStore.bringForward(accountId, wordId, notify: false));
+  }
+
   // 단어마다 이 게임을 몇 번 풀었는지 센다(2026-12-10, 사용자 요청).
   void onPlayed(String wordId) =>
       writes.add(WordReviewStore.countGamePlay(accountId, wordId,
-          game: start.game.name, notify: false));
+          game: start.game.name,
+          // 짝 맞추기는 틀린 뒤 짝을 지을 때 부른다. 맞힌 것으로 안 센다.
+          right: !missed.remove(wordId),
+          notify: false));
   final title = start.game.title;
   // 짝 맞추기는 지난 가장 빠른 기록과 견준다. 적어 둔 것을 먼저 읽는다.
   final pairs = start.cards.length ~/ 2;
@@ -223,6 +241,7 @@ class _WordGamePlaySheetState extends State<WordGamePlaySheet>
       index++;
       picked = null;
     });
+    SecondTapGuard.hold();
     // 판이 끝나면 결과를 읽어 준다. 화면 읽기는 새로 뜬 결과를 스스로 읽지 않는다.
     if (done) announceWordGame(context, _resultTitle);
     rewindWordGameScroll(this, _scroll);
@@ -267,7 +286,7 @@ class _WordGamePlaySheetState extends State<WordGamePlaySheet>
                   : (done ? queue.length : index) / queue.length,
               notice: notice,
             ),
-            const SizedBox(height: 20),
+            SizedBox(height: wordGameHeaderGap(context)),
             if (done)
               Flexible(child: _result())
             else
@@ -285,6 +304,132 @@ class _WordGamePlaySheetState extends State<WordGamePlaySheet>
     final isCorrect = picked == question.answerIndex;
     final last = index == queue.length - 1;
 
+    final prompt = Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      decoration: BoxDecoration(
+        color: context.tokens.surfaceContainer,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+      ),
+      child: Column(
+        children: [
+          if (question.speak.isNotEmpty) ...[
+            // 문제가 바뀌면 새로 만들어 그 단어를 스스로 읽게 한다.
+            SpeakControls(
+              key: ValueKey('word-game-speak-$index'),
+              text: question.speak,
+              language: widget.language,
+              speakKey: const ValueKey('word-game-speak'),
+              showRepeat: false,
+              autoPlay: true,
+              background: Theme.of(context).colorScheme.surface,
+              onNotice: showNotice,
+            ),
+            const SizedBox(height: AppSpacing.sm),
+          ],
+          ConstrainedBox(
+            // 듣는 문제는 답한 뒤 글이 커진다. 자리를 미리 잡아
+            // 화면이 밀리지 않게 한다.
+            constraints:
+                BoxConstraints(minHeight: question.speak.isNotEmpty ? 34 : 0),
+            child: Center(
+              heightFactor: 1,
+              child: WordGameText(
+                // 답한 뒤에는 빈칸을 채운 글(듣는 문제는 그
+                // 단어)을 보여 준다.
+                answered && question.reveal.isNotEmpty
+                    ? question.reveal
+                    : question.prompt.isNotEmpty
+                        ? question.prompt
+                        : '소리를 듣고 골라요',
+                textKey: const ValueKey('word-game-prompt'),
+                textAlign: TextAlign.center,
+                style: !answered && question.prompt.isEmpty
+                    ? muted
+                    : context.texts.titleLarge
+                        .copyWith(fontWeight: FontWeight.w700, height: 1.4),
+              ),
+            ),
+          ),
+          if (question.hint.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.sm),
+            WordGameText(
+                // 해석에서 그 단어를 비웠으면, 답한 뒤에는 채운
+                // 해석을 보인다(예문의 빈칸도 그때 채워진다).
+                answered && question.hintReveal.isNotEmpty
+                    ? question.hintReveal
+                    : question.hint,
+                textKey: const ValueKey('word-game-hint'),
+                textAlign: TextAlign.center,
+                style: muted),
+          ],
+        ],
+      ),
+    );
+    final choices = <Widget>[
+      for (final (i, choice) in question.choices.indexed) ...[
+        if (i > 0) const SizedBox(height: AppSpacing.sm),
+        _ChoiceTile(
+          key: ValueKey('word-game-choice-$i'),
+          text: choice,
+          state: !answered
+              ? _ChoiceState.idle
+              : i == question.answerIndex
+                  ? _ChoiceState.correct
+                  : i == picked
+                      ? _ChoiceState.wrong
+                      : _ChoiceState.dimmed,
+          onTap: answered ? null : () => _pick(i),
+        ),
+      ],
+    ];
+    final feedback = WordGameFeedback(
+      key: ValueKey('word-game-feedback-row-$index'),
+      shown: answered,
+      correct: isCorrect,
+      text: _feedbackText(question, isCorrect),
+      say: question.say,
+      language: widget.language,
+      onNotice: showNotice,
+    );
+    final next = SizedBox(
+      width: double.infinity,
+      child: FilledButton(
+        key: const ValueKey('word-game-next'),
+        onPressed: answered ? _next : null,
+        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+        child: Text(last ? '결과 보기' : '다음'),
+      ),
+    );
+
+    // 가로로 눕힌 폰은 낮아서, 위아래로 쌓으면 보기 넷 가운데 하나둘만 보였다
+    // (손님 눈 목록 20 '겨', 12-25). 보기를 오른쪽에 따로 둔다.
+    if (isShortScreen(context)) {
+      return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Flexible(
+              child: SingleChildScrollView(
+                controller: _scroll,
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  prompt,
+                  const SizedBox(height: AppSpacing.sm),
+                  feedback,
+                ]),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            next,
+          ]),
+        ),
+        const SizedBox(width: AppSpacing.lg),
+        Expanded(
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: choices),
+          ),
+        ),
+      ]);
+    }
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -294,103 +439,17 @@ class _WordGamePlaySheetState extends State<WordGamePlaySheet>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(AppSpacing.lg),
-                  decoration: BoxDecoration(
-                    color: context.tokens.surfaceContainer,
-                    borderRadius: BorderRadius.circular(AppRadius.lg),
-                  ),
-                  child: Column(
-                    children: [
-                      if (question.speak.isNotEmpty) ...[
-                        // 문제가 바뀌면 새로 만들어 그 단어를 스스로 읽게 한다.
-                        SpeakControls(
-                          key: ValueKey('word-game-speak-$index'),
-                          text: question.speak,
-                          language: widget.language,
-                          speakKey: const ValueKey('word-game-speak'),
-                          showRepeat: false,
-                          autoPlay: true,
-                          onNotice: showNotice,
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                      ],
-                      ConstrainedBox(
-                        // 듣는 문제는 답한 뒤 글이 커진다. 자리를 미리 잡아
-                        // 화면이 밀리지 않게 한다.
-                        constraints: BoxConstraints(
-                            minHeight: question.speak.isNotEmpty ? 34 : 0),
-                        child: Center(
-                          heightFactor: 1,
-                          child: WordGameText(
-                            // 답한 뒤에는 빈칸을 채운 글(듣는 문제는 그
-                            // 단어)을 보여 준다.
-                            answered && question.reveal.isNotEmpty
-                                ? question.reveal
-                                : question.prompt.isNotEmpty
-                                    ? question.prompt
-                                    : '소리를 듣고 골라요',
-                            textKey: const ValueKey('word-game-prompt'),
-                            textAlign: TextAlign.center,
-                            style: !answered && question.prompt.isEmpty
-                                ? muted
-                                : context.texts.titleLarge.copyWith(
-                                    fontWeight: FontWeight.w700, height: 1.4),
-                          ),
-                        ),
-                      ),
-                      if (question.hint.isNotEmpty) ...[
-                        const SizedBox(height: AppSpacing.sm),
-                        WordGameText(question.hint,
-                            textKey: const ValueKey('word-game-hint'),
-                            textAlign: TextAlign.center,
-                            style: muted),
-                      ],
-                    ],
-                  ),
-                ),
+                prompt,
                 const SizedBox(height: AppSpacing.md),
-                for (final (i, choice) in question.choices.indexed) ...[
-                  if (i > 0) const SizedBox(height: AppSpacing.sm),
-                  _ChoiceTile(
-                    key: ValueKey('word-game-choice-$i'),
-                    text: choice,
-                    state: !answered
-                        ? _ChoiceState.idle
-                        : i == question.answerIndex
-                            ? _ChoiceState.correct
-                            : i == picked
-                                ? _ChoiceState.wrong
-                                : _ChoiceState.dimmed,
-                    onTap: answered ? null : () => _pick(i),
-                  ),
-                ],
+                ...choices,
                 const SizedBox(height: AppSpacing.sm),
-                WordGameFeedback(
-                  key: ValueKey('word-game-feedback-row-$index'),
-                  shown: answered,
-                  correct: isCorrect,
-                  text: _feedbackText(question, isCorrect),
-                  say: question.say,
-                  language: widget.language,
-                  onNotice: showNotice,
-                ),
+                feedback,
               ],
             ),
           ),
         ),
         const SizedBox(height: AppSpacing.md),
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton(
-            key: const ValueKey('word-game-next'),
-            onPressed: answered ? _next : null,
-            style:
-                FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-            child: Text(last ? '결과 보기' : '다음'),
-          ),
-        ),
+        next,
       ],
     );
   }

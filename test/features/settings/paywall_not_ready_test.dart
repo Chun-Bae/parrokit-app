@@ -36,8 +36,8 @@ void main() {
         code,
         contains('if (isTopTier(currentTierNow(context))) '
             '{ showToast(subscriptionAlreadyToast); return; }'));
-    expect(code, contains('showToast(subscriptionNotReadyToast);'));
+    expect(code, contains('toastStoreFailure(subscriptionNotReadyToast);'));
     // 실패도 조용히 넘기지 않는다.
-    expect(code, contains('showToast(subscriptionOpenFailedToast);'));
+    expect(code, contains('toastStoreFailure(subscriptionOpenFailedToast);'));
   });
 }

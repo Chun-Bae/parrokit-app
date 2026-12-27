@@ -160,7 +160,8 @@ void main() {
         'lib/features/community/vote/presentation/vote_view_screen.dart',
       ]) {
         final source = code(path);
-        expect(source, contains('with CommentListScroll<'), reason: path);
+        expect(source, contains(RegExp(r'with\s+CommentListScroll<')),
+            reason: path);
         // 내리는 일은 댓글을 보낸 뒤에 한다. 보내는 길이 CommentSubmit 한
         // 곳으로 가면서 부르는 자리도 거기로 갔다(정리 잡 반복 363).
         expect(source, contains('CommentSubmit<'), reason: path);
@@ -187,8 +188,8 @@ void main() {
 
     // 세 화면이 서로 다른 속도로 움직이면 눈에 띈다. 한 곳에서 꺼낸다.
     test('움직이는 길이를 한 곳에 둔다', () {
-      expect(CommentListScroll.scrollDuration,
-          const Duration(milliseconds: 240));
+      expect(
+          CommentListScroll.scrollDuration, const Duration(milliseconds: 240));
       final source = code(
           'lib/features/community/shared/presentation/comment_list_scroll.dart');
       expect(source, contains('duration: scrollDuration'));

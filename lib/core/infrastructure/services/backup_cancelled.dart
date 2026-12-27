@@ -20,4 +20,7 @@ enum BackupSaveResult {
 
   /// 저장하다 실패했다.
   failed,
+
+  /// 폰 저장 공간이 모자라 못 저장했다('마3', 12-26).
+  diskFull,
 }

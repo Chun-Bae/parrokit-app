@@ -5,21 +5,17 @@
 // 목록 안에 둔다.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:parrokit/core/content/sentence_topic_label.dart';
 import 'package:parrokit/core/shared/widgets/learning_language_picker.dart';
 
 /// 문장 주제 칩. 목록과 머리줄이 같은 값을 쓴다.
 const List<String> sentenceCategories = [
   allSentenceTopics,
-  '일상',
-  '여행',
-  '카페',
-  '감정',
-  '회사',
-  '학교',
+  ...pickableSentenceTopics,
 ];
 
-class SentenceFilterRow extends StatelessWidget {
+class SentenceFilterRow extends StatefulWidget {
   const SentenceFilterRow({
     super.key,
     required this.language,
@@ -40,39 +36,84 @@ class SentenceFilterRow extends StatelessWidget {
   final List<String> categories;
 
   @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: padding,
-      child: SizedBox(
-        height: 40,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          itemCount: categories.length + 1,
-          separatorBuilder: (_, __) => const SizedBox(width: 7),
-          itemBuilder: (context, index) {
-            // 학습 언어는 따로 한 줄을 쓰지 않고 주제 칩 맨 앞에 둔다.
-            if (index == 0) {
-              return Center(
-                child: LearningLanguagePicker(
-                  compact: true,
-                  value: language,
-                  onChanged: onLanguageChanged,
-                ),
-              );
-            }
-            final item = categories[index - 1];
-            return Center(
-              child: ChoiceChip(
-                label: Text(item),
-                selected: category == item,
-                showCheckmark: false,
-                visualDensity: VisualDensity.compact,
-                onSelected: (_) => onCategoryChanged(item),
-              ),
-            );
-          },
-        ),
-      ),
-    );
+  State<SentenceFilterRow> createState() => _SentenceFilterRowState();
+}
+
+class _SentenceFilterRowState extends State<SentenceFilterRow> {
+  final _scroll = ScrollController();
+  final _chips = <String, GlobalKey>{};
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 화면 폭이나 글씨 크기가 바뀌면 칩이 밀려난다.
+    MediaQuery.sizeOf(context);
+    MediaQuery.textScalerOf(context);
+    _showChosen();
   }
+
+  @override
+  void didUpdateWidget(SentenceFilterRow old) {
+    super.didUpdateWidget(old);
+    if (old.category != widget.category || old.language != widget.language) {
+      _showChosen();
+    }
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// 고른 칩이 줄 밖에 있으면 가운데로 민다. 큰 글씨에서는 '카페'를 골라 두어도
+  /// 칩이 안 보여, 목록이 왜 짧은지 알 수 없었다(손님 눈 목록 44 '보3', 12-27).
+  void _showChosen() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        final chip =
+            _chips[widget.category]?.currentContext?.findRenderObject();
+        if (!mounted || chip == null || !_scroll.hasClients) return;
+        final viewport = RenderAbstractViewport.of(chip);
+        double at(double alignment) =>
+            viewport.getOffsetToReveal(chip, alignment).offset;
+        final position = _scroll.position;
+        if (position.pixels >= at(1) && position.pixels <= at(0)) return;
+        final target =
+            at(0.5).clamp(position.minScrollExtent, position.maxScrollExtent);
+        if (MediaQuery.disableAnimationsOf(context)) {
+          _scroll.jumpTo(target);
+        } else {
+          _scroll.animateTo(target,
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOut);
+        }
+      });
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: widget.padding,
+        child: SizedBox(
+          height: 40,
+          child: SingleChildScrollView(
+            controller: _scroll,
+            scrollDirection: Axis.horizontal,
+            child: Row(spacing: 7, children: [
+              // 학습 언어는 따로 한 줄을 쓰지 않고 주제 칩 맨 앞에 둔다.
+              LearningLanguagePicker(
+                compact: true,
+                value: widget.language,
+                onChanged: widget.onLanguageChanged,
+              ),
+              for (final item in widget.categories)
+                ChoiceChip(
+                  key: _chips.putIfAbsent(item, GlobalKey.new),
+                  label: Text(item),
+                  selected: widget.category == item,
+                  showCheckmark: false,
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (_) => widget.onCategoryChanged(item),
+                ),
+            ]),
+          ),
+        ),
+      );
 }

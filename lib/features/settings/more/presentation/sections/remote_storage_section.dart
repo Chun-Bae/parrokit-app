@@ -250,7 +250,8 @@ class _RemoteStorageDetailsState extends State<RemoteStorageDetails> {
           context,
           icon: Icons.cloud_queue_rounded,
           title: '서버',
-          subtitle: serverStorageSubtitle(subscription.tier),
+          subtitle:
+              serverStorageSubtitle(subscription.tier, usedBytes: serverUsed),
           usageText: serverTotal == 0
               ? formatBytes(serverUsed)
               : '${formatBytes(serverUsed)} / ${formatBytes(serverTotal)}',

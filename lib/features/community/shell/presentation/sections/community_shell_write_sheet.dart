@@ -10,6 +10,7 @@ import 'package:parrokit/features/collection/shell/presentation/widgets/share_my
 void showCommunityWriteBottomSheet(BuildContext context) {
   showAppSheet<void>(
     context: context,
+    scrolls: true,
     builder: (context) {
       final colorScheme = Theme.of(context).colorScheme;
       return SafeArea(
@@ -108,41 +109,44 @@ class _CommunityWriteOption extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AppRadius.lg),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8.0),
-        child: Row(
-          children: [
-            Container(
-              width: 52,
-              height: 52,
-              decoration: BoxDecoration(
-                  color: bgColor,
-                  borderRadius: BorderRadius.circular(AppRadius.lg)),
-              child: Icon(icon, color: iconColor, size: 28),
+    return Semantics(
+        container: true,
+        button: true,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8.0),
+            child: Row(
+              children: [
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                      color: bgColor,
+                      borderRadius: BorderRadius.circular(AppRadius.lg)),
+                  child: Icon(icon, color: iconColor, size: 28),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title,
+                          style: context.texts.titleLarge
+                              .copyWith(color: colorScheme.onSurface)),
+                      const SizedBox(height: 4),
+                      Text(subtitle,
+                          style: context.texts.bodyMedium
+                              .copyWith(color: colorScheme.onSurfaceVariant)),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right,
+                    color: colorScheme.onSurfaceVariant, size: 28),
+              ],
             ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title,
-                      style: context.texts.titleLarge
-                          .copyWith(color: colorScheme.onSurface)),
-                  const SizedBox(height: 4),
-                  Text(subtitle,
-                      style: context.texts.bodyMedium
-                          .copyWith(color: colorScheme.onSurfaceVariant)),
-                ],
-              ),
-            ),
-            Icon(Icons.chevron_right,
-                color: colorScheme.onSurfaceVariant, size: 28),
-          ],
-        ),
-      ),
-    );
+          ),
+        ));
   }
 }

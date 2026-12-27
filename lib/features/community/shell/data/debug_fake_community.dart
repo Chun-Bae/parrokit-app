@@ -105,6 +105,21 @@ List<Post> fakeCommunityPosts(String postType, {DateTime? now}) {
             ],
             voteEnd: base.add(const Duration(days: 2)),
             at: ago(5)),
+        // 마감된 투표. 참여하지 않은 사람도 결과를 봐야 한다.
+        post('2',
+            title: '언제 연습하세요?',
+            content: '다들 언제 하는지 궁금해요.',
+            category: '투표',
+            likes: 1,
+            comments: 4,
+            views: 25,
+            options: const [
+              VoteOption(id: 'a', text: '아침', count: 6),
+              VoteOption(id: 'b', text: '출근길 지하철에서', count: 9),
+              VoteOption(id: 'c', text: '자기 전', count: 5),
+            ],
+            voteEnd: base.subtract(const Duration(days: 1)),
+            at: ago(80)),
       ];
     default:
       return [

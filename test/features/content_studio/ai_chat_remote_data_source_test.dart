@@ -75,6 +75,8 @@ void main() {
     expect(sent['message'], '지금 말');
     expect(sent['model'], 'gemini');
     expect(sent['chatbotMode'], 'video');
+    // 없으면 서버가 옛 앱으로 보고 창을 여는 답을 안 보낸다(12-26).
+    expect(sent['opensSheets'], true);
     expect(sent['history'], [
       {'role': 'user', 'text': '질문1'},
       {'role': 'model', 'text': '답1'},

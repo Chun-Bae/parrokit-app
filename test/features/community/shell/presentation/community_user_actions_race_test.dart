@@ -49,8 +49,8 @@ void main() {
     repo.finish('a', liked: true, scrapped: true);
     await a;
 
-    expect(provider.isCurrentPostLiked, isFalse);
-    expect(provider.isCurrentPostScrapped, isFalse);
+    expect(provider.isPostLiked('b'), isFalse);
+    expect(provider.isPostScrapped('b'), isFalse);
     // 앞 글 값은 그 글 몫으로 남는다.
     expect(provider.isPostLiked('a'), isTrue);
     expect(provider.isPostScrapped('a'), isTrue);
@@ -62,7 +62,7 @@ void main() {
 
     repo.finish('a', liked: true);
     await a;
-    expect(provider.isCurrentPostLiked, isFalse);
+    expect(provider.isPostLiked('b'), isFalse);
 
     // b의 값이 오기 전에 공감을 누른다. b는 아직 공감하지 않은 글이다.
     await provider.toggleLike('b', 'me');
@@ -76,7 +76,7 @@ void main() {
     final a = provider.loadUserActions('a', userId: 'me');
     repo.finish('a', liked: true, scrapped: true);
     await a;
-    expect(provider.isCurrentPostLiked, isTrue);
-    expect(provider.isCurrentPostScrapped, isTrue);
+    expect(provider.isPostLiked('a'), isTrue);
+    expect(provider.isPostScrapped('a'), isTrue);
   });
 }

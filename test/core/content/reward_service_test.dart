@@ -80,12 +80,15 @@ void main() {
       expect(grant.crackers, 0);
       expect(grant.rolled, 0);
       expect(grant.cap, isNull);
+      expect(grant.failed, isFalse);
     });
 
     test('실패해도 던지지 않고 0(연습을 막지 않는다)', () async {
       functions.error = Exception('down');
       final grant = await service.practiceReward(level: 1);
       expect(grant.crackers, 0);
+      // 상한을 다 써서 0인 것과 갈라야 화면이 까닭을 말한다(12-25).
+      expect(grant.failed, isTrue);
     });
   });
 

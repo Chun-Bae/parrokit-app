@@ -297,12 +297,13 @@ void main() {
             .where((e) => p.basename(e.path).startsWith('.restore_tmp_')),
         isEmpty,
         reason: '임시 폴더는 치운다');
-    // 지금 동작: 실패하면 DB 사본은 남긴다(다음 되돌리기 시작 때 치운다 - 5차 388).
+    // 사본을 제자리로 옮긴다('마3', 12-26). 전에는 베끼고 사본을 남겼는데, 폰이
+    // 꽉 찼을 때 베끼면 DB를 비운 채 멈춘다.
     expect(
         app
             .listSync()
             .where((e) => p.basename(e.path).startsWith('app.db.bak_')),
-        hasLength(1));
+        isEmpty);
   });
 
   test('다음 되돌리기를 시작하면 지난번 사본·임시 폴더를 치운다', () async {

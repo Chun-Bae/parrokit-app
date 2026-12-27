@@ -8,6 +8,8 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
 import 'word_test_sheet.dart';
+import 'package:parrokit/core/shared/utils/app_logger.dart';
+import 'package:parrokit/core/shared/utils/write_whole_file.dart';
 
 /// 단어 시험지를 A4 PDF로 그린다(2026-12-09, 사용자 요청).
 ///
@@ -35,6 +37,16 @@ class WordTestFontException implements Exception {
   const WordTestFontException(this.font);
   final WordTestExtraFont font;
 
+  /// 사용자에게 보일 말.
+  String get message {
+    final what = switch (font) {
+      WordTestExtraFont.japanese => '일본어',
+      WordTestExtraFont.chinese => '중국어',
+      WordTestExtraFont.latin => '글자',
+    };
+    return '$what 글꼴을 받지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.';
+  }
+
   @override
   String toString() => 'WordTestFontException($font)';
 }
@@ -50,24 +62,14 @@ Future<WordTestFonts> loadWordTestFonts(
 }) async {
   final regularData = await rootBundle.load(_plexRegular);
   final boldData = await rootBundle.load(_plexBold);
-  final glyphs =
-      TtfParser(regularData).charToGlyphIndexMap.keys.toSet();
-  final extras = wordTestExtraFonts(texts,
-      hasGlyph: glyphs.contains, language: language);
-  await _WordTestFontCache.install();
+  final glyphs = TtfParser(regularData).charToGlyphIndexMap.keys.toSet();
+  final extras =
+      wordTestExtraFonts(texts, hasGlyph: glyphs.contains, language: language);
   final fallback = <pw.Font>[];
   // 순서를 고정한다: 언어 글꼴이 먼저, 라틴은 뒤.
   for (final extra in WordTestExtraFont.values) {
     if (!extras.contains(extra)) continue;
-    final font = await switch (extra) {
-      WordTestExtraFont.japanese => PdfGoogleFonts.notoSansJPRegular(),
-      WordTestExtraFont.chinese => PdfGoogleFonts.notoSansSCRegular(),
-      WordTestExtraFont.latin => PdfGoogleFonts.notoSansRegular(),
-    };
-    // printing은 받지 못하면 말없이 Helvetica를 돌려준다. 그대로 그리면
-    // 글자가 빈 네모로 나와서, 시험지를 만들지 않고 알린다.
-    if (font is! pw.TtfFont) throw WordTestFontException(extra);
-    fallback.add(font);
+    fallback.add(await loadExtraFont(extra));
   }
   return WordTestFonts(
     regular: pw.TtfFont(regularData),
@@ -76,11 +78,32 @@ Future<WordTestFonts> loadWordTestFonts(
   );
 }
 
+/// 앱 글꼴에 없는 글자를 그릴 글꼴을 받는다. 시험지와 자막 넣은 영상이 쓴다.
+/// 받지 못하면 [WordTestFontException]을 던진다.
+Future<pw.TtfFont> loadExtraFont(
+  WordTestExtraFont extra, {
+  bool semiBold = false,
+}) async {
+  await _WordTestFontCache.install();
+  final font = await switch ((extra, semiBold)) {
+    (WordTestExtraFont.japanese, false) => PdfGoogleFonts.notoSansJPRegular(),
+    (WordTestExtraFont.japanese, true) => PdfGoogleFonts.notoSansJPSemiBold(),
+    (WordTestExtraFont.chinese, false) => PdfGoogleFonts.notoSansSCRegular(),
+    (WordTestExtraFont.chinese, true) => PdfGoogleFonts.notoSansSCSemiBold(),
+    (WordTestExtraFont.latin, false) => PdfGoogleFonts.notoSansRegular(),
+    (WordTestExtraFont.latin, true) => PdfGoogleFonts.notoSansSemiBold(),
+  };
+  // printing은 받지 못하면 말없이 Helvetica를 돌려준다. 그대로 그리면
+  // 글자가 빈 네모로 나와서, 만들지 않고 알린다.
+  if (font is! pw.TtfFont) throw WordTestFontException(extra);
+  return font;
+}
+
 /// 내려받은 글꼴을 앱 지원 폴더에 두는 캐시.
 ///
 /// printing의 기본 캐시는 메모리라 앱을 다시 켜면 몇 MB짜리 글꼴을 또 받는다.
 /// [PdfGoogleFonts]는 캐시를 받는 자리가 없어 기본 캐시를 이것으로 바꾼다
-/// (printing은 시험지에서만 쓴다).
+/// (printing은 시험지와 자막 넣은 영상에서만 쓴다).
 class _WordTestFontCache extends PdfBaseCache {
   _WordTestFontCache(this.dir);
 
@@ -94,16 +117,19 @@ class _WordTestFontCache extends PdfBaseCache {
     PdfBaseCache.defaultCache = _WordTestFontCache(dir);
   }
 
-  File _file(String key) =>
-      File('${dir.path}/${key.replaceAll(RegExp(r'[^A-Za-z0-9_.-]'), '_')}.ttf');
+  File _file(String key) => File(
+      '${dir.path}/${key.replaceAll(RegExp(r'[^A-Za-z0-9_.-]'), '_')}.ttf');
 
   @override
   Future<void> add(String key, Uint8List bytes) async {
-    final file = _file(key);
-    // 다 쓴 뒤에 이름을 바꾼다. 쓰다 끊긴 파일을 다음에 글꼴로 읽지 않게.
-    final temp = File('${file.path}.part');
-    await temp.writeAsBytes(bytes, flush: true);
-    await temp.rename(file.path);
+    try {
+      await writeWholeFile(
+          _file(key), (part) => part.writeAsBytes(bytes, flush: true));
+    } catch (e) {
+      // 글꼴은 이미 받았다. 던지면 printing이 못 받은 것으로 보고, 화면이 인터넷을
+      // 확인하라고 한다('마3', 12-26 - 까닭은 꽉 찬 폰이었다).
+      AppLogger.w('[WordTest] 글꼴을 적어 두지 못했어요: $e');
+    }
   }
 
   @override
@@ -307,6 +333,37 @@ pw.Widget _number(int number) => pw.SizedBox(
           style: const pw.TextStyle(fontSize: 9, color: _muted)),
     );
 
+/// 글의 폭을 한글 글자 수로 어림한 것. 영문·부호는 반쯤, 빈칸은 더 좁다.
+double _widthInLetters(String text) => text.runes.fold(
+    0, (sum, rune) => sum + (rune == 0x20 ? 0.3 : (rune < 0x1100 ? 0.6 : 1)));
+
+/// 뜻 한 칸. 두 줄에 안 들어가면 글자를 줄이고, 그래도 넘치면 세 줄로 적는다.
+/// [lettersInTwoLines]는 [size]로 두 줄에 들어가는 한글 글자 수다.
+///
+/// 전에는 두 줄을 넘는 뜻이 '…'도 없이 끊겨, 뜻을 여러 개 적은 단어는 정답지에
+/// 뒤의 뜻이 없었다(손님 눈 목록 27 '오2', 12-26).
+pw.Widget _meaningText(
+  String meaning, {
+  required double size,
+  required double middleSize,
+  required double smallSize,
+  required double lettersInTwoLines,
+}) {
+  final letters = _widthInLetters(meaning);
+  final fits = letters <= lettersInTwoLines;
+  final fitsMiddle = letters <= lettersInTwoLines * size / middleSize;
+  return pw.Text(meaning,
+      maxLines: fits || fitsMiddle ? 2 : 3,
+      style: pw.TextStyle(
+          fontSize: fits
+              ? size
+              : fitsMiddle
+                  ? middleSize
+                  : smallSize,
+          lineSpacing: fits || fitsMiddle ? 0 : -0.7,
+          color: _ink));
+}
+
 pw.Widget _questionRow(WordTestQuestion q) => pw.Row(
       crossAxisAlignment: pw.CrossAxisAlignment.center,
       children: [
@@ -314,20 +371,26 @@ pw.Widget _questionRow(WordTestQuestion q) => pw.Row(
         // 뜻은 길어서 칸을 넓게, 단어는 짧아서 답 칸을 넓게 준다.
         pw.SizedBox(
           width: q.asksMeaning ? 86 : 128,
-          child: pw.Text(q.prompt,
-              maxLines: 2,
-              style: pw.TextStyle(
-                  fontSize: q.asksMeaning ? 12 : 10.5,
-                  fontWeight:
-                      q.asksMeaning ? pw.FontWeight.bold : pw.FontWeight.normal,
-                  color: _ink)),
+          child: q.asksMeaning
+              ? pw.Text(q.prompt,
+                  maxLines: 2,
+                  style: pw.TextStyle(
+                      fontSize: 12,
+                      fontWeight: pw.FontWeight.bold,
+                      color: _ink))
+              : _meaningText(q.prompt,
+                  size: 10.5,
+                  middleSize: 9,
+                  smallSize: 7.6,
+                  lettersInTwoLines: 22),
         ),
         pw.SizedBox(width: 6),
         pw.Expanded(
           child: pw.Container(
             height: 20,
             decoration: const pw.BoxDecoration(
-              border: pw.Border(bottom: pw.BorderSide(color: _rule, width: 0.7)),
+              border:
+                  pw.Border(bottom: pw.BorderSide(color: _rule, width: 0.7)),
             ),
           ),
         ),
@@ -347,9 +410,11 @@ pw.Widget _answerRow(WordTestQuestion q) => pw.Row(
         ),
         pw.SizedBox(width: 6),
         pw.Expanded(
-          child: pw.Text(q.meaning,
-              maxLines: 2,
-              style: const pw.TextStyle(fontSize: 9.5, color: _ink)),
+          child: _meaningText(q.meaning,
+              size: 9.5,
+              middleSize: 8.2,
+              smallSize: 6.8,
+              lettersInTwoLines: 27),
         ),
       ],
     );

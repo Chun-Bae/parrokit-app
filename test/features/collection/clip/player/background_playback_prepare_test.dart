@@ -10,6 +10,7 @@
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/shared/utils/audio_bg.dart';
+import 'package:parrokit/core/shared/utils/clip_lines.dart';
 import 'package:parrokit/core/state/provider/background_playback_provider.dart';
 
 class _Handler extends BaseAudioHandler implements LocalSourceAudioHandler {
@@ -42,6 +43,7 @@ class _Handler extends BaseAudioHandler implements LocalSourceAudioHandler {
     String? subtitle,
     Uri? artUri,
     bool sourceReady = false,
+    List<ClipLine> lines = const [],
   }) async =>
       calls.add('load ready=$sourceReady');
 
@@ -50,7 +52,10 @@ class _Handler extends BaseAudioHandler implements LocalSourceAudioHandler {
   @override
   Future<void> pause() async => calls.add('pause');
   @override
-  Future<void> seek(Duration position) async => calls.add('seek');
+  Duration? clipBegin;
+
+  @override
+  Future<void> seekInFile(Duration position) async => calls.add('seek');
   @override
   Future<void> stop() async => calls.add('stop');
 }

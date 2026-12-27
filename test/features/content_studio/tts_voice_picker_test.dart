@@ -16,6 +16,7 @@ import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/features/content-studio/tts/domain/repositories/tts_generation_repository.dart';
 import 'package:parrokit/features/content-studio/tts/domain/usecases/generate_tts_usecase.dart';
 import 'package:parrokit/features/content-studio/tts/presentation/providers/tts_provider.dart';
+import 'package:parrokit/features/content-studio/tts/presentation/voice_sample.dart';
 import 'package:parrokit/features/content-studio/tts/presentation/widgets/tts_voice_selection_sheet.dart';
 
 class _User extends Fake implements UserProvider {}

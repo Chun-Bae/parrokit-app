@@ -93,6 +93,31 @@ void main() {
     });
   }
 
+  // 구글로 가입한 사람이 비밀번호를 거듭 치다 막혔다. 잠깐 뜨는 알림 대신 칸
+  // 아래에 남기고, 다른 길로 가입했을 수 있다고 적는다(12-26).
+  testWidgets('틀렸다는 말은 고쳐 칠 때까지 남고 다른 길을 알려 준다', (tester) async {
+    user.failWith = FirebaseAuthException(code: 'invalid-credential');
+    await open(tester);
+    await submit(tester);
+    await tester.pump(const Duration(seconds: 10));
+    expect(find.text(wrongAccountMessage), findsOneWidget);
+    expect(find.text(otherWayHint), findsOneWidget);
+
+    await tester.enterText(fieldLabeled('비밀번호'), 'secret2');
+    await tester.pump();
+    expect(find.text(wrongAccountMessage), findsNothing);
+    expect(find.text(otherWayHint), findsNothing);
+  });
+
+  testWidgets("키보드의 '완료'로도 로그인한다", (tester) async {
+    await open(tester);
+    await tester.enterText(fieldLabeled('이메일'), 'me@x.com');
+    await tester.enterText(fieldLabeled('비밀번호'), 'secret1');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(user.signIns, ['me@x.com secret1']);
+  });
+
   testWidgets('인증 밖의 실패(시간 초과 등)도 로그인하지 못했다고 알린다', (tester) async {
     user.failWith = StateError('timeout');
     await open(tester);

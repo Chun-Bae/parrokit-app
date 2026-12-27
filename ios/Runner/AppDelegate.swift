@@ -1,4 +1,6 @@
+import AVFoundation
 import Flutter
+import NaturalLanguage
 import UIKit
 import UserNotifications
 
@@ -21,6 +23,63 @@ import UserNotifications
     // 영상과 소리를 한 플레이어로 다루는 네이티브 플레이어(5차).
     if let registrar = registrar(forPlugin: "NativePlayer") {
       NativePlayerPlugin.register(with: registrar)
+    }
+
+    // 손을 안 대고 듣는 동안 화면을 켜 둔다
+    // (lib/core/shared/utils/keep_screen_on.dart).
+    if let registrar = registrar(forPlugin: "ScreenOn") {
+      FlutterMethodChannel(
+        name: "parrokit/screen_on", binaryMessenger: registrar.messenger()
+      ).setMethodCallHandler { call, result in
+        guard call.method == "set", let on = call.arguments as? Bool else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        UIApplication.shared.isIdleTimerDisabled = on
+        result(nil)
+      }
+    }
+
+    // 띄어쓰기 없는 일본어·중국어를 낱말로 나눈다(lib/core/content/word_split.dart).
+    if let registrar = registrar(forPlugin: "WordSplit") {
+      FlutterMethodChannel(
+        name: "parrokit/word_split", binaryMessenger: registrar.messenger()
+      ).setMethodCallHandler { call, result in
+        guard call.method == "split", let args = call.arguments as? [String: Any],
+          let text = args["text"] as? String
+        else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        let tokenizer = NLTokenizer(unit: .word)
+        tokenizer.setLanguage(
+          args["language"] as? String == "ja" ? .japanese : .simplifiedChinese)
+        tokenizer.string = text
+        result(tokenizer.tokens(for: text.startIndex..<text.endIndex).map { String(text[$0]) })
+      }
+    }
+
+    // 옛 한국어 글자표(CP949)로 적힌 자막 파일을 읽는다
+    // (lib/features/content-studio/captioning/data/services/subtitle_file_reader.dart).
+    if let registrar = registrar(forPlugin: "KoreanText") {
+      FlutterMethodChannel(
+        name: "parrokit/korean_text", binaryMessenger: registrar.messenger()
+      ).setMethodCallHandler { call, result in
+        guard call.method == "decode",
+          let bytes = call.arguments as? FlutterStandardTypedData
+        else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        let cp949 = CFStringConvertEncodingToNSStringEncoding(
+          CFStringEncoding(CFStringEncodings.dosKorean.rawValue))
+        result(String(data: bytes.data, encoding: String.Encoding(rawValue: cp949)))
+      }
+    }
+
+    // 내 목소리를 담는다(lib/core/speech/my_voice.dart).
+    if let registrar = registrar(forPlugin: "MyVoice") {
+      MyVoice.shared.attach(registrar.messenger())
     }
 
     // 앱을 보고 있는 동안에도 연습 알림이 배너로 뜨게 한다.
@@ -81,5 +140,67 @@ import UserNotifications
     }
     super.userNotificationCenter(
       center, didReceive: response, withCompletionHandler: completionHandler)
+  }
+}
+
+/// 내 목소리를 이 폰의 파일 하나에 담는다. 오디오 세션은 다트 쪽
+/// AppAudioSession이 맞춰 둔 것을 그대로 쓴다.
+final class MyVoice {
+  static let shared = MyVoice()
+  private var recorder: AVAudioRecorder?
+
+  func attach(_ messenger: FlutterBinaryMessenger) {
+    FlutterMethodChannel(name: "parrokit/my_voice", binaryMessenger: messenger)
+      .setMethodCallHandler { [weak self] call, result in
+        switch call.method {
+        case "start":
+          guard let self, let path = call.arguments as? String else {
+            result("failed")
+            return
+          }
+          AVAudioSession.sharedInstance().requestRecordPermission { granted in
+            DispatchQueue.main.async {
+              result(granted ? self.record(path) : "denied")
+            }
+          }
+        case "stop":
+          result(self?.stop() ?? false)
+        case "level":
+          self?.recorder?.updateMeters()
+          result(Double(self?.recorder?.peakPower(forChannel: 0) ?? -160))
+        default:
+          result(FlutterMethodNotImplemented)
+        }
+      }
+  }
+
+  private func record(_ path: String) -> String {
+    _ = stop()
+    do {
+      try AVAudioSession.sharedInstance().setActive(true)
+      let next = try AVAudioRecorder(
+        url: URL(fileURLWithPath: path),
+        settings: [
+          AVFormatIDKey: kAudioFormatMPEG4AAC,
+          AVSampleRateKey: 44100,
+          AVNumberOfChannelsKey: 1,
+          AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
+        ])
+      next.isMeteringEnabled = true
+      guard next.record() else { return "failed" }
+      recorder = next
+      return "ok"
+    } catch {
+      return "failed"
+    }
+  }
+
+  /// 담긴 것이 있으면 true. 켜자마자 끈 것은 버린다.
+  private func stop() -> Bool {
+    guard let now = recorder else { return false }
+    recorder = nil
+    let kept = now.currentTime > 0.3
+    now.stop()
+    return kept
   }
 }

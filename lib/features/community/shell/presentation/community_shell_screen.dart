@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:parrokit/core/shared/utils/server_clock.dart';
 import 'package:parrokit/data/models/post.dart';
 import 'package:parrokit/features/community/shell/presentation/providers/community_provider.dart';
 import 'package:parrokit/core/app/router/tab_reselect.dart';
@@ -8,6 +11,7 @@ import 'package:provider/provider.dart';
 import 'package:parrokit/core/app/router/app_routes.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/features/community/board/presentation/board_screen.dart';
+import 'package:parrokit/features/community/notification/presentation/utils/notification_text.dart';
 import 'package:parrokit/features/community/question/presentation/question_screen.dart';
 import 'package:parrokit/features/community/vote/presentation/vote_screen.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/sentence_collection_preview.dart';
@@ -16,6 +20,7 @@ import 'package:parrokit/features/community/shell/domain/data/community_filters.
 import 'package:parrokit/features/community/shell/presentation/sections/community_shell_filters_section.dart';
 import 'package:parrokit/features/community/shell/presentation/sections/community_shell_write_sheet.dart';
 import 'package:parrokit/core/shared/widgets/tiered_header.dart';
+import 'package:parrokit/core/shared/utils/short_screen.dart';
 import 'package:parrokit/core/shared/theme/app_colors.dart';
 import 'package:parrokit/core/shared/widgets/expandable_action_fab.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
@@ -75,6 +80,8 @@ class _CommunityShellScreenState extends State<CommunityShellScreen>
     _visitedTabs.add(_tabController.index);
     _outerScrollController.addListener(_checkHeaderVisibility);
     TabReselect.instance.addListener(_onTabReselected);
+    // 글의 '몇 분 전'과 투표 마감을 폰 시계가 틀려도 맞게 보이려고 미리 잰다.
+    unawaited(syncServerClock());
   }
 
   /// 커뮤니티에서 커뮤니티 탭을 다시 누르면 위 머리 부분이 다시 보이게 올린다.
@@ -163,7 +170,10 @@ class _CommunityShellScreenState extends State<CommunityShellScreen>
         // 탭에 와서 '글쓰기'를 누르면 게시판·질문·투표를 다시 골라야 했다.
         // 게시판 탭은 지금처럼 시트를 연다(5차 결정).
         child: ExpandableActionFab(
-          isExtended: _isFabExtended,
+          // 화면을 위아래로 나누면 글자까지 펼친 단추가 '아직 질문이 없어요'를
+          // 덮는다(손님 눈 목록 28 '구2', 12-26). 낮고 좁으면 동그라미로 둔다.
+          isExtended: _isFabExtended &&
+              (!isShortScreen(context) || isSideBySide(context, scrolls: true)),
           icon: Icons.add,
           label: switch (_currentIndex) {
             CommunityShellScreen.sentenceTab => '문장 공유하기',
@@ -291,11 +301,13 @@ class _CommunityShellScreenState extends State<CommunityShellScreen>
                 builder: (context, userProvider, _) {
                   final unreadCount = userProvider.unreadNotificationCount;
 
+                  // 종의 이름에 안 읽은 수를 붙이고('알림, 읽지 않은 알림 3개'),
+                  // 숫자만 그린 딱지는 화면 읽기에서 뺀다.
                   return Stack(
                     clipBehavior: Clip.none,
                     children: [
                       IconButton(
-                        tooltip: '알림',
+                        tooltip: communityBellLabel(unreadCount),
                         icon: Icon(Icons.notifications_none,
                             color: colorScheme.onSurface),
                         onPressed: () =>
@@ -305,21 +317,25 @@ class _CommunityShellScreenState extends State<CommunityShellScreen>
                         Positioned(
                           right: 1,
                           bottom: 1,
-                          child: Container(
-                            constraints: const BoxConstraints(
-                                minWidth: 20, minHeight: 20),
-                            padding: const EdgeInsets.all(2),
-                            decoration: BoxDecoration(
-                              color: colorScheme.primary,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                  color: colorScheme.surface, width: 2),
-                            ),
-                            child: Text(
-                              unreadCount > 99 ? '99+' : unreadCount.toString(),
-                              textAlign: TextAlign.center,
-                              style: context.texts.labelSmall
-                                  .copyWith(color: Colors.white, height: 1),
+                          child: ExcludeSemantics(
+                            child: Container(
+                              constraints: const BoxConstraints(
+                                  minWidth: 20, minHeight: 20),
+                              padding: const EdgeInsets.all(2),
+                              decoration: BoxDecoration(
+                                color: colorScheme.primary,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                    color: colorScheme.surface, width: 2),
+                              ),
+                              child: Text(
+                                unreadCount > 99
+                                    ? '99+'
+                                    : unreadCount.toString(),
+                                textAlign: TextAlign.center,
+                                style: context.texts.labelSmall
+                                    .copyWith(color: Colors.white, height: 1),
+                              ),
                             ),
                           ),
                         ),
@@ -342,26 +358,38 @@ class _CommunityShellScreenState extends State<CommunityShellScreen>
   Widget _buildTabBar(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
 
-    return TabBar(
-      controller: _tabController,
-      isScrollable: true,
-      tabAlignment: TabAlignment.start,
-      labelColor: colorScheme.onSurface,
-      labelStyle: context.texts.titleLarge,
-      unselectedLabelColor: colorScheme.onSurfaceVariant,
-      unselectedLabelStyle: context.texts.titleLarge,
-      indicatorColor: colorScheme.onSurface,
-      indicatorSize: TabBarIndicatorSize.label,
-      dividerColor: Colors.transparent,
-      padding: EdgeInsets.zero,
-      labelPadding: const EdgeInsets.symmetric(horizontal: 16.0),
-      tabs: const [
-        Tab(text: '게시판'),
-        // 공유된 문장 둘러보기가 여기로 들어왔다(5차 340, 사용자 요청).
-        Tab(text: '문장'),
-        Tab(text: '질문'),
-        Tab(text: '투표'),
-      ],
+    // 머리줄이 바탕색을 칠해서, 탭의 초점 덮개가 그 밑에 깔려 안 보였다 — Tab으로
+    // 탭을 옮겨 다녀도 어느 탭에 있는지 표시가 없었다(손님 눈 목록 13 '디', 12-24
+    // 에뮬레이터). 탭 줄에 제 잉크 바탕을 주고 초점일 때만 덮개를 그린다.
+    // 손가락으로 누를 때는 전처럼 물결이 없다.
+    return Material(
+      type: MaterialType.transparency,
+      child: TabBar(
+        splashFactory: NoSplash.splashFactory,
+        overlayColor: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.focused)
+                ? colorScheme.onSurface.withValues(alpha: 0.12)
+                : Colors.transparent),
+        controller: _tabController,
+        isScrollable: true,
+        tabAlignment: TabAlignment.start,
+        labelColor: colorScheme.onSurface,
+        labelStyle: context.texts.titleLarge,
+        unselectedLabelColor: colorScheme.onSurfaceVariant,
+        unselectedLabelStyle: context.texts.titleLarge,
+        indicatorColor: colorScheme.onSurface,
+        indicatorSize: TabBarIndicatorSize.label,
+        dividerColor: Colors.transparent,
+        padding: EdgeInsets.zero,
+        labelPadding: const EdgeInsets.symmetric(horizontal: 16.0),
+        tabs: const [
+          Tab(text: '게시판'),
+          // 공유된 문장 둘러보기가 여기로 들어왔다(5차 340, 사용자 요청).
+          Tab(text: '문장'),
+          Tab(text: '질문'),
+          Tab(text: '투표'),
+        ],
+      ),
     );
   }
 

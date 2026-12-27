@@ -7,6 +7,7 @@ import 'package:parrokit/core/content/practice_goal_text.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
+import 'package:parrokit/core/shared/utils/short_screen.dart';
 
 /// 하루 목표를 고르는 바텀시트(사용자 요청 2026-12-02: "오늘 목표 정하기도 너무
 /// 구린데 꾸며봐").
@@ -88,6 +89,101 @@ class _DailyGoalSheetState extends State<DailyGoalSheet> {
   Widget build(BuildContext context) {
     final palette = HomeTokens.of(context);
     final done = widget.completedToday >= goal;
+    final short = isShortScreen(context);
+    final gap = short ? 12.0 : 18.0;
+    final amount = <Widget>[
+      // 큰 숫자와 −/+.
+      Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          _StepButton(
+            key: const ValueKey('daily-goal-minus'),
+            label: '한 번 줄이기',
+            icon: Icons.remove_rounded,
+            enabled: goal > DailyGoalSheet.minGoal,
+            onTap: () => _set(goal - 1),
+            onHoldStart: () => _startRepeat(-1),
+            onHoldEnd: _stopRepeat,
+          ),
+          SizedBox(
+            width: 150,
+            child: Column(children: [
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 160),
+                transitionBuilder: (child, animation) => ScaleTransition(
+                    scale: Tween(begin: 0.85, end: 1.0).animate(animation),
+                    child: FadeTransition(opacity: animation, child: child)),
+                child: Text('$goal',
+                    key: ValueKey('daily-goal-value-$goal'),
+                    style: context.texts.headlineLarge.copyWith(
+                        fontSize: 56,
+                        height: 1.0,
+                        fontWeight: FontWeight.w800,
+                        color: palette.ink,
+                        letterSpacing: -1.5)),
+              ),
+              const SizedBox(height: 4),
+              Text('$practiceCountUnit 따라 말하기',
+                  style:
+                      context.texts.labelMedium.copyWith(color: palette.muted)),
+            ]),
+          ),
+          _StepButton(
+            key: const ValueKey('daily-goal-plus'),
+            label: '한 번 늘리기',
+            icon: Icons.add_rounded,
+            enabled: goal < DailyGoalSheet.maxGoal,
+            onTap: () => _set(goal + 1),
+            onHoldStart: () => _startRepeat(1),
+            onHoldEnd: _stopRepeat,
+          ),
+        ],
+      ),
+      SizedBox(height: gap),
+      _GoalPreview(goal: goal, completed: widget.completedToday),
+      const SizedBox(height: 8),
+      Text(
+        dailyGoalHint(goal: goal, completed: widget.completedToday),
+        key: const ValueKey('daily-goal-hint'),
+        textAlign: TextAlign.center,
+        style: context.texts.labelSmall
+            .copyWith(color: done ? palette.good : palette.muted),
+      ),
+    ];
+    final choose = <Widget>[
+      // 자주 쓰는 목표.
+      Row(children: [
+        for (final preset in dailyGoalPresets) ...[
+          if (preset != dailyGoalPresets.first) const SizedBox(width: 6),
+          Expanded(
+            child: _PresetChip(
+              key: ValueKey('daily-goal-preset-${preset.goal}'),
+              goal: preset.goal,
+              label: preset.label,
+              selected: preset.goal == goal,
+              onTap: () => _set(preset.goal),
+            ),
+          ),
+        ],
+      ]),
+      SizedBox(height: gap + 2),
+      FilledButton(
+        key: const ValueKey('daily-goal-save'),
+        onPressed: () => Navigator.pop(context, goal),
+        style: FilledButton.styleFrom(
+          backgroundColor: palette.accent,
+          foregroundColor: palette.onAccent,
+          minimumSize: const Size.fromHeight(54),
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadius.lg)),
+        ),
+        child: Text(
+            goal == widget.initialGoal
+                ? '이대로 둘게요'
+                : '하루 $goal$practiceCountUnit으로 정하기',
+            style: context.texts.titleMedium.copyWith(color: palette.onAccent)),
+      ),
+    ];
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(22, 6, 22, 18),
@@ -117,98 +213,30 @@ class _DailyGoalSheetState extends State<DailyGoalSheet> {
                 icon: Icon(Icons.close_rounded, color: palette.muted),
               ),
             ]),
-            const SizedBox(height: 18),
-            // 큰 숫자와 −/+.
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                _StepButton(
-                  key: const ValueKey('daily-goal-minus'),
-                  icon: Icons.remove_rounded,
-                  enabled: goal > DailyGoalSheet.minGoal,
-                  onTap: () => _set(goal - 1),
-                  onHoldStart: () => _startRepeat(-1),
-                  onHoldEnd: _stopRepeat,
-                ),
-                SizedBox(
-                  width: 150,
-                  child: Column(children: [
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 160),
-                      transitionBuilder: (child, animation) => ScaleTransition(
-                          scale:
-                              Tween(begin: 0.85, end: 1.0).animate(animation),
-                          child:
-                              FadeTransition(opacity: animation, child: child)),
-                      child: Text('$goal',
-                          key: ValueKey('daily-goal-value-$goal'),
-                          style: context.texts.headlineLarge.copyWith(
-                              fontSize: 56,
-                              height: 1.0,
-                              fontWeight: FontWeight.w800,
-                              color: palette.ink,
-                              letterSpacing: -1.5)),
-                    ),
-                    const SizedBox(height: 4),
-                    Text('$practiceCountUnit 따라 말하기',
-                        style: context.texts.labelMedium
-                            .copyWith(color: palette.muted)),
-                  ]),
-                ),
-                _StepButton(
-                  key: const ValueKey('daily-goal-plus'),
-                  icon: Icons.add_rounded,
-                  enabled: goal < DailyGoalSheet.maxGoal,
-                  onTap: () => _set(goal + 1),
-                  onHoldStart: () => _startRepeat(1),
-                  onHoldEnd: _stopRepeat,
-                ),
-              ],
-            ),
-            const SizedBox(height: 18),
-            _GoalPreview(goal: goal, completed: widget.completedToday),
-            const SizedBox(height: 8),
-            Text(
-              dailyGoalHint(goal: goal, completed: widget.completedToday),
-              key: const ValueKey('daily-goal-hint'),
-              textAlign: TextAlign.center,
-              style: context.texts.labelSmall
-                  .copyWith(color: done ? palette.good : palette.muted),
-            ),
-            const SizedBox(height: 18),
-            // 자주 쓰는 목표.
-            Row(children: [
-              for (final preset in dailyGoalPresets) ...[
-                if (preset != dailyGoalPresets.first) const SizedBox(width: 6),
+            SizedBox(height: short ? 6 : 18),
+            // 가로로 눕힌 폰은 낮아서 위아래로 쌓으면 정하는 단추가 화면 밖으로
+            // 나갔다(손님 눈 목록 20 '녀', 12-25). 양옆으로 나눈다.
+            if (isSideBySide(context, scrolls: true))
+              Row(children: [
                 Expanded(
-                  child: _PresetChip(
-                    key: ValueKey('daily-goal-preset-${preset.goal}'),
-                    goal: preset.goal,
-                    label: preset.label,
-                    selected: preset.goal == goal,
-                    onTap: () => _set(preset.goal),
-                  ),
+                  child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: amount),
                 ),
-              ],
-            ]),
-            const SizedBox(height: 20),
-            FilledButton(
-              key: const ValueKey('daily-goal-save'),
-              onPressed: () => Navigator.pop(context, goal),
-              style: FilledButton.styleFrom(
-                backgroundColor: palette.accent,
-                foregroundColor: palette.onAccent,
-                minimumSize: const Size.fromHeight(54),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(AppRadius.lg)),
-              ),
-              child: Text(
-                  goal == widget.initialGoal
-                      ? '이대로 둘게요'
-                      : '하루 $goal$practiceCountUnit으로 정하기',
-                  style: context.texts.titleMedium
-                      .copyWith(color: palette.onAccent)),
-            ),
+                const SizedBox(width: 24),
+                Expanded(
+                  child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: choose),
+                ),
+              ])
+            else ...[
+              ...amount,
+              SizedBox(height: gap),
+              ...choose,
+            ],
           ],
         ),
       ),
@@ -219,6 +247,7 @@ class _DailyGoalSheetState extends State<DailyGoalSheet> {
 class _StepButton extends StatelessWidget {
   const _StepButton({
     super.key,
+    required this.label,
     required this.icon,
     required this.enabled,
     required this.onTap,
@@ -226,6 +255,9 @@ class _StepButton extends StatelessWidget {
     required this.onHoldEnd,
   });
 
+  /// 화면 읽기가 읽을 이름. 그림(−/+)뿐이라 이름이 없으면 무슨 단추인지 모른다
+  /// (손님 눈 목록 6 '도', 12-24 에뮬레이터).
+  final String label;
   final IconData icon;
   final bool enabled;
   final VoidCallback onTap;
@@ -235,26 +267,33 @@ class _StepButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = HomeTokens.of(context);
-    return GestureDetector(
-      onLongPressStart: enabled ? (_) => onHoldStart() : null,
-      onLongPressEnd: (_) => onHoldEnd(),
-      onLongPressCancel: onHoldEnd,
-      child: Material(
-        color: enabled
-            ? palette.surfaceAlt
-            : palette.surfaceAlt.withValues(alpha: 0.5),
-        shape: const CircleBorder(),
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: enabled ? onTap : null,
-          child: SizedBox(
-            width: 52,
-            height: 52,
-            child: Icon(icon,
-                size: 26,
-                color: enabled
-                    ? palette.primary
-                    : palette.muted.withValues(alpha: 0.5)),
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: label,
+      onTap: enabled ? onTap : null,
+      excludeSemantics: true,
+      child: GestureDetector(
+        onLongPressStart: enabled ? (_) => onHoldStart() : null,
+        onLongPressEnd: (_) => onHoldEnd(),
+        onLongPressCancel: onHoldEnd,
+        child: Material(
+          color: enabled
+              ? palette.surfaceAlt
+              : palette.surfaceAlt.withValues(alpha: 0.5),
+          shape: const CircleBorder(),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: enabled ? onTap : null,
+            child: SizedBox(
+              width: 52,
+              height: 52,
+              child: Icon(icon,
+                  size: 26,
+                  color: enabled
+                      ? palette.primary
+                      : palette.muted.withValues(alpha: 0.5)),
+            ),
           ),
         ),
       ),
@@ -324,6 +363,7 @@ class _PresetChip extends StatelessWidget {
       button: true,
       selected: selected,
       label: '$label, 하루 $goal$practiceCountUnit',
+      onTap: onTap,
       excludeSemantics: true,
       child: Material(
         color: selected ? palette.primary : palette.surfaceAlt,

@@ -49,7 +49,10 @@ class _User implements fb.User {
   Future<void> sendEmailVerification(
       [fb.ActionCodeSettings? actionCodeSettings]) async {
     _log.add('sendVerification $uid');
+    if (mailFails) throw fb.FirebaseAuthException(code: 'too-many-requests');
   }
+
+  bool mailFails = false;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -89,13 +92,26 @@ class _Auth implements FirebaseAuthService {
 
   @override
   Future<fb.UserCredential> signUpWithEmail(
-          {required String email, required String password}) =>
-      _signIn('auth.signUp $email');
+      {required String email, required String password}) async {
+    if (taken) {
+      _log.add('auth.signUp $email');
+      throw fb.FirebaseAuthException(code: 'email-already-in-use');
+    }
+    return _signIn('auth.signUp $email');
+  }
+
+  /// 그 이메일로 이미 계정이 있다.
+  bool taken = false;
+  bool wrongPassword = false;
 
   @override
   Future<fb.UserCredential> signInWithEmail(
-          {required String email, required String password}) =>
-      _signIn('auth.signIn $email');
+      {required String email, required String password}) async {
+    if (wrongPassword) {
+      throw fb.FirebaseAuthException(code: 'invalid-credential');
+    }
+    return _signIn('auth.signIn $email');
+  }
 
   @override
   Future<fb.UserCredential> signInWithCredential(
@@ -279,6 +295,7 @@ void main() {
         expect(user?.email, '');
         expect(user?.createdAt, isNotNull);
         expect(prefs.loadUser()?.displayName, '앵무');
+        expect(repo.createdAccount, isTrue);
       });
 
       test('문서가 있으면 안 만들고 서버 숫자를 쓴다', () async {
@@ -290,6 +307,7 @@ void main() {
         expect(user?.parrots, 40);
         expect(user?.crackers, 7);
         expect(prefs.loadUser()?.parrots, 40);
+        expect(repo.createdAccount, isFalse);
       });
 
       test('읽기가 터져도 로그인은 이어 가고, 만들기를 부르고, 남의 캐시는 안 쓴다', () async {
@@ -301,6 +319,7 @@ void main() {
         expect(_log, [...p.head, 'load u1', 'init u1 "a@b.c"']);
         expect(user?.id, 'u1');
         expect(user?.parrots, 0, reason: '전 사람의 패롯이 새면 안 된다');
+        expect(repo.createdAccount, isFalse, reason: '못 읽은 것이지 새 계정이 아니다');
       });
 
       // 네 경로의 꼬리를 _finishSocialSignIn 하나로 모았다(반복 307).
@@ -326,8 +345,8 @@ void main() {
       auth.signedIn = _User('u1', email: 'a@b.c');
       server.loads.addAll([null, const AppUser(id: 'u1', parrots: 0)]);
       final user = await repo.signInWithEmail(email: 'a@b.c', password: 'x');
-      expect(_log,
-          ['auth.signIn a@b.c', 'load u1', 'init u1 "a@b.c"', 'load u1']);
+      expect(
+          _log, ['auth.signIn a@b.c', 'load u1', 'init u1 "a@b.c"', 'load u1']);
       expect(user.id, 'u1');
     });
 
@@ -349,15 +368,15 @@ void main() {
     test('지금 동작: 읽기가 터지면 소셜과 달리 그대로 던지고 캐시에 안 적는다', () async {
       auth.signedIn = _User('u1', email: 'a@b.c');
       server.loads.add(StateError('timeout'));
-      await expectLater(
-          repo.signInWithEmail(email: 'a@b.c', password: 'x'), throwsStateError);
+      await expectLater(repo.signInWithEmail(email: 'a@b.c', password: 'x'),
+          throwsStateError);
       expect(_log.where((s) => s.startsWith('init')), isEmpty);
       expect(prefs.loadUser(), isNull);
     });
 
     test('사람 없는 자격이면 던진다', () async {
-      await expectLater(
-          repo.signInWithEmail(email: 'a@b.c', password: 'x'), throwsStateError);
+      await expectLater(repo.signInWithEmail(email: 'a@b.c', password: 'x'),
+          throwsStateError);
       expect(_log, ['auth.signIn a@b.c']);
     });
   });
@@ -383,9 +402,56 @@ void main() {
       expect(_log.where((s) => s.startsWith('sendVerification')), isEmpty);
     });
 
+    // 계정은 이미 만들어졌는데 '가입하지 못했어요'가 떴다(12-26).
+    test('인증 메일을 못 보내도 가입은 된다', () async {
+      auth.signedIn = _User('u1', email: 'a@b.c')..mailFails = true;
+      final user = await repo.signUpWithEmail(email: 'a@b.c', password: 'x');
+      expect(user.id, 'u1');
+      expect(prefs.loadUser()?.id, 'u1');
+    });
+
+    group('만든 바로 뒤에 끊겨 다시 누르면', () {
+      setUp(() {
+        auth
+          ..taken = true
+          ..current = _User('u1', email: 'A@b.c')
+          ..signedIn = _User('u1', email: 'a@b.c');
+      });
+
+      test('방금 만든 계정으로 이어 간다', () async {
+        final user = await repo.signUpWithEmail(email: 'a@b.c', password: 'x');
+        expect(user.id, 'u1');
+        expect(_log, [
+          'auth.signUp a@b.c',
+          'auth.signIn a@b.c',
+          'init u1 "a@b.c"',
+          'sendVerification u1'
+        ]);
+      });
+
+      final inUse = throwsA(isA<fb.FirebaseAuthException>()
+          .having((e) => e.code, 'code', 'email-already-in-use'));
+
+      test('비밀번호를 다르게 쳤으면 이미 있는 이메일이라고 한다', () async {
+        auth.wrongPassword = true;
+        await expectLater(
+            repo.signUpWithEmail(email: 'a@b.c', password: 'y'), inUse);
+      });
+
+      test('남의 이메일이면 들어가 보지도 않는다', () async {
+        for (final someone in [null, _User('u9', email: 'other@b.c')]) {
+          _log.clear();
+          auth.current = someone;
+          await expectLater(
+              repo.signUpWithEmail(email: 'a@b.c', password: 'x'), inUse);
+          expect(_log, ['auth.signUp a@b.c']);
+        }
+      });
+    });
+
     test('사람 없는 자격이면 던지고 문서를 안 만든다', () async {
-      await expectLater(
-          repo.signUpWithEmail(email: 'a@b.c', password: 'x'), throwsStateError);
+      await expectLater(repo.signUpWithEmail(email: 'a@b.c', password: 'x'),
+          throwsStateError);
       expect(_log, ['auth.signUp a@b.c']);
     });
   });
@@ -431,11 +497,11 @@ void main() {
   });
 
   test('소셜 네 경로는 꼬리를 한 함수에 맡긴다(반복 307)', () {
-    final code = File(
-            'lib/core/infrastructure/repositories/user_repository.dart')
-        .readAsLinesSync()
-        .where((l) => !l.trimLeft().startsWith('//'))
-        .join('\n');
+    final code =
+        File('lib/core/infrastructure/repositories/user_repository.dart')
+            .readAsLinesSync()
+            .where((l) => !l.trimLeft().startsWith('//'))
+            .join('\n');
     expect('return _finishSocialSignIn('.allMatches(code).length, 4);
     // 기본값 둘을 켜는 합치기는 그 함수 한 곳뿐이다.
     expect('createdAtDefaultsToNow: true'.allMatches(code).length, 1);

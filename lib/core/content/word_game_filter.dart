@@ -28,8 +28,10 @@ const List<int> wordGameCountOptions = [5, 10, 20];
 class WordGameFilter {
   const WordGameFilter({
     this.dueOnly = false,
+    this.missedOnly = false,
     this.levels = const {},
     this.count = wordGameQuestionCount,
+    this.topic = '',
   });
 
   /// 저장된 글에서 읽는다. 못 읽으면 조건 없음.
@@ -64,20 +66,36 @@ class WordGameFilter {
   /// 복습할 때가 된 단어만 낸다.
   final bool dueOnly;
 
+  /// 틀린 단어만 낸다([WordReview.isMissed]). [topic]처럼 단어 탭에서 보던 것으로
+  /// 열리므로 기기에 적어 두지 않는다.
+  final bool missedOnly;
+
   /// 낼 등급(Lv.1부터). 비어 있으면 모든 등급.
   final Set<int> levels;
 
   /// 한 판에 내는 문제 수. 짝 맞추기는 판 크기가 정해져 있어 따르지 않는다.
   final int count;
 
-  /// 거르는 것이 있는지. 문제 수는 거르는 것이 아니다.
-  bool get isActive => dueOnly || levels.isNotEmpty;
+  /// 이 주제의 단어만 낸다. 비어 있으면 모든 주제. 단어 탭에서 보던 주제로 열리므로
+  /// 기기에 적어 두지 않는다.
+  final String topic;
 
-  WordGameFilter copyWith({bool? dueOnly, Set<int>? levels, int? count}) =>
+  /// 거르는 것이 있는지. 문제 수는 거르는 것이 아니다.
+  bool get isActive =>
+      dueOnly || missedOnly || levels.isNotEmpty || topic.isNotEmpty;
+
+  WordGameFilter copyWith(
+          {bool? dueOnly,
+          bool? missedOnly,
+          Set<int>? levels,
+          int? count,
+          String? topic}) =>
       WordGameFilter(
         dueOnly: dueOnly ?? this.dueOnly,
+        missedOnly: missedOnly ?? this.missedOnly,
         levels: levels ?? this.levels,
         count: count ?? this.count,
+        topic: topic ?? this.topic,
       );
 
   /// [level]을 고른 등급에 넣거나 뺀다.
@@ -96,7 +114,9 @@ class WordGameFilter {
     if (!isActive) return words;
     return [
       for (final word in words)
-        if ((!dueOnly || dueIds.contains(word.id)) &&
+        if ((topic.isEmpty || word.topic == topic) &&
+            (!dueOnly || dueIds.contains(word.id)) &&
+            (!missedOnly || (reviews[word.id]?.isMissed ?? false)) &&
             (levels.isEmpty ||
                 levels.contains(wordGradeOf(reviews[word.id]).level)))
           word,
@@ -113,12 +133,14 @@ class WordGameFilter {
   bool operator ==(Object other) =>
       other is WordGameFilter &&
       other.dueOnly == dueOnly &&
+      other.missedOnly == missedOnly &&
       other.count == count &&
+      other.topic == topic &&
       setEquals(other.levels, levels);
 
   @override
-  int get hashCode =>
-      Object.hash(dueOnly, count, Object.hashAllUnordered(levels));
+  int get hashCode => Object.hash(
+      dueOnly, missedOnly, count, topic, Object.hashAllUnordered(levels));
 }
 
 /// [words]에 있는 등급을 낮은 것부터. 톱니바퀴가 이 등급만 칩으로 보인다.

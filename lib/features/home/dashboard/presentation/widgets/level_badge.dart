@@ -18,14 +18,15 @@ import 'package:parrokit/features/home/dashboard/presentation/widgets/level_tier
 class LevelBadge extends StatelessWidget {
   const LevelBadge({super.key, required this.level, required this.color});
 
-  final int level;
+  /// 아직 모르면 null. 'Lv.1'이라고 하면 쓰던 사람은 레벨이 사라진 줄 안다.
+  final int? level;
 
   /// 구간에 정한 색이 없을 때 쓰는 색.
   final Color color;
 
   /// 이 배지가 그리는 두 색(왼쪽 → 오른쪽). 테스트가 구간 색을 확인한다.
   (Color, Color) get colors =>
-      levelTierFor(level).colors ??
+      levelTierFor(level ?? 1).colors ??
       (color, Color.lerp(color, Colors.white, 0.3)!);
 
   @override
@@ -49,14 +50,14 @@ class LevelBadge extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-              isMaxParrotLevel(level)
+              isMaxParrotLevel(level ?? 1)
                   ? Icons.workspace_premium_rounded
                   : Icons.star_rounded,
               size: 15,
               color: Colors.white),
           const SizedBox(width: 3),
           Text(
-            'Lv.$level',
+            'Lv.${level ?? '–'}',
             style: const TextStyle(
               color: Colors.white,
               fontSize: 13,

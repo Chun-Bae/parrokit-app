@@ -1,5 +1,7 @@
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/core/content/cloud_write.dart';
+import 'package:parrokit/core/content/default_conversation_sentences.dart';
 import 'package:parrokit/core/content/my_sentence_store.dart';
 import 'package:parrokit/core/content/sentence_activity_store.dart';
 import 'package:parrokit/core/content/sentence_cloud_store.dart';
@@ -121,7 +123,8 @@ void main() {
       );
 
       final data =
-          (await firestore.collection('sentences').doc(before.id).get()).data()!;
+          (await firestore.collection('sentences').doc(before.id).get())
+              .data()!;
       expect(data['text'], 'Hello there');
       expect(data['pronunciation'], '헬로 데어');
       expect(data['translation'], '안녕하세요');
@@ -237,4 +240,160 @@ void main() {
       expect(await MySentenceStore.load('guest'), hasLength(1));
     });
   });
+
+  // 다른 앱에서 붙여 넣은 글(손님 눈 목록 3 '러', 12-24). 줄바꿈이 든 채
+  // 저장돼 목록에서 두 줄로 끊겨 보였고, 줄바꿈 하나 차이로 같은 문장이 따로
+  // 들어갔다.
+  group('붙여 넣은 글 다듬기', () {
+    setUp(() {
+      SharedPreferences.setMockInitialValues({});
+      MySentenceStore.cloud = null;
+    });
+
+    test('줄바꿈·이어진 빈칸을 한 줄로 다듬어 넣는다', () async {
+      await MySentenceStore.add('guest',
+          language: '영어',
+          text: 'Line one\n  line two\n',
+          translation: '첫 줄\n둘째 줄',
+          pronunciation: '라인\t원');
+
+      final saved = (await MySentenceStore.load('guest')).single;
+      expect(saved.text, 'Line one line two');
+      expect(saved.translation, '첫 줄 둘째 줄');
+      expect(saved.pronunciation, '라인 원');
+    });
+
+    test('줄바꿈만 다른 같은 문장은 또 넣지 않는다', () async {
+      expect(
+          await MySentenceStore.add('guest',
+              language: '영어', text: 'Line one line two'),
+          isTrue);
+      expect(
+          await MySentenceStore.add('guest',
+              language: '영어', text: 'Line one\nline two'),
+          isFalse);
+    });
+
+    test('고칠 때도 다듬는다', () async {
+      await MySentenceStore.add('guest', language: '영어', text: 'Before');
+      final id = (await MySentenceStore.load('guest')).single.id;
+
+      await MySentenceStore.update('guest', id,
+          text: 'After\nedit', language: '영어', translation: '고친\n뒤');
+
+      final saved = (await MySentenceStore.load('guest')).single;
+      expect(saved.text, 'After edit');
+      expect(saved.translation, '고친 뒤');
+    });
+
+    test('한꺼번에 넣을 때도 다듬고, 다듬으면 같아지는 것은 한 번만 넣는다', () async {
+      DefaultConversationSentence item(String text) =>
+          DefaultConversationSentence(
+            id: '',
+            language: '영어',
+            text: text,
+            translation: '',
+            pronunciation: '',
+            topic: '내 문장',
+          );
+
+      final added = await MySentenceStore.addMany(
+          'guest', [item('Same\nline'), item('Same line'), item('Other')]);
+
+      expect(added, 2);
+      expect([for (final s in await MySentenceStore.load('guest')) s.text],
+          ['Same line', 'Other']);
+    });
+  });
+
+  // 문장 가져오기는 한 문장마다 내 문장을 서버에서 모두 다시 읽어, 30개에
+  // 18초가 걸렸다(12-26, 손님 눈 목록 37 '레2').
+  group('파일을 나눠 넣기', () {
+    DefaultConversationSentence item(String text, {String language = '영어'}) =>
+        DefaultConversationSentence(
+          id: '',
+          language: language,
+          text: text,
+          translation: '',
+          pronunciation: '',
+          topic: '내 문장',
+        );
+
+    tearDown(() => MySentenceStore.cloud = null);
+
+    test('내 문장은 처음 한 번만 읽고, 넣은 id를 차례대로 돌려준다', () async {
+      final cloud = _CountsReads(FakeFirebaseFirestore());
+      MySentenceStore.cloud = cloud;
+      await cloud.add('u1', language: '영어', text: 'Here');
+      cloud.reads = 0;
+      final before = SentenceActivityStore.revision.value;
+
+      final seen = await MySentenceStore.keysNow('u1');
+      final first = await MySentenceStore.addPart('u1',
+          [item('Here'), item('New\nline'), item('New line'), item(' ')], seen);
+      final second = await MySentenceStore.addPart(
+          'u1', [item('New line'), item('New line', language: '일본어')], seen);
+
+      expect(cloud.reads, 1);
+      expect(SentenceActivityStore.revision.value, before,
+          reason: '다 넣고 부르는 쪽이 한 번 올린다');
+      final saved = {
+        for (final s in await MySentenceStore.load('u1')) s.id: s,
+      };
+      expect(saved, hasLength(3));
+      expect(first, [null, isNotNull, null, null]);
+      expect(saved[first[1]]!.text, 'New line');
+      expect(second.first, isNull);
+      expect(saved[second.last]!.language, '일본어');
+    });
+
+    test('서버가 거절한 묶음은 다시 넣을 수 있다', () async {
+      final cloud = _CountsReads(FakeFirebaseFirestore())..refuse = true;
+      MySentenceStore.cloud = cloud;
+      final seen = await MySentenceStore.keysNow('u1');
+      await expectLater(MySentenceStore.addPart('u1', [item('Again')], seen),
+          throwsA(anything));
+      cloud.refuse = false;
+      expect(await MySentenceStore.addPart('u1', [item('Again')], seen),
+          [isNotNull]);
+    });
+
+    test('로그인하지 않아도 넣은 id를 돌려주고, 그 id로 되돌린다', () async {
+      final seen = await MySentenceStore.keysNow('guest');
+      final ids = await MySentenceStore.addPart(
+          'guest', [item('One'), item('One'), item('Two')], seen);
+      expect(ids, [isNotNull, null, isNotNull]);
+      await MySentenceStore.removeMany('guest', {...ids.nonNulls});
+      expect(await MySentenceStore.load('guest'), isEmpty);
+    });
+  });
+}
+
+/// 내 문장을 서버에서 몇 번 읽었는지 센다.
+class _CountsReads extends SentenceCloudStore {
+  _CountsReads(FakeFirebaseFirestore firestore) : super(firestore: firestore);
+
+  int reads = 0;
+  bool refuse = false;
+
+  @override
+  Future<List<DefaultConversationSentence>> load(String ownerId) {
+    reads++;
+    return super.load(ownerId);
+  }
+
+  @override
+  Future<Set<String>> textsIn(String ownerId, String language,
+      {bool cached = false}) {
+    reads++;
+    return super.textsIn(ownerId, language, cached: cached);
+  }
+
+  @override
+  Future<List<String>> putAll(
+          String ownerId, List<DefaultConversationSentence> items,
+          {Duration wait = cloudBulkWriteWait}) async =>
+      refuse
+          ? throw StateError('denied')
+          : super.putAll(ownerId, items, wait: wait);
 }

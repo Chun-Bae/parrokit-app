@@ -12,12 +12,13 @@
 //
 // 다음 쪽을 실제로 읽는 것은 못 묶는다: fake_cloud_firestore는 내림차순 `startAfter([Timestamp])`에
 // 빈 결과를 돌려준다(재 봄). 실제 Firestore와 다른 가짜의 한계다.
-// - 사용자 id가 비면 빈 쪽, 저장소가 넘어져도 빈 쪽(던지지 않는다)
+// - 사용자 id가 비면 빈 쪽, 저장소가 넘어지면 던진다(화면이 '못 불러왔다'고 말한다)
 //
 // 실행: flutter test test/features/community/activity/data/repositories/activity_scraps_paging_test.dart
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/core/shared/utils/network_error.dart';
 import 'package:parrokit/features/community/activity/data/repositories/activity_repository_impl.dart';
 import 'package:parrokit/features/community/activity/domain/entities/activity_item.dart';
 import 'package:parrokit/features/community/shell/data/community_collections.dart';
@@ -137,11 +138,14 @@ void main() {
     expect(page.items, isEmpty);
   });
 
-  test('저장소가 넘어져도 던지지 않고 빈 쪽', () async {
+  // 전에는 빈 쪽을 돌려줘서, 못 읽은 것이 '아직 작성한 글이 없어요'가 됐다
+  // (손님 눈 목록 28 '포2').
+  test('저장소가 넘어지면 빈 쪽이 아니라 던진다', () async {
     final broken = ActivityRepositoryImpl(firestore: _Broken());
-    final page = await broken.getActivities(
-        userId: 'me', boardType: 'board', activityType: scrapedActivity);
-    expect(page.items, isEmpty);
-    expect(page.hasMore, isFalse);
+    await expectLater(
+      broken.getActivities(
+          userId: 'me', boardType: 'board', activityType: scrapedActivity),
+      throwsA(predicate(looksOffline)),
+    );
   });
 }

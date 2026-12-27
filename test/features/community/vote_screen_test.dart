@@ -292,6 +292,20 @@ void main() {
       expect(inCard('open2', find.text('67%')), findsOneWidget);
     });
 
+    // 전에는 고르는 단추가 그대로 떠서, 참여하지 않은 사람은 결과를 볼 길이 없고
+    // 누르면 끝난 뒤에도 표가 들어갔다(손님 눈 목록 40 '차3').
+    testWidgets('마감된 투표는 참여하지 않았어도 결과로 보이고 고를 수 없다', (tester) async {
+      await open(tester, on: _closed);
+      expect(inCard('done1', find.text('67%')), findsOneWidget);
+      expect(inCard('done1', find.text('33%')), findsOneWidget);
+      expect(inCard('done1', find.text('마감 지남')), findsOneWidget);
+
+      await tester.tap(find.text('done1-가'));
+      await tester.pumpAndSettle();
+      expect(find.text(voteConfirmTitle), findsNothing);
+      expect(votes(), isEmpty);
+    });
+
     testWidgets('로그인하지 않았으면 진행 중인 것은 다 보이고 참여함은 빈다', (tester) async {
       user.user = null;
       await open(tester, on: _random);

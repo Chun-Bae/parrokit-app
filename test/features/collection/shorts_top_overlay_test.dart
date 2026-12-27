@@ -111,4 +111,17 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('비즈니스 이메일'), findsOneWidget);
   });
+
+  testWidgets('태그가 넷을 넘으면 나머지는 수만 적는다', (tester) async {
+    await tester.pumpWidget(_wrap(const ShortsTopOverlay(
+      index: 0,
+      total: 3,
+      title: '카페 주문',
+      tagNames: ['a', 'b', 'c', 'd', 'e', 'f', 'g'],
+    )));
+    expect(find.text('d'), findsOneWidget);
+    expect(find.text('e'), findsNothing);
+    expect(find.text('3'), findsOneWidget);
+    expect(find.byIcon(Icons.add_rounded), findsOneWidget);
+  });
 }

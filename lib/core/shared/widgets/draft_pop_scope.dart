@@ -32,9 +32,17 @@ Future<bool> confirmDiscardDraft(BuildContext context) async {
 ///
 /// 저장에 성공해 닫을 때는 Navigator.pop을 바로 부른다(이 확인을 거치지 않는다).
 class DraftPopScope extends StatelessWidget {
-  const DraftPopScope({super.key, required this.hasDraft, required this.child});
+  const DraftPopScope({
+    super.key,
+    required this.hasDraft,
+    this.onDiscard,
+    required this.child,
+  });
 
   final bool hasDraft;
+
+  /// '버리기'를 골랐다. 화면이 닫히기 전에 부른다.
+  final VoidCallback? onDiscard;
   final Widget child;
 
   @override
@@ -44,7 +52,9 @@ class DraftPopScope extends StatelessWidget {
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
         final navigator = Navigator.of(context);
-        if (await confirmDiscardDraft(context)) navigator.pop();
+        if (!await confirmDiscardDraft(context)) return;
+        onDiscard?.call();
+        navigator.pop();
       },
       child: child,
     );

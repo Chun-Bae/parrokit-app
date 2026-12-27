@@ -8,6 +8,7 @@
 //
 // 실행: flutter test test/features/collection/swipe_action_gesture_test.dart
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/features/collection/library/presentation/widgets/swipe_action_tile.dart';
 
@@ -52,6 +53,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(isOpen(), isFalse);
     expect(changes, [true, false]);
+  });
+
+  // 줄 높이가 화소에 딱 맞지 않으면 닫힌 줄 사이로 빨간 '지우기'가 가늘게
+  // 비쳤다(12-26 에뮬레이터). 닫혀 있으면 아예 그리지 않는다.
+  testWidgets('닫혀 있으면 뒤의 단추를 그리지 않고, 열리면 그린다', (tester) async {
+    await pump(tester);
+    double shown() => tester
+        .widget<Opacity>(
+            find.ancestor(of: find.text('지우기'), matching: find.byType(Opacity)))
+        .opacity;
+    expect(shown(), 0);
+    final semantics = tester.ensureSemantics();
+    expect(find.bySemanticsLabel('지우기'), findsOneWidget,
+        reason: '화면 읽기는 닫혀 있어도 닿는다');
+    semantics.dispose();
+
+    key.currentState!.open();
+    await tester.pumpAndSettle();
+    expect(shown(), 1);
+    key.currentState!.close();
+    await tester.pumpAndSettle();
+    expect(shown(), 0);
   });
 
   testWidgets('천천히 밀면 절반을 넘겼을 때만 열린다', (tester) async {
@@ -124,5 +147,108 @@ void main() {
     await pump(tester);
     expect(await releaseAfter(tester, 79), -79);
     expect(isOpen(), isFalse);
+  });
+
+  // 숨은 단추들도 Tab이 들르는 자리다. 전에는 초점이 화면에서 사라졌고, 그 상태로
+  // Enter를 누르면 보이지 않는 '지우기'·'공유'가 눌렸다(손님 눈 목록 11 '스',
+  // 12-24 에뮬레이터).
+  group('자판 초점', () {
+    late List<String> pressed;
+    late GlobalKey<SwipeActionTileState> tileKey;
+
+    Future<void> pumpList(WidgetTester tester) async {
+      pressed = [];
+      tileKey = GlobalKey<SwipeActionTileState>();
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Column(children: [
+            SwipeActionTile(
+              key: tileKey,
+              actionWidth: 160,
+              actions: [
+                Expanded(
+                    child: TextButton(
+                        onPressed: () => pressed.add('공유'),
+                        child: const Text('공유'))),
+                Expanded(
+                    child: TextButton(
+                        onPressed: () => pressed.add('지우기'),
+                        child: const Text('지우기'))),
+              ],
+              child: InkWell(
+                  onTap: () => pressed.add('줄'),
+                  child: const SizedBox(
+                      height: 64, width: double.infinity, child: Text('줄'))),
+            ),
+            TextButton(
+                onPressed: () => pressed.add('다음'), child: const Text('다음')),
+          ]),
+        ),
+      ));
+    }
+
+    Future<void> tab(WidgetTester tester) async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+    }
+
+    bool open() => tileKey.currentState!.isOpen;
+
+    testWidgets('숨은 단추에 초점이 오면 줄을 열어 보이고, 떠나면 닫는다', (tester) async {
+      await pumpList(tester);
+      await tab(tester); // 줄
+      expect(open(), isFalse);
+
+      await tab(tester); // 공유
+      expect(open(), isTrue, reason: '초점 있는 단추가 보여야 한다');
+      await tab(tester); // 지우기 - 같은 줄 안이라 그대로 열려 있다
+      expect(open(), isTrue);
+
+      await tab(tester); // 다음 단추로 떠남
+      expect(open(), isFalse);
+      expect(pressed, isEmpty, reason: 'Tab만으로는 아무것도 눌리지 않는다');
+    });
+
+    testWidgets('손으로 밀어 연 줄은 초점이 지나가도 닫지 않는다', (tester) async {
+      await pumpList(tester);
+      await tester.fling(
+          find.byType(SwipeActionTile), const Offset(-60, 0), 1000);
+      await tester.pumpAndSettle();
+      expect(open(), isTrue);
+
+      await tab(tester);
+      await tab(tester);
+      await tab(tester);
+      await tab(tester); // 줄을 떠남
+      expect(open(), isTrue);
+    });
+
+    // 단추들은 색을 가득 칠한 칸이라 초점이 와도 셋이 똑같아 보였다. 무엇이
+    // 눌릴지 모른 채 Enter를 누르게 됐다(손님 눈 목록 13 '디', 12-24 에뮬레이터).
+    testWidgets('초점이 온 단추에만 흰 띠를 두른다', (tester) async {
+      BoxDecoration ringOf(String label) => tester
+          .widget<DecoratedBox>(find
+              .ancestor(
+                  of: find.text(label),
+                  matching: find.byWidgetPredicate((w) =>
+                      w is DecoratedBox &&
+                      w.position == DecorationPosition.foreground))
+              .first)
+          .decoration as BoxDecoration;
+
+      await pumpList(tester);
+      await tab(tester); // 줄
+      expect(ringOf('공유').border, isNull);
+      expect(ringOf('지우기').border, isNull);
+
+      await tab(tester); // 공유
+      expect((ringOf('공유').border! as Border).top.color, Colors.white);
+      expect(ringOf('지우기').border, isNull);
+
+      await tab(tester); // 지우기
+      expect(ringOf('공유').border, isNull);
+      expect((ringOf('지우기').border! as Border).top.color, Colors.white);
+      expect(pressed, isEmpty);
+    });
   });
 }

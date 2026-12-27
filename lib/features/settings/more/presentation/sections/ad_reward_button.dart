@@ -91,7 +91,8 @@ class _AdRewardButtonState extends State<AdRewardButton> {
     if (lastMs == null) return;
     final elapsed = DateTime.now().millisecondsSinceEpoch - lastMs;
     final remainingMs = _cooldown.inMilliseconds - elapsed;
-    if (remainingMs > 0) {
+    // 폰 시계를 뒤로 돌리면 지난 시간이 음수다. 기다림이 하루로 늘지 않게 한다.
+    if (elapsed >= 0 && remainingMs > 0) {
       _startTimer(Duration(milliseconds: remainingMs));
     }
   }

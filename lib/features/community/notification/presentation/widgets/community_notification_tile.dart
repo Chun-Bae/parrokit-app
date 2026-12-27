@@ -9,10 +9,14 @@ class CommunityNotificationTile extends StatelessWidget {
   final CommunityNotificationItem item;
   final VoidCallback onTap;
 
+  /// 이 알림 하나를 지운다. 없으면 단추를 그리지 않는다.
+  final VoidCallback? onDelete;
+
   const CommunityNotificationTile({
     super.key,
     required this.item,
     required this.onTap,
+    this.onDelete,
   });
 
   @override
@@ -24,69 +28,82 @@ class CommunityNotificationTile extends StatelessWidget {
       color: item.isRead
           ? colorScheme.surface
           : colorScheme.primary.withValues(alpha: 0.04),
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 12, 16),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              _buildLeadingIcon(colorScheme),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+      child: Semantics(
+          button: true,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding:
+                  EdgeInsets.fromLTRB(16, 16, onDelete == null ? 12 : 0, 16),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  _buildLeadingIcon(colorScheme),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Text(
-                            item.title.isEmpty
-                                ? '새 알림'
-                                : displayNotificationTitle(
-                                    item.title, item.boardType),
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: item.isRead
-                                  ? FontWeight.w500
-                                  : FontWeight.w700,
-                              color: colorScheme.onSurface,
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                item.title.isEmpty
+                                    ? '새 알림'
+                                    : displayNotificationTitle(
+                                        item.title, item.boardType),
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: item.isRead
+                                      ? FontWeight.w500
+                                      : FontWeight.w700,
+                                  color: colorScheme.onSurface,
+                                ),
+                              ),
                             ),
-                          ),
+                            const SizedBox(width: 8),
+                            _UnreadDot(isRead: item.isRead),
+                          ],
                         ),
-                        const SizedBox(width: 8),
-                        _UnreadDot(isRead: item.isRead),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      displayNotificationBody(item.body, item.boardType),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                        height: 1.4,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        CommunityNotificationChip(boardType: item.boardType),
-                        const Spacer(),
+                        const SizedBox(height: 8),
                         Text(
-                          _formatRelativeTime(item.createdAt),
-                          style: theme.textTheme.labelMedium?.copyWith(
+                          displayNotificationBody(item.body, item.boardType),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium?.copyWith(
                             color: colorScheme.onSurfaceVariant,
+                            height: 1.4,
                           ),
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            CommunityNotificationChip(
+                                boardType: item.boardType),
+                            const Spacer(),
+                            Text(
+                              _formatRelativeTime(item.createdAt),
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
-                  ],
-                ),
+                  ),
+                  // 하나만 지우려면 줄을 옆으로 밀어야만 했다(손님 눈 목록 32 '으2').
+                  if (onDelete != null)
+                    IconButton(
+                      key: ValueKey('delete-notification-${item.id}'),
+                      tooltip: '이 알림 지우기',
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                      color: colorScheme.onSurfaceVariant,
+                      onPressed: onDelete,
+                    ),
+                ],
               ),
-            ],
-          ),
-        ),
-      ),
+            ),
+          )),
     );
   }
 
@@ -164,12 +181,15 @@ class _UnreadDot extends StatelessWidget {
     }
 
     final colorScheme = Theme.of(context).colorScheme;
-    return Container(
-      width: 8,
-      height: 8,
-      decoration: BoxDecoration(
-        color: colorScheme.primary,
-        shape: BoxShape.circle,
+    return Semantics(
+      label: unreadNotificationMark,
+      child: Container(
+        width: 8,
+        height: 8,
+        decoration: BoxDecoration(
+          color: colorScheme.primary,
+          shape: BoxShape.circle,
+        ),
       ),
     );
   }

@@ -17,18 +17,24 @@ void main() {
     expect(
         code.contains('showInterstitialAd();\n      ad.recordAdShown();'),
         isFalse);
+    // 못 띄웠으면 2분 쉬기를 시작하지 않는다(안드로이드 점검 220번).
+    expect(code, contains('if (shown) ad.recordAdShown();'));
   });
 
   test('AdService는 닫힘을 알려 준다', () {
     final code = _read('lib/core/infrastructure/services/ad_service.dart');
-    expect(code, contains('void showInterstitialAd({VoidCallback? onClosed})'));
+    expect(code, contains('bool showInterstitialAd({VoidCallback? onClosed})'));
     // 준비된 광고가 없어 그냥 지나갈 때도 알려야 멈춤이 풀린다.
     expect(code, contains('''    if (ad == null) {
       load();
       onClosed?.call();
-      return;
+      return false;
     }'''));
-    // 닫힘·실패 둘 다에서 알린다.
-    expect('onClosed?.call();'.allMatches(code).length, greaterThanOrEqualTo(3));
+    // 닫힘·실패 둘 다에서 알린다. 한 번만 알리는 것은 ad_service_closing_test가
+    // 실제로 돌려 본다.
+    final show = code.substring(code.indexOf('bool show({VoidCallback? onClosed})'),
+        code.indexOf('class _RewardedAdController'));
+    expect('        closed();'.allMatches(show).length, 2);
+    expect(show, contains('onClosed?.call();\n      load();'));
   });
 }

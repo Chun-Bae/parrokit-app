@@ -3,7 +3,9 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/core/shared/widgets/keyboard_focus_ring.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/features/community/shared/presentation/widgets/comment_reply_button.dart';
 
@@ -65,4 +67,64 @@ void main() {
       expect(code, isNot(contains("tooltip: '답글 쓰기'")), reason: path);
     }
   });
+
+  // 전에는 `GestureDetector`라 Tab이 '답글 쓰기'를 건너뛰었다(손님 눈 목록 16 '레',
+  // 12-24 에뮬레이터).
+  testWidgets('Tab이 서고 띠가 보이며, Enter로 누른다', (tester) async {
+    var taps = 0;
+    await tester.pumpWidget(_wrap(CommentReplyButton(
+      onTap: () => taps++,
+      color: Colors.black,
+    )));
+    expect(_ringOf(tester, find.text('답글 쓰기')).border, isNull);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(_ringOf(tester, find.text('답글 쓰기')).border, isNotNull);
+    expect(taps, 0, reason: 'Tab만으로는 눌리지 않는다');
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(taps, 1);
+  });
+
+  // 여백 없이 글자와 그림만 있는 단추라, 띠를 가장자리에 그리면 글자 위에 겹쳤다
+  // (같은 날 에뮬레이터).
+  testWidgets('띠는 글자 바깥에 그리고, 자리는 그대로다', (tester) async {
+    await tester.pumpWidget(_wrap(Align(
+      alignment: Alignment.topLeft,
+      child: Padding(
+        padding: const EdgeInsets.all(40),
+        child: CommentReplyButton(onTap: () {}, color: Colors.black),
+      ),
+    )));
+    final button = tester.getRect(find.byType(InkWell));
+    final ring = tester.getRect(find
+        .descendant(
+            of: find.byType(KeyboardFocusRing),
+            matching: find.byWidgetPredicate((w) =>
+                w is DecoratedBox &&
+                w.position == DecorationPosition.foreground))
+        .first);
+    expect(ring.left, lessThan(button.left));
+    expect(ring.top, lessThan(button.top));
+    expect(ring.right, greaterThan(button.right));
+    expect(ring.bottom, greaterThan(button.bottom));
+    // 단추가 차지하는 자리는 띠와 상관없다.
+    expect(tester.getTopLeft(find.byType(CommentReplyButton)),
+        const Offset(40, 40));
+    expect(tester.getSize(find.byType(CommentReplyButton)), button.size);
+  });
 }
+
+BoxDecoration _ringOf(WidgetTester tester, Finder inside) => tester
+    .widget<DecoratedBox>(find
+        .descendant(
+            of: find
+                .ancestor(of: inside, matching: find.byType(KeyboardFocusRing))
+                .first,
+            matching: find.byWidgetPredicate((w) =>
+                w is DecoratedBox &&
+                w.position == DecorationPosition.foreground))
+        .first)
+    .decoration as BoxDecoration;

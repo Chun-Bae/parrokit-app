@@ -7,6 +7,7 @@ import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/features/community/notification/presentation/providers/community_notification_provider.dart';
 import 'package:parrokit/features/community/notification/presentation/sections/community_notification_list_section.dart';
+import 'package:parrokit/features/community/notification/presentation/utils/notification_text.dart';
 import 'package:parrokit/features/community/shared/presentation/widgets/community_options_sheet.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 
@@ -96,8 +97,10 @@ class _CommunityNotificationScreenState
           ),
           body: Column(
             children: [
-              _NotificationSummaryBar(provider: provider),
-              if (provider.errorMessage != null)
+              // 못 불러왔으면 '0개'도, 같은 말을 하는 빨간 띠도 두지 않는다.
+              if (!provider.loadFailed)
+                _NotificationSummaryBar(provider: provider),
+              if (provider.errorMessage != null && !provider.loadFailed)
                 Container(
                   width: double.infinity,
                   padding:
@@ -220,7 +223,7 @@ class _NotificationSummaryBar extends StatelessWidget {
       child: Row(
         children: [
           Text(
-            '읽지 않은 알림 ${provider.unreadCount}개',
+            unreadNotificationsLabel(provider.unreadCount),
             style: theme.textTheme.labelLarge?.copyWith(
               color: colorScheme.onSurface,
               fontWeight: FontWeight.w700,

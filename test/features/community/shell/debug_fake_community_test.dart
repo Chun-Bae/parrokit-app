@@ -76,15 +76,14 @@ void main() {
     // 채택 답변은 해결된 질문에만 있다(목록의 '답변 대기중'과 맞춘다).
     final waiting = questions.firstWhere((p) => p.questionStatus == 'waiting');
     await provider.fetchComments(waiting.id, currentUserId: 'u1');
-    expect(provider.currentPostComments.where((c) => c.isAccepted), isEmpty);
+    expect(provider.commentsOf(waiting.id).where((c) => c.isAccepted), isEmpty);
     final q = questions.firstWhere((p) => p.questionStatus == 'resolved').id;
     await provider.fetchComments(q, currentUserId: 'u1');
     // 405에서 지운 댓글을 하나 더 넣었다(지운 댓글 표시 확인용).
-    expect(provider.currentPostComments, hasLength(4));
+    expect(provider.commentsOf(q), hasLength(4));
+    expect(provider.commentsOf(q).where((c) => c.isAccepted), hasLength(1));
     expect(
-        provider.currentPostComments.where((c) => c.isAccepted), hasLength(1));
-    expect(provider.currentPostComments.where((c) => c.parentId != null),
-        hasLength(1));
+        provider.commentsOf(q).where((c) => c.parentId != null), hasLength(1));
     expect(fakeCommunityComments('real-post'), isEmpty);
     expect(firestore.dump(), FakeFirebaseFirestore().dump());
   });

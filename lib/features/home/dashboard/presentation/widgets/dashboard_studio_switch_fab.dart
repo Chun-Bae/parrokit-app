@@ -48,7 +48,10 @@ class _DashboardStudioSwitchFabState extends State<DashboardStudioSwitchFab> {
       duration: _animationDuration,
       curve: Curves.easeInOutCubic,
       height: 64,
-      width: 312,
+      // 넓으면 312, 자리가 모자라면 줄어든다. 전에는 늘 312라, 옆에 챗봇 단추가
+      // 붙는 음성 만들기 화면에서 너비 360dp 폰이면 한 줄이 화면보다 넓어져
+      // 챗봇 단추가 오른쪽 밖으로 잘렸다(손님 눈 목록 13 '기', 12-24 에뮬레이터).
+      constraints: const BoxConstraints(maxWidth: studioSwitchMaxWidth),
       decoration: BoxDecoration(
         color: surface,
         borderRadius: BorderRadius.circular(AppRadius.full),
@@ -147,41 +150,55 @@ class _StudioSwitchItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Expanded(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadius.full),
-        child: Center(
-          child: AnimatedScale(
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeInOut,
-            scale: isSelected ? 1.04 : 1.0,
-            child: AnimatedOpacity(
-              duration: const Duration(milliseconds: 180),
-              opacity: isSelected ? 1 : 0.78,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    icon,
-                    size: 18,
-                    color: isSelected ? selectedText : unselectedText,
+      child: Semantics(
+          button: true,
+          selected: isSelected,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(AppRadius.full),
+            child: Center(
+              child: AnimatedScale(
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeInOut,
+                scale: isSelected ? 1.04 : 1.0,
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 180),
+                  opacity: isSelected ? 1 : 0.78,
+                  // 칸이 좁아지면 이름을 꺾거나 넘치게 두지 않고 줄인다.
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            icon,
+                            size: 18,
+                            color: isSelected ? selectedText : unselectedText,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            title,
+                            style: context.texts.labelMedium.copyWith(
+                                color:
+                                    isSelected ? selectedText : unselectedText,
+                                letterSpacing: 0.1),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                  const SizedBox(width: 6),
-                  Text(
-                    title,
-                    style: context.texts.labelMedium.copyWith(
-                        color: isSelected ? selectedText : unselectedText,
-                        letterSpacing: 0.1),
-                  ),
-                ],
+                ),
               ),
             ),
-          ),
-        ),
-      ),
+          )),
     );
   }
 }
+
+/// 바꾸개의 가장 넓은 너비. 자리가 넉넉하면 이 너비다.
+const double studioSwitchMaxWidth = 312;
 
 /// 선택 표시를 둘 가로 위치(-1 왼쪽 끝 ~ 1 오른쪽 끝).
 ///

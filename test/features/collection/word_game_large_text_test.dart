@@ -36,7 +36,13 @@ const _screens = [
   // 더했다 - 전에는 375보다 좁은 화면을 본 적이 없었다).
   ('흔한 안드로이드 폰(바닥 시트)', Size(360, 640)),
   ('가장 작은 폰(바닥 시트)', Size(320, 568)),
+  // 가로로 눕힌 폰. 문제와 답을 양옆에 둔다(12-25).
+  ('가로로 눕힌 폰(바닥 시트)', Size(914, 411)),
+  ('가로로 눕힌 낮은 폰(바닥 시트)', Size(640, 360)),
 ];
+
+/// 그 화면에 뜨는 자판의 높이. 눕힌 폰의 자판은 낮다.
+double _keyboardOf(Size screen) => screen.height < 480 ? 200 : 300;
 
 // 앱이 받는 가장 긴 글(`wordMaxLength`·`meaningMaxLength`·`exampleMaxLength`).
 // 띄어쓰기가 없는 것과 있는 것을 섞는다 - 띄어쓰기가 없으면 줄이 글자
@@ -313,7 +319,7 @@ void main() {
               ],
               onWrongAnswer: (_) {},
             ),
-            keyboard: 300);
+            keyboard: _keyboardOf(screen));
         for (var i = 0; i < 2; i++) {
           await tapKey(tester, 'word-game-hint-button');
           await tester.enterText(find.byKey(const ValueKey('word-game-input')),
@@ -430,7 +436,7 @@ void main() {
                   say: _longWord),
             ],
           ),
-          keyboard: 300,
+          keyboard: _keyboardOf(screen),
         );
 
         await tester.enterText(

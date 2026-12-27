@@ -206,8 +206,10 @@ void main() {
     final xml = String.fromCharCodes(sheet.content as List<int>);
     expect(RegExp(r'<row r="(-?\d+)">').allMatches(xml).map((m) => m[1]),
         ['1', '2']);
-    expect(RegExp(r'<c r="([A-Z]+-?\d+)"').allMatches(xml).map((m) => m[1]),
-        ['A1', 'B1', 'C1', 'D1', 'A2', 'B2', 'C2', 'D2']);
+    expect(RegExp(r'<c r="([A-Z]+-?\d+)"').allMatches(xml).map((m) => m[1]), [
+      for (final row in [1, 2])
+        for (final column in 'ABCDEF'.split('')) '$column$row'
+    ]);
   });
 
   // 칸 자리의 열 글자는 A가 0번이다. 머리글과 값 줄이 같은 꼴이면 열 번호가 통째로

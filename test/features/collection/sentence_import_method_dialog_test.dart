@@ -71,6 +71,59 @@ void main() {
     expect(result?.url, 'https://example.com/a.csv');
   });
 
+  // 주소를 비우거나 http로 적으면 창이 닫히고 알림만 떴다. 메뉴를 다시 열고
+  // 주소를 처음부터 다시 적어야 했다(손님 눈 목록 8 '누', 12-24 에뮬레이터).
+  testWidgets('쓸 수 없는 주소면 창을 닫지 않고 주소 칸 아래에 까닭을 적는다', (tester) async {
+    var closed = false;
+    SentenceImportSource? result;
+    await openDialog(tester, (value) {
+      closed = true;
+      result = value;
+    });
+    final input = find.byKey(const ValueKey('url-import-input'));
+    final confirm = find.byKey(const ValueKey('url-import-confirm'));
+
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(closed, isFalse);
+    expect(find.text('주소를 적어 주세요.'), findsOneWidget);
+
+    await tester.enterText(input, 'http://example.com/a.csv');
+    await tester.pump();
+    expect(find.text('주소를 적어 주세요.'), findsNothing, reason: '고쳐 적으면 지운다');
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(closed, isFalse);
+    expect(find.text('https 주소만 쓸 수 있어요.'), findsOneWidget);
+
+    // 적어 둔 주소는 그대로 남아 고치기만 하면 된다.
+    expect(find.text('http://example.com/a.csv'), findsOneWidget);
+    await tester.enterText(input, 'https://example.com/a.csv');
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(closed, isTrue);
+    expect(result?.url, 'https://example.com/a.csv');
+  });
+
+  testWidgets('미리 준 주소가 주소 칸에 적혀 있다', (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+        home: Scaffold(
+            body: SentenceImportMethodDialog(
+                initialUrl: 'https://example.com/old.csv'))));
+    expect(find.text('https://example.com/old.csv'), findsOneWidget);
+  });
+
+  test('주소 칸의 까닭', () {
+    expect(sentenceImportUrlProblem(''), '주소를 적어 주세요.');
+    expect(sentenceImportUrlProblem('   '), '주소를 적어 주세요.');
+    expect(sentenceImportUrlProblem('abc'), 'https 주소만 쓸 수 있어요.');
+    expect(sentenceImportUrlProblem('https://example.com/a.csv'), isNull);
+    expect(
+        sentenceImportUrlProblem(
+            'https://docs.google.com/spreadsheets/d/abc123/edit#gid=0'),
+        isNull);
+  });
+
   testWidgets('옆으로 넘기면 도움말 2, 3쪽이 나오고 푸터는 그대로 보인다', (tester) async {
     await openDialog(tester, (_) {});
     final pages = find.byKey(const ValueKey('import-pages'));

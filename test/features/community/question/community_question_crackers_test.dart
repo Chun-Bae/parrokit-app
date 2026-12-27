@@ -222,8 +222,7 @@ void main() {
       final post = provider.posts.single;
       expect(post.questionStatus, 'resolved');
       expect(post.acceptedCommentId, 'c1');
-      expect(
-          provider.currentPostComments.map((c) => c.isAccepted), [true, false]);
+      expect(provider.commentsOf('q1').map((c) => c.isAccepted), [true, false]);
       expect(provider.isLoading, isFalse);
     });
 

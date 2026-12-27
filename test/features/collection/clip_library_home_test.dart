@@ -13,9 +13,12 @@
 //
 // 실행: flutter test test/features/collection/clip_library_home_test.dart
 
+import 'dart:async';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -56,6 +59,19 @@ class _Drive extends GoogleDriveStorageService {
 /// 기기로 옮기기만 받는다. 옮긴 것은 DB에서 기기 클립으로 바꿔 둔다.
 class _Migration implements ClipMigrationRepository {
   late AppDatabase db;
+
+  /// 서버 클립 받기를 붙들어 둔다. 비우면 못 받는다.
+  Completer<int>? pull;
+
+  Future<int> _pull() =>
+      pull?.future ?? Future.error(StateError('서버가 답하지 않는다'));
+  @override
+  Future<int> pullServerLibraryStructureForCurrentAccount() => _pull();
+  @override
+  Future<int> pullServerClipsForCurrentAccount() => _pull();
+  @override
+  Future<int> reconcileServerLibraryStructureForCurrentAccount() => _pull();
+
   final moved = <int>[];
   final failing = <int>{};
 
@@ -110,16 +126,17 @@ void main() {
   late _Activity activity;
   late GoRouter router;
 
+  /// 로그인한 앱 계정.
+  String? uid;
+
   setUp(() {
     SharedPreferences.setMockInitialValues({});
-    // 서버 자리가 잠겼는지는 구독자가 아니면 Firebase 로그인에서 읽는다.
-    // 테스트에는 Firebase가 없어 구독자로 두고 돌린다(서버 자리도 함께 읽는다).
-    ClipStorageConstants.isSubscriber = true;
+    uid = null;
     db = AppDatabase.withExecutor(NativeDatabase.memory());
     migration = _Migration()..db = db;
     drive = _Drive();
     provider = ClipProvider(db,
-        currentUid: () => null,
+        currentUid: () => uid,
         googleDriveStorageService: drive,
         clipMigrationRepository: migration);
     tagFilter = TagFilterProvider(db);
@@ -127,7 +144,6 @@ void main() {
   });
 
   tearDown(() async {
-    ClipStorageConstants.isSubscriber = false;
     await pumpEventQueue();
     tagFilter.dispose();
     provider.dispose();
@@ -183,12 +199,13 @@ void main() {
   late int japanId;
   late int tokyoClipId;
   Future<void> open(WidgetTester tester,
-      {Future<void> Function()? more}) async {
+      {Future<void> Function()? more, bool empty = false}) async {
     tester.view.physicalSize = const Size(440, 1800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     tagIds.clear();
     await io(tester, () async {
+      if (empty) return;
       Future<int> folder(String name) => db
           .into(db.collections)
           .insert(CollectionsCompanion.insert(name: name));
@@ -215,6 +232,11 @@ void main() {
           (s) => '재생 ${q(s, AppRoutes.clipIdQuery)}'),
       stub('${AppRoutes.clipsPath}/${AppRoutes.clipsCreatePath}',
           (s) => '만들기 ${q(s, AppRoutes.collectionNameQuery)}'),
+      GoRoute(
+          path: AppRoutes.storageCacheManagementPath,
+          name: AppRoutes.storageCacheManagement,
+          builder: (context, state) =>
+              const Scaffold(body: Text('받아 둔 영상 화면'))),
     ]);
     addTearDown(router.dispose);
     await tester.pumpWidget(MultiProvider(
@@ -256,7 +278,16 @@ void main() {
 
   /// 목록에 뜬 클립 제목(위에서부터).
   List<String> shownClips(WidgetTester tester) {
-    const all = ['도쿄 타워', '교토 골목', '오사카 성', '혼자 본 것', 'Drive 하나', 'Drive 둘'];
+    const all = [
+      '도쿄 타워',
+      '교토 골목',
+      '오사카 성',
+      '혼자 본 것',
+      'Drive 하나',
+      'Drive 둘',
+      '백업한 것',
+      '남의 것',
+    ];
     final found = [
       for (final title in all)
         if (find
@@ -282,6 +313,57 @@ void main() {
     await tester.pump();
     await tapKey(tester, 'confirm-new-folder', rounds: reloadRounds);
   }
+
+  testWidgets('서버에만 있는 클립이 있으면 몇 개인지 말하고 한꺼번에 받는 화면으로 간다', (tester) async {
+    uid = 'u1';
+    await open(tester, more: () async {
+      for (final title in ['서버 1', '서버 2']) {
+        await db.into(db.clips).insert(ClipsCompanion.insert(
+            title: title,
+            filePath: '',
+            durationMs: 6000,
+            storageMode: const Value(ClipStorageConstants.storageModeServer),
+            ownerScope: const Value(ClipStorageConstants.ownerScopeAppAccount),
+            ownerKey: const Value('u1')));
+      }
+    });
+    expect(find.text('서버에만'), findsNWidgets(2));
+    await tester.tap(find.text('서버에만 있는 클립 2개'));
+    await tester.pumpAndSettle();
+    expect(find.text('받아 둔 영상 화면'), findsOneWidget);
+  });
+
+  // 새 폰에서 로그인한 사람은 서버 클립을 받는 동안 '아직 클립이 없어요'를 봤다
+  // (손님 눈 목록 38 '테2', 12-26).
+  testWidgets('서버 클립을 받는 동안은 없다고 하지 않고, 다 받으면 그때 말한다', (tester) async {
+    uid = 'u1';
+    final pull = migration.pull = Completer<int>();
+    provider.syncRemoteClipsOnLogin('u1');
+    await open(tester, empty: true);
+    await settle(tester);
+    expect(find.text('아직 클립이 없어요'), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    pull.complete(0);
+    await settle(tester, rounds: reloadRounds);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('아직 클립이 없어요'), findsOneWidget);
+  });
+
+  testWidgets('서버 클립을 못 받았으면 그렇게 말한다', (tester) async {
+    uid = 'u1';
+    provider.syncRemoteClipsOnLogin('u1');
+    await open(tester, empty: true);
+    await settle(tester, rounds: reloadRounds);
+    expect(find.text('백업한 클립을 아직 못 받았어요'), findsOneWidget);
+    expect(find.text('0개'), findsNothing);
+    expect(find.text('아직 클립이 없어요'), findsNothing);
+  });
+
+  testWidgets('다 이 기기에 있으면 그 줄은 없다', (tester) async {
+    await open(tester);
+    expect(find.byKey(const ValueKey('server-only-clips')), findsNothing);
+  });
 
   group('보기', () {
     testWidgets('맨 위에는 맨 위 폴더와 모든 클립이 새것부터 보인다', (tester) async {
@@ -357,6 +439,29 @@ void main() {
       expect(find.byKey(const ValueKey('folder-up')), findsNothing);
     });
 
+    // 보관함 오른쪽 위 '+'의 '클립 추가'가 같은 폴더로 열리게, 열어 둔 폴더를
+    // 알린다(손님 눈 목록 5 '터', 12-24: 폴더 안에서 그 단추로 만들면 폴더가 안
+    // 골라져 있었다).
+    testWidgets('열어 둔 폴더를 알리고, 맨 위로 나오면 비운다', (tester) async {
+      await open(tester);
+      expect(openClipFolderPath.value, isNull);
+
+      await tapText(tester, '여행');
+      expect(openClipFolderPath.value, '여행');
+      await tapText(tester, '일본');
+      expect(openClipFolderPath.value, '여행/일본');
+
+      await tapKey(tester, 'folder-up');
+      expect(openClipFolderPath.value, '여행');
+      await tapKey(tester, 'folder-up');
+      expect(openClipFolderPath.value, isNull);
+
+      // 화면이 사라지면 남겨 두지 않는다.
+      await tapText(tester, '여행');
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(openClipFolderPath.value, isNull);
+    });
+
     // 폴더는 화면 안 상태라, 전엔 안드로이드 뒤로가 폴더를 건너뛰고 홈 탭으로 갔다(12-20).
     testWidgets('안드로이드 뒤로도 폴더를 한 단계씩 올라간다', (tester) async {
       await open(tester);
@@ -396,6 +501,63 @@ void main() {
       await tapChip(tester, '#풍경');
       expect(shownClips(tester), hasLength(4));
       expect(find.text('4개'), findsOneWidget);
+    });
+
+    // 고른 칩은 없어졌는데 목록만 '고른 조건에 맞는 클립이 없어요.'로 비어
+    // 있었다(손님 눈 목록 39 '라3').
+    testWidgets('고른 태그가 어느 클립에도 안 남으면 전체로 돌아간다', (tester) async {
+      await open(tester);
+      await tapChip(tester, '#성');
+      expect(shownClips(tester), ['오사카 성']);
+
+      await io(tester, () => db.delete(db.clipTags).go());
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      provider.notifyListeners();
+      await settle(tester, rounds: reloadRounds);
+
+      expect(shownClips(tester), hasLength(4));
+      expect(find.text('4개'), findsOneWidget);
+      expect(tester.widget<ChoiceChip>(chip('전체')).selected, isTrue);
+    });
+
+    testWidgets('고른 위치의 클립이 다 사라져도 전체로 돌아간다', (tester) async {
+      late int id;
+      await open(tester,
+          more: () async => id = await addClip('Drive 하나', onDrive: true));
+      await tapChip(tester, 'Drive에 있음');
+      expect(shownClips(tester), ['Drive 하나']);
+
+      await io(tester,
+          () => (db.delete(db.clips)..where((c) => c.id.equals(id))).go());
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      provider.notifyListeners();
+      await settle(tester, rounds: reloadRounds);
+
+      expect(shownClips(tester), hasLength(4));
+      expect(tester.widget<ChoiceChip>(chip('전체')).selected, isTrue);
+    });
+
+    testWidgets('대소문자만 다른 태그는 칩 하나로 묶고, 순서도 대소문자를 안 본다', (tester) async {
+      await open(tester, more: () async {
+        await addClip('a', tags: ['trip']);
+        await addClip('b', tags: ['Trip', '#zoo']);
+        await addClip('c', tags: ['Bus']);
+      });
+      expect([
+        for (final c in tester.widgetList<ChoiceChip>(find.byType(ChoiceChip)))
+          (((c.label as ConstrainedBox).child!) as Text).data
+      ], [
+        '전체', '#Bus', '#Trip', '#zoo', '#성', //
+      ]);
+      await tapChip(tester, '#Trip');
+      expect(find.text('2 / 7개'), findsOneWidget);
+    });
+
+    testWidgets('아주 긴 태그도 칩 하나가 줄을 다 차지하지 않는다', (tester) async {
+      final long = '아주 긴 태그 ' * 8;
+      await open(tester, more: () => addClip('긴 것', tags: [long.trim()]));
+      expect(tester.getSize(chip('#${long.trim()}')).width, lessThan(260));
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets("'전체'를 누르면 태그가 풀린다", (tester) async {
@@ -540,6 +702,8 @@ void main() {
       await typeFolderName(tester, '여행');
 
       expect(find.text("'여행' 폴더가 이미 있어요."), findsOneWidget);
+      // 적은 이름을 고칠 수 있게 창이 그대로 있다.
+      expect(find.byType(AlertDialog), findsOneWidget);
       expect(await io(tester, folderNames), ['빈 폴더', '여행', '여행/일본']);
     });
 
@@ -570,7 +734,6 @@ void main() {
       await tapText(tester, '여행');
       await manage(tester);
 
-      expect(find.text('안의 폴더도 함께 옮겨져요'), findsOneWidget);
       // 안의 폴더의 클립까지 센다.
       expect(find.text('클립 3개를 먼저 옮기거나 지워야 해요'), findsOneWidget);
       final delete =
@@ -588,11 +751,10 @@ void main() {
       await tapText(tester, '빈 폴더');
       await manage(tester);
       expect(find.text('빈 폴더예요'), findsOneWidget);
-      // 안의 폴더가 없으면 함께 옮겨진다는 말은 없다.
-      expect(find.text('안의 폴더도 함께 옮겨져요'), findsNothing);
 
       await tapKey(tester, 'folder-delete');
       expect(find.text("'빈 폴더' 폴더를 지울까요?"), findsOneWidget);
+      expect(find.text('빈 폴더라 클립은 지워지지 않아요.'), findsOneWidget);
       // 물을 때는 아직 그대로다.
       expect(await io(tester, folderNames), ['빈 폴더', '여행', '여행/일본']);
 
@@ -600,6 +762,38 @@ void main() {
       await settle(tester, rounds: 4);
       expect(await io(tester, folderNames), ['빈 폴더', '여행', '여행/일본']);
       expect(find.byKey(const ValueKey('folder-manage')), findsOneWidget);
+    });
+
+    // 안의 폴더까지 지우면서 창은 '빈 폴더'라고만 했다(손님 눈 목록 39 '나3').
+    testWidgets('가운데 폴더를 지울 때 안의 폴더도 사라진다고 미리 말한다', (tester) async {
+      await open(tester, more: () async {
+        for (final name in ['빈 폴더/봄', '빈 폴더/봄/오월']) {
+          await db
+              .into(db.collections)
+              .insert(CollectionsCompanion.insert(name: name));
+        }
+      });
+      await tapText(tester, '빈 폴더');
+      await manage(tester);
+      expect(find.text('안의 빈 폴더 2개도 함께 지워져요'), findsOneWidget);
+
+      await tapKey(tester, 'folder-delete');
+      expect(find.text('안의 빈 폴더 2개도 함께 지워져요. 클립은 지워지지 않아요.'), findsOneWidget);
+      await tapKey(tester, 'folder-delete-confirm', rounds: reloadRounds);
+      expect(await io(tester, folderNames), ['여행', '여행/일본']);
+    });
+
+    testWidgets('클립이 안의 폴더에만 있으면 클립이 없다고 하지 않는다', (tester) async {
+      await open(tester, more: () async {
+        final inner = await db
+            .into(db.collections)
+            .insert(CollectionsCompanion.insert(name: '빈 폴더/봄'));
+        await addClip('벚꽃', folder: inner);
+      });
+      await tapText(tester, '빈 폴더');
+      expect(find.text('봄'), findsOneWidget);
+      expect(find.text('0개'), findsOneWidget);
+      expect(find.text('아직 클립이 없어요'), findsNothing);
     });
 
     testWidgets('지우기를 누르면 그 폴더만 지우고 위로 올라간다', (tester) async {
@@ -663,6 +857,7 @@ void main() {
       await typeFolderName(tester, '빈 폴더');
 
       expect(find.text("'빈 폴더' 폴더가 이미 있어요."), findsOneWidget);
+      expect(find.byType(AlertDialog), findsOneWidget);
       expect(await io(tester, folderNames), ['빈 폴더', '여행', '여행/일본']);
     });
 
@@ -702,6 +897,48 @@ void main() {
       expect(find.text('5개'), findsOneWidget);
       // 한 번 읽을 때 자리 셋(기기·서버·Drive)을 본다.
       expect(drive.keyReads, before + 3, reason: '세 번 알려도 한 번만 읽는다');
+    });
+
+    // 구독이 끝나면 서버에 백업해 둔 클립이 목록에서 말없이 빠졌다. 서버에는
+    // 그대로 있고 쇼츠·검색에는 나오는데 보관함만 비어서, 영상이 지워진 줄
+    // 안다(손님 눈 목록 30 '쿠2', 12-26). 구독은 새로 백업하는 것만 정한다.
+    testWidgets('백업해 둔 클립은 구독이 끝나도 보관함에 남는다', (tester) async {
+      uid = 'me';
+      await open(tester, more: () async {
+        final folder = await db.into(db.collections).insert(
+            CollectionsCompanion.insert(
+                name: '백업 폴더',
+                storageMode:
+                    const Value(ClipStorageConstants.storageModeServer)));
+        await db.into(db.clips).insert(ClipsCompanion.insert(
+            title: '백업한 것',
+            filePath: '',
+            durationMs: 6000,
+            collectionId: Value(folder),
+            storageMode: const Value(ClipStorageConstants.storageModeServer),
+            ownerScope: const Value(ClipStorageConstants.ownerScopeAppAccount),
+            ownerKey: const Value('me')));
+        // 이 기기를 함께 쓰는 다른 계정이 백업한 것은 안 보인다.
+        await db.into(db.clips).insert(ClipsCompanion.insert(
+            title: '남의 것',
+            filePath: '',
+            durationMs: 6000,
+            storageMode: const Value(ClipStorageConstants.storageModeServer),
+            ownerScope: const Value(ClipStorageConstants.ownerScopeAppAccount),
+            ownerKey: const Value('other')));
+      });
+      expect(shownClips(tester), contains('백업한 것'));
+      expect(shownClips(tester), isNot(contains('남의 것')));
+      expect(find.text('백업 폴더'), findsOneWidget);
+
+      await tapChip(tester, '백업됨');
+      expect(shownClips(tester), ['백업한 것']);
+
+      // 거른 채로 폴더에 들어가 하나도 안 남으면 거른 탓이라고 말한다.
+      await tapText(tester, '여행');
+      expect(shownClips(tester), isEmpty);
+      expect(find.text('고른 조건에 맞는 클립이 없어요.'), findsOneWidget);
+      expect(find.text('아직 클립이 없어요'), findsNothing);
     });
 
     testWidgets('열어 둔 폴더가 사라지면 남아 있는 가장 가까운 위로 간다', (tester) async {
@@ -834,6 +1071,47 @@ void main() {
       expect(find.text(driveNoticeFailToast), findsOneWidget);
       // 못 옮긴 하나가 남았다고 다시 알린다.
       expect(find.text(driveNoticeBody(1)), findsOneWidget);
+    });
+  });
+
+  // 태블릿(가로 800)에서 폴더 카드가 두 칸에 380×146으로 커져 폴더 셋이 화면
+  // 절반을 차지했다(손님 눈 목록 7 '초', 12-24 에뮬레이터).
+  group('폴더 카드 칸', () {
+    SliverGridRegularTileLayout layoutOf(double width, {double scale = 1}) =>
+        clipFolderGrid(textScale: scale).getLayout(SliverConstraints(
+          axisDirection: AxisDirection.down,
+          growthDirection: GrowthDirection.forward,
+          userScrollDirection: ScrollDirection.idle,
+          scrollOffset: 0,
+          precedingScrollExtent: 0,
+          overlap: 0,
+          remainingPaintExtent: 1000,
+          crossAxisExtent: width,
+          crossAxisDirection: AxisDirection.right,
+          viewportMainAxisExtent: 1000,
+          remainingCacheExtent: 1000,
+          cacheOrigin: 0,
+        )) as SliverGridRegularTileLayout;
+
+    test('폰에서는 전처럼 두 칸이다', () {
+      // 화면 너비에서 양옆 16씩을 뺀 너비.
+      for (final width in [320.0 - 32, 360.0 - 32, 411.0 - 32]) {
+        expect(layoutOf(width).crossAxisCount, 2, reason: '$width');
+      }
+      expect(layoutOf(411.0 - 32).childMainAxisExtent, 72);
+    });
+
+    test('넓은 화면에서는 칸이 늘고 카드가 커지지 않는다', () {
+      final tablet = layoutOf(800.0 - 32);
+      expect(tablet.crossAxisCount, 3);
+      expect(tablet.childCrossAxisExtent, lessThanOrEqualTo(260));
+      expect(tablet.childMainAxisExtent, 72);
+      expect(layoutOf(914.0 - 32).crossAxisCount, 4, reason: '눕힌 폰');
+    });
+
+    test('글씨를 키우면 그만큼 높아진다', () {
+      expect(layoutOf(379, scale: 2).childMainAxisExtent, 108);
+      expect(layoutOf(379, scale: 0.85).childMainAxisExtent, 72);
     });
   });
 }

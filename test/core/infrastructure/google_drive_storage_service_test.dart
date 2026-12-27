@@ -12,6 +12,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show min;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -92,8 +93,20 @@ class _Drive {
   /// 읽기(`GET /drive/v3/files/{id}`)는 그대로 둔다(반복 464).
   int? failListWith;
 
+  /// 목록 한 쪽에 주는 가장 큰 수. Drive는 달라고 한 수보다 적게 줄 수 있다.
+  int pageLimit = 1000;
+
   /// 폴더를 만들 때 답에 id를 빼고 돌려준다(반복 464).
   bool createWithoutId = false;
+
+  /// 이 id는 목록에 아직 안 나온다. 방금 만든 것은 목록에 늦게 나올 수 있다.
+  final unlisted = <String>{};
+
+  /// Drive가 주는 꼴의 시각. 부를 때마다 늦어진다.
+  String _now() => DateTime.utc(2026)
+      .add(Duration(minutes: _clock++))
+      .toIso8601String();
+  int _clock = 0;
 
   String add(String name,
       {String parent = 'root',
@@ -108,6 +121,8 @@ class _Drive {
       'mimeType': mime,
       'trashed': trashed,
       'content': content,
+      'createdTime': _now(),
+      'modifiedTime': _now(),
     };
     return id;
   }
@@ -127,7 +142,16 @@ class _Drive {
     const base = '/drive/v3/files';
     if (path == base && req.method == 'GET') {
       if (failListWith != null) return http.Response('boom', failListWith!);
-      return _json({'files': _query(req.url.queryParameters['q'] ?? '')});
+      final params = req.url.queryParameters;
+      final all = _query(params['q'] ?? '', params['fields']!);
+      final from = int.parse(params['pageToken'] ?? '0');
+      final int to = from + min<int>(int.parse(params['pageSize']!), pageLimit);
+      return _json({
+        'files': all.sublist(from, min<int>(to, all.length)),
+        // 진짜처럼, 달라고 적은 칸만 준다.
+        if (to < all.length && params['fields']!.contains('nextPageToken'))
+          'nextPageToken': '$to',
+      });
     }
     if (path == base && req.method == 'POST') {
       final body = jsonDecode(req.body) as Map<String, dynamic>;
@@ -150,8 +174,12 @@ class _Drive {
     return _json(Map.of(item)..remove('content'));
   }
 
-  List<Map<String, dynamic>> _query(String q) {
-    final parent = RegExp(r"'([^']*)' in parents").firstMatch(q)!.group(1);
+  List<Map<String, dynamic>> _query(String q, String fields) {
+    final parents = {
+      for (final m in RegExp(r"'([^']*)' in parents").allMatches(q)) m[1],
+    };
+    final wanted =
+        RegExp(r'files\((.*)\)').firstMatch(fields)!.group(1)!.split(',');
     final nameMatch =
         RegExp(r"name = '((?:[^'\\]|\\.)*)'").firstMatch(q)?.group(1);
     final name = nameMatch?.replaceAllMapped(
@@ -159,11 +187,12 @@ class _Drive {
     final onlyFolders = q.contains("mimeType = '$_folderMime'");
     return items.values
         .where((f) =>
-            (f['parents'] as List).contains(parent) &&
+            (f['parents'] as List).any(parents.contains) &&
+            !unlisted.contains(f['id']) &&
             f['trashed'] != true &&
             (name == null || f['name'] == name) &&
             (!onlyFolders || f['mimeType'] == _folderMime))
-        .map((f) => {'id': f['id'], 'name': f['name']})
+        .map((f) => {for (final field in wanted) field: f[field]})
         .toList();
   }
 
@@ -285,6 +314,7 @@ extension on _Drive {
     final id = uri.path.substring(base.length + 1);
     items[id]!
       ..['content'] = parts[1].$2
+      ..['modifiedTime'] = _now()
       ..['appProperties'] = meta['appProperties'];
     return _IoResponse(200, jsonEncode(answerWithoutId ? {} : {'id': id}));
   }
@@ -394,11 +424,13 @@ void main() {
       });
     });
 
-    test('글 내려받기: 있으면 내용, 실패면 null', () async {
+    test('글 내려받기: 있으면 내용, 없으면 null, 다른 실패는 던진다', () async {
       final id = drive.add('m.json', mime: 'application/json', content: '{"a":1}');
       await onDrive(() async {
         expect(await service.downloadFileContent(id), '{"a":1}');
         expect(await service.downloadFileContent('nope'), isNull);
+        drive.failWith['GET /drive/v3/files/'] = 500;
+        await expectLater(service.downloadFileContent(id), throwsStateError);
       });
     });
 
@@ -426,7 +458,9 @@ void main() {
   });
 
   group('폴더 목록', () {
-    test('파일 목록은 이름→id, 이름이나 id가 없는 것은 뺀다, 실패면 빈 맵', () async {
+    // 전에는 실패하면 빈 맵을 돌려줬다. 받는 쪽은 그것을 '지워졌다'로 읽고
+    // 기기의 폴더를 지웠다(안드로이드 점검 210번).
+    test('파일 목록은 이름→id, 이름이나 id가 없는 것은 뺀다, 실패면 던진다', () async {
       final folder = drive.add('groups');
       final a = drive.add('a.json', parent: folder, mime: 'application/json');
       drive.add('gone.json',
@@ -434,7 +468,25 @@ void main() {
       await onDrive(() async {
         expect(await service.listFilesInFolder(folder), {'a.json': a});
         drive.failWith['GET /drive/v3/files'] = 500;
-        expect(await service.listFilesInFolder(folder), isEmpty);
+        await expectLater(service.listFilesInFolder(folder), throwsStateError);
+      });
+    });
+
+    // 전에는 첫 쪽만 읽어, 100개 넘는 폴더는 나머지가 '지워졌다'가 됐다.
+    test('여러 쪽이면 끝까지 읽는다', () async {
+      final root = drive.add('Parrokit');
+      final clips = drive.add('clips', parent: root);
+      final folders = drive.add('collections', parent: root);
+      for (var i = 0; i < 7; i++) {
+        drive.add('doc$i', parent: clips);
+        drive.add('c$i.json', parent: folders, mime: 'application/json');
+      }
+      drive.pageLimit = 3;
+      await onDrive(() async {
+        expect((await service.listClipFolders()).map((f) => f.$1),
+            [for (var i = 0; i < 7; i++) 'doc$i']);
+        expect((await service.listFilesInFolder(folders)).keys,
+            [for (var i = 0; i < 7; i++) 'c$i.json']);
       });
     });
 
@@ -490,15 +542,12 @@ void main() {
           reason: '있는 폴더는 다시 만들지 않는다');
     });
 
-    test('두 번째는 적어 둔 id를 확인만 하고 찾거나 만들지 않는다', () async {
+    test('두 번째는 이름으로 찾기만 하고 만들지 않는다', () async {
       await onDrive(() => service.listClipFolders());
       drive.log.clear();
       await onDrive(() => service.listClipFolders());
-      expect(drive.log.where((l) => l.startsWith('POST')), isEmpty);
-      final root = drive.foldersNamed('Parrokit').single['id'];
-      final clips = drive.foldersNamed('clips').single['id'];
-      expect(drive.log.take(2),
-          ['GET /drive/v3/files/$root', 'GET /drive/v3/files/$clips']);
+      expect(drive.log, List.filled(3, 'GET /drive/v3/files'),
+          reason: 'Parrokit, clips, 그 아래 목록. 적어 둔 id는 따로 안 묻는다');
     });
 
     test('적어 둔 폴더가 휴지통에 있으면 새로 찾거나 만들고 id를 바꿔 적는다', () async {
@@ -565,11 +614,16 @@ void main() {
       expect(drive.foldersNamed("it's"), hasLength(1));
     });
 
-    test('지금 동작(결함 후보): 이름 찾기가 실패하면 있는 폴더를 두고 하나 더 만든다', () async {
-      drive.add('Parrokit');
+    // 전에는 하나 더 만들고 그 빈 폴더의 id를 적어 두었다. 그 뒤로 이 기기는
+    // 늘 빈 폴더를 봐서 Drive 클립이 모두 사라졌다(안드로이드 점검 210번).
+    test('이름 찾기가 실패하면 던진다 - 폴더를 하나 더 만들지 않는다', () async {
+      final root = drive.add('Parrokit');
       drive.failWith['GET /drive/v3/files'] = 503;
-      await onDrive(() => service.listFilesInFolderPath(const []));
-      expect(drive.foldersNamed('Parrokit'), hasLength(2));
+      await expectLater(
+          onDrive(() => service.listFilesInFolderPath(const [])),
+          throwsStateError);
+      expect(drive.foldersNamed('Parrokit').single['id'], root);
+      expect(await cachedIds(), isEmpty);
     });
   });
   /// 가짜 드라이브에 http·dart:io 둘 다 붙여 돈다.
@@ -577,6 +631,114 @@ void main() {
         () => onDrive(body),
         createHttpClient: (_) => _IoClient(drive),
       );
+
+  // 210번의 옛 버그로 'Parrokit'이나 'clips'가 이미 둘이 된 사람이 있다. 기기에는
+  // 빈 쪽의 id가 적혀 있어, 버그를 고친 뒤에도 클립이 안 보였다(안드로이드 점검 212번).
+  group('같은 이름의 폴더가 둘일 때', () {
+    const rootKey = 'google_drive_folder_id_me@x.com_root';
+    const clipsKey = 'google_drive_folder_id_me@x.com_Parrokit__clips';
+    String json(String name, String parent, String content) => drive.add(name,
+        parent: parent, mime: 'application/json', content: content);
+    Future<void> remember(Map<String, String> ids) async =>
+        SharedPreferences.setMockInitialValues(ids);
+
+    test('빈 Parrokit의 id를 적어 둔 기기도 먼저 것의 클립을 본다', () async {
+      final clips = drive.add('clips', parent: drive.add('Parrokit'));
+      final doc1 = drive.add('doc1', parent: clips);
+      final empty = drive.add('Parrokit');
+      final emptyClips = drive.add('clips', parent: empty);
+      final doc2 = drive.add('doc2', parent: emptyClips);
+      await remember({rootKey: empty, clipsKey: emptyClips});
+      final before = drive.items.length;
+      await onDrive(() async {
+        expect(await service.listClipFolders(),
+            unorderedEquals([('doc1', doc1), ('doc2', doc2)]),
+            reason: '갈라진 뒤에 올린 것도 함께 본다');
+      });
+      expect(drive.items, hasLength(before), reason: '폴더를 더 만들지 않는다');
+    });
+
+    test('clips만 둘이어도 다 본다', () async {
+      final root = drive.add('Parrokit');
+      final doc1 =
+          drive.add('doc1', parent: drive.add('clips', parent: root));
+      final empty = drive.add('clips', parent: root);
+      await remember({rootKey: root, clipsKey: empty});
+      await onDrive(() async =>
+          expect(await service.listClipFolders(), [('doc1', doc1)]));
+    });
+
+    test('올릴 때는 어느 기기든 먼저 만든 폴더에 올린다', () async {
+      final late = drive.add('Parrokit');
+      final early = drive.add('Parrokit');
+      drive.items[early]!['createdTime'] = '2025-01-01T00:00:00.000Z';
+      for (final cached in [<String, String>{}, {rootKey: late}]) {
+        await remember(cached);
+        final r = await onDriveIo(() => service.upsertJsonFile(
+            storagePath: 'meta${cached.length}.json', content: const {}));
+        expect(r.folderId, early);
+      }
+    });
+
+    test('폴더 기록이 양쪽에 있으면 나중에 고친 것을 읽고, 고칠 때도 그것을 고친다',
+        () async {
+      final a = drive.add('collections', parent: drive.add('Parrokit'));
+      final b = drive.add('collections', parent: drive.add('Parrokit'));
+      final newer = json('c1.json', b, '새 이름');
+      final older = json('c1.json', a, '옛 이름');
+      drive.items[older]!['modifiedTime'] = '2025-01-01T00:00:00.000Z';
+      final onlyA = json('c2.json', a, '한쪽에만');
+      await onDriveIo(() async {
+        expect(await service.listFilesInFolderPath(['collections']),
+            {'c1.json': newer, 'c2.json': onlyA});
+        for (final (name, id) in [('c1.json', newer), ('c2.json', onlyA)]) {
+          final r = await service.upsertJsonFile(
+              storagePath: 'collections/$name', content: const {'n': 1});
+          expect(r.fileId, id);
+        }
+      });
+      expect(drive.log.where((l) => l.startsWith('POST')), isEmpty);
+    });
+
+    test('폴더 기록을 지우면 양쪽 것을 다 지운다 - 남으면 되살아난다', () async {
+      final a = drive.add('collections', parent: drive.add('Parrokit'));
+      final b = drive.add('collections', parent: drive.add('Parrokit'));
+      json('c1.json', a, '');
+      json('c1.json', b, '');
+      final keep = json('c2.json', b, '');
+      await onDrive(() async {
+        await service.deleteJsonFile('collections/c1.json');
+        expect(await service.listFilesInFolderPath(['collections']),
+            {'c2.json': keep});
+      });
+      signIn.silent = null;
+      await service.deleteJsonFile('collections/c2.json');
+      expect(drive.items, contains(keep), reason: '연결이 없으면 아무것도 안 한다');
+    });
+
+    // 사용자가 Drive에서 Parrokit을 다른 폴더로 옮기면 이름으로는 못 찾고, 적어 둔
+    // id로만 안다. 그 id를 잊으면 안의 클립이 '지워졌다'가 된다.
+    test('옮겨 둔 폴더의 id는 새 폴더가 생겨도 잊지 않는다', () async {
+      final moved = drive.add('Parrokit', parent: 'my-folder');
+      final doc1 =
+          drive.add('doc1', parent: drive.add('clips', parent: moved));
+      drive.add('Parrokit');
+      await remember({rootKey: moved});
+      for (var i = 0; i < 3; i++) {
+        await onDrive(() async => expect(
+            await service.listClipFolders(), [('doc1', doc1)],
+            reason: '$i번째'));
+      }
+    });
+
+    test('방금 만든 폴더가 목록에 아직 없어도 하나 더 만들지 않는다', () async {
+      await onDrive(() => service.listClipFolders());
+      drive.unlisted.addAll(drive.items.keys);
+      await onDrive(() => service.listClipFolders());
+      expect(drive.foldersNamed('Parrokit'), hasLength(1));
+      expect(drive.foldersNamed('clips'), hasLength(1));
+    });
+  });
 
   // 폴더 만들기·하위 폴더 목록이 실패할 때(정리 잡 반복 464).
   group('폴더 만들기·목록이 실패할 때', () {
@@ -597,12 +759,15 @@ void main() {
       expect(await cachedIds(), isEmpty);
     });
 
-    test('하위 폴더 목록을 못 읽으면 빈 목록(던지지 않는다)', () async {
+    // 빈 목록을 주면 받는 쪽이 'Drive에서 다 지워졌다'로 읽고 기기의 Drive 클립을
+    // 지우고, 빈 폴더가 됐다며 Drive의 폴더까지 지운다(안드로이드 점검 210번).
+    test('하위 폴더 목록을 못 읽으면 던진다', () async {
       await onDrive(() => service.listClipFolders()); // 폴더를 만들고 id를 적어 둔다
       final clips = drive.foldersNamed('clips').single['id'] as String;
       drive.add('doc1', parent: clips);
       drive.failListWith = 503;
-      expect(await onDrive(() => service.listClipFolders()), isEmpty);
+      await expectLater(
+          onDrive(() => service.listClipFolders()), throwsStateError);
       drive.failListWith = null;
       expect(await onDrive(() => service.listClipFolders()), hasLength(1));
     });
@@ -719,6 +884,16 @@ void main() {
           drive.items.values.where((f) => f['name'] == 'c1.json'), hasLength(1));
       expect(drive.items[first.fileId]!['content'], contains('둘'));
       expect(drive.items[first.fileId]!['appProperties'], {'kind': 'collection'});
+    });
+
+    // 전에는 '없다'로 보고 같은 이름의 파일을 하나 더 올렸다. 그러면 폴더 이름을
+    // 바꿔도 옛 파일의 이름이 다시 내려온다(안드로이드 점검 210번).
+    test('있던 파일을 찾다 실패하면 던진다 - 하나 더 만들지 않는다', () async {
+      final first = await upsert({'name': '하나'});
+      drive.failListWith = 503;
+      await expectLater(upsert({'name': '둘'}), throwsStateError);
+      expect(drive.items.values.where((f) => f['name'] == 'c1.json').single['id'],
+          first.fileId);
     });
 
     test('고칠 때 답에 id가 없어도 있던 id를 돌려준다', () async {

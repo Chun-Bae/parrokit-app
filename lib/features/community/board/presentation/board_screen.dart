@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:parrokit/core/shared/utils/refresh_after_away.dart';
 import 'package:parrokit/features/community/shell/domain/data/community_filters.dart';
 import 'package:parrokit/features/community/shell/presentation/widgets/community_board_post_tile.dart';
 import 'package:provider/provider.dart';
@@ -15,7 +16,7 @@ class BoardScreen extends StatefulWidget {
   State<BoardScreen> createState() => _BoardScreenState();
 }
 
-class _BoardScreenState extends State<BoardScreen> {
+class _BoardScreenState extends State<BoardScreen> with RefreshAfterAway {
   @override
   void initState() {
     super.initState();
@@ -24,6 +25,14 @@ class _BoardScreenState extends State<BoardScreen> {
           .read<CommunityProvider>()
           .fetchPosts(postType: boardPostType, refresh: true);
     });
+  }
+
+  @override
+  void refreshAfterAway() {
+    // 세 탭이 한 목록을 같이 쓴다. 지금 이 탭의 글일 때만 받는다.
+    final provider = context.read<CommunityProvider>();
+    if (provider.currentPostType != boardPostType) return;
+    provider.fetchPosts(postType: boardPostType, refresh: true, quiet: true);
   }
 
   @override

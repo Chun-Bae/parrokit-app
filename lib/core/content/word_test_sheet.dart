@@ -22,8 +22,8 @@ enum WordTestFilter {
   /// 복습 기한이 오늘이거나 지난 단어(복습을 한 번도 안 한 새 단어 포함).
   due('오늘 복습할 단어'),
 
-  /// 복습에서 '다시'를 한 번이라도 고른 단어.
-  missed('틀린 적 있는 단어'),
+  /// 복습이나 게임에서 틀렸고 아직 다시 익히지 못한 단어([WordReview.isMissed]).
+  missed(wordMissedLabel),
 
   /// 등급이 Lv.3 이하인 단어(복습에서 연달아 맞힌 횟수가 2 이하).
   learning('아직 익히는 중'),
@@ -53,14 +53,13 @@ enum WordTestFilter {
         _ => const {},
       };
 
-  bool matches(MyWord word, WordReview? review, DateTime now) =>
-      switch (this) {
-        due => review?.dueAt == null || !review!.dueAt!.isAfter(now),
-        missed => (review?.againCount ?? 0) > 0,
+  bool matches(MyWord word, WordReview? review, DateTime now) => switch (this) {
+        due => WordReview.isDue(review, now),
+        missed => review?.isMissed ?? false,
         learning => (review?.step ?? 0) <= learningMaxStreak,
         recent => word.addedAt != null &&
-            !word.addedAt!
-                .isBefore(DateTime(now.year, now.month, now.day - recentDays + 1)),
+            !word.addedAt!.isBefore(
+                DateTime(now.year, now.month, now.day - recentDays + 1)),
         fromSentence => word.sourceSentenceId.isNotEmpty,
         manual => word.sourceSentenceId.isEmpty,
       };
@@ -103,6 +102,7 @@ class WordTestOptions {
   const WordTestOptions({
     required this.language,
     this.filters = const {},
+    this.topic = '',
     this.direction = WordTestDirection.wordToMeaning,
     this.order = WordTestOrder.random,
     this.count = 20,
@@ -112,6 +112,9 @@ class WordTestOptions {
   /// 언어 이름('영어'·'일본어'·'중국어'). 시험지 한 장에는 한 언어만 둔다.
   final String language;
   final Set<WordTestFilter> filters;
+
+  /// 이 주제의 단어만. 비어 있으면 모든 주제.
+  final String topic;
   final WordTestDirection direction;
   final WordTestOrder order;
 
@@ -144,6 +147,7 @@ WordTestPool wordTestPool(
     for (final w in words)
       if (w.language == options.language &&
           w.word.trim().isNotEmpty &&
+          (options.topic.isEmpty || w.topic == options.topic) &&
           options.filters.every((f) => f.matches(w, reviews[w.id], now)))
         w,
   ];
@@ -178,8 +182,12 @@ class WordTestQuestion {
   String get meaning => asksMeaning ? answer : prompt;
 }
 
+/// 정답지에 적는 뜻의 글자 수. 맞게 적은 뜻이 정답지에 없으면 채점할 수 없어
+/// 문제의 뜻(40자)보다 길게 둔다(손님 눈 목록 27 '오2', 12-26).
+const int wordTestAnswerMeaningMax = 60;
+
 /// 문제로 적을 뜻. 여러 줄은 한 줄로 잇고, 너무 길면 자른다 - 칸 하나에
-/// 두 줄까지만 들어간다.
+/// 세 줄까지만 들어간다.
 String wordTestMeaningText(String meaning, {int max = 40}) {
   final oneLine = meaning
       .split(RegExp(r'\s*\n\s*'))
@@ -211,14 +219,15 @@ List<WordTestQuestion> buildWordTestQuestions(
       // 같은 횟수끼리는 오래된 순(받은 순서)을 지킨다.
       final index = {for (final (i, w) in ordered.indexed) w.id: i};
       ordered.sort((a, b) {
-        final byMissed = (reviews[b.id]?.againCount ?? 0)
-            .compareTo(reviews[a.id]?.againCount ?? 0);
+        final byMissed = (reviews[b.id]?.missCount ?? 0)
+            .compareTo(reviews[a.id]?.missCount ?? 0);
         return byMissed != 0 ? byMissed : index[a.id]!.compareTo(index[b.id]!);
       });
   }
   final count = options.count;
-  final picked =
-      count == null || count >= ordered.length ? ordered : ordered.sublist(0, count);
+  final picked = count == null || count >= ordered.length
+      ? ordered
+      : ordered.sublist(0, count);
   // 고른 순서대로 내면 '많이 틀린 순'에서 1번부터 어려운 단어만 몰린다.
   // 고르는 일과 내는 순서는 따로 - 무작위가 아닐 때도 문제 순서는 섞는다.
   final questionsOrder = [...picked]..shuffle(rng);
@@ -237,7 +246,9 @@ List<WordTestQuestion> buildWordTestQuestions(
       WordTestQuestion(
         number: i + 1,
         prompt: asksMeaning[i] ? w.word.trim() : wordTestMeaningText(w.meaning),
-        answer: asksMeaning[i] ? wordTestMeaningText(w.meaning) : w.word.trim(),
+        answer: asksMeaning[i]
+            ? wordTestMeaningText(w.meaning, max: wordTestAnswerMeaningMax)
+            : w.word.trim(),
         asksMeaning: asksMeaning[i],
       ),
   ];

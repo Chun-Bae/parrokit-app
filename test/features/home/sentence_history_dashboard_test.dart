@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/content/my_sentence_store.dart';
 import 'package:parrokit/core/content/sentence_activity_store.dart';
@@ -125,7 +126,7 @@ void main() {
     await tester
         .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pump();
-    expect(find.text('최근 연습한 문장'), findsOneWidget);
+    expect(find.text('최근 따라 말한 문장'), findsOneWidget);
     expect(find.text('따라 말해보면 좋은 문장'), findsNothing);
     expect(shown(), 3);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -133,6 +134,42 @@ void main() {
 
   // '오늘 복습 N개'(사용자 요청 2026-12-03: "내 단어 기록에 오늘 복습 n개 버튼
   // 있는데, 내 문장 기록에도 만들어").
+  // 카드가 바탕색을 칠해서 줄의 초점 덮개가 그 밑에 깔렸다. Tab이 줄에 서도 아무
+  // 표시가 없었다(손님 눈 목록 15 '피', 12-24 에뮬레이터).
+  testWidgets('최근 문장 줄에 Tab이 서면 띠가 보인다', (tester) async {
+    await tester.runAsync(() =>
+        SentenceActivityStore.incrementPractice('guest', idOf('Hello there!')));
+    await tester.pumpWidget(const MaterialApp(
+        home: Scaffold(
+            body: SingleChildScrollView(
+                child: SentenceHistoryDashboard(
+                    accountId: 'guest', language: '영어', compact: true)))));
+    await tester
+        .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+    expect(find.text('Hello there!'), findsOneWidget);
+
+    BoxDecoration ring() => tester
+        .widget<DecoratedBox>(find
+            .ancestor(
+                of: find.text('Hello there!'),
+                matching: find.byWidgetPredicate((w) =>
+                    w is DecoratedBox &&
+                    w.position == DecorationPosition.foreground))
+            .first)
+        .decoration as BoxDecoration;
+    expect(ring().border, isNull);
+
+    var reached = false;
+    for (var i = 0; i < 8 && !reached; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      reached = ring().border != null;
+    }
+    expect(reached, isTrue, reason: 'Tab이 줄에 서면 띠가 보여야 한다');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   group('오늘 복습 버튼', () {
     const reviewKey = ValueKey('sentence-history-review');
 
@@ -197,10 +234,10 @@ void main() {
     });
   });
 
-  test('최고 점수 꼬리말은 0%면 붙이지 않는다', () {
+  test('최고 점수 꼬리말은 0점이면 붙이지 않는다', () {
     expect(bestScoreLabel(null), '');
     expect(bestScoreLabel(0), '');
     expect(bestScoreLabel(0.004), '');
-    expect(bestScoreLabel(0.86), ' · 최고 86%');
+    expect(bestScoreLabel(0.86), ' · 최고 86점');
   });
 }

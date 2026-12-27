@@ -43,6 +43,10 @@ class ClipThumbnailDatasource {
     this.googleDriveStorageService,
   );
 
+  /// 표지를 뽑지 못한 영상(경로와 크기). 소리만 있는 클립은 뽑을 그림이 없는데,
+  /// 목록을 읽을 때마다 다시 뽑으려 들었다. 앱을 켠 동안은 한 번만 해 본다.
+  final _noPicture = <String>{};
+
   Future<String?> ensureThumbnailFile({
     required int clipId,
     required String videoPath,
@@ -57,6 +61,8 @@ class ClipThumbnailDatasource {
 
     final videoFile = File(await ClipPathUtils.absolutePathFor(videoPath));
     if (!await videoFile.exists()) return null;
+    final attempt = '${videoFile.path}|${await videoFile.length()}';
+    if (_noPicture.contains(attempt)) return null;
 
     final thumbnailPath = remoteDocId == null || remoteDocId.isEmpty
         ? 'media/thumbnails/clip_$clipId.jpg'
@@ -72,10 +78,14 @@ class ClipThumbnailDatasource {
         quality: 76,
         timeMs: 500,
       );
-      if (bytes == null || bytes.isEmpty) return null;
+      if (bytes == null || bytes.isEmpty) {
+        _noPicture.add(attempt);
+        return null;
+      }
       await thumbnailFile.writeAsBytes(bytes, flush: true);
       return thumbnailPath;
     } catch (e, st) {
+      _noPicture.add(attempt);
       AppLogger.w(
         '[Clip][Thumbnail] generate failed clipId=$clipId',
         error: e,
@@ -124,9 +134,7 @@ class ClipThumbnailDatasource {
         existingThumbnailPath: thumbnailPath,
       );
       if (generatedPath != null) {
-        await db.update(db.clips).replace(
-              clip.copyWith(thumbnailFilePath: Value(generatedPath)),
-            );
+        await _rememberThumbnail(clip.id, generatedPath);
       }
       return generatedPath;
     }
@@ -135,13 +143,30 @@ class ClipThumbnailDatasource {
     if (sourceRef == null) return null;
 
     final restoredPath =
-        await _restoreRemoteThumbnailFile(sourceRef: sourceRef);
+        await _restoreRemoteThumbnailFile(sourceRef: sourceRef) ??
+            await _thumbnailFromCachedVideo(sourceRef);
     if (restoredPath == null) return null;
 
-    await db.update(db.clips).replace(
-          clip.copyWith(thumbnailFilePath: Value(restoredPath)),
-        );
+    await _rememberThumbnail(clip.id, restoredPath);
     return restoredPath;
+  }
+
+  /// 표지 자리만 적는다. 전에는 줄을 통째로 다시 적어, 표지를 내려받는 사이에
+  /// 바꾼 제목이나 폴더가 옛것으로 돌아갈 수 있었다.
+  Future<void> _rememberThumbnail(int clipId, String path) =>
+      (db.update(db.clips)..where((c) => c.id.equals(clipId)))
+          .write(ClipsCompanion(thumbnailFilePath: Value(path)));
+
+  /// 올려 둔 표지가 없거나 못 받았으면, 이 기기에 받아 둔 영상에서 뽑는다.
+  Future<String?> _thumbnailFromCachedVideo(ClipSourceRef sourceRef) async {
+    final cached =
+        await sourceRefDatasource.getClipCacheEntryForSourceRef(sourceRef);
+    if (cached == null || cached.filePath.isEmpty) return null;
+    return ensureThumbnailFile(
+      clipId: sourceRef.clipId,
+      videoPath: cached.filePath,
+      remoteDocId: sourceRef.remoteDocId,
+    );
   }
 
   Future<String?> _restoreRemoteThumbnailFile({

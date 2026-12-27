@@ -13,6 +13,7 @@ void showVideoPickerSheet({
 
   showAppSheet(
     context: context,
+    scrolls: true,
     builder: (context) {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),

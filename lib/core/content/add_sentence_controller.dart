@@ -1,4 +1,6 @@
+import 'package:parrokit/core/content/assist_error_note.dart';
 import 'package:parrokit/core/content/assist_usage_text.dart';
+import 'package:parrokit/core/content/sentence_topic_label.dart';
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
 import 'package:flutter/widgets.dart';
 
@@ -17,6 +19,9 @@ enum AssistStatus {
 
   /// 한 번 실패했지만 다시 시도할 수 있다.
   failed,
+
+  /// 글이 서버가 받는 길이보다 길다.
+  tooLong,
 }
 
 /// 오늘 사용 횟수를 읽는 상태.
@@ -40,12 +45,18 @@ class AddedSentence {
     required this.text,
     required this.translation,
     this.pronunciation = '',
+    this.topic = myOwnSentenceTopic,
+    this.savedId,
   });
 
   final String language;
   final String text;
   final String translation;
   final String pronunciation;
+  final String topic;
+
+  /// 새로 담지 않고 고칠 저장된 문장. 새 문장이면 null.
+  final String? savedId;
 }
 
 /// 문장 추가 화면의 입력과 자동 채우기, 한글 전사 흐름.
@@ -58,10 +69,14 @@ class AddSentenceController extends ChangeNotifier {
   AddSentenceController({
     required this.language,
     required this.assist,
+    this.topic = myOwnSentenceTopic,
   });
 
   /// 문장을 추가할 언어. 화면에서 고르면 바뀐다.
   String language;
+
+  /// 문장에 붙일 주제. 고르지 않으면 [myOwnSentenceTopic]이다.
+  String topic;
   final SentenceAssist assist;
 
   final text = TextEditingController();
@@ -73,6 +88,18 @@ class AddSentenceController extends ChangeNotifier {
 
   /// 빈 칸 채우기 하나로 합쳤다(5차 545). 전에는 길마다 상태가 따로 있었다.
   AssistStatus fillStatus = AssistStatus.idle;
+
+  int _maxFillLength = 0;
+
+  /// 글이 길어 못 채웠고 아직 줄이지 않았으면 그 까닭. 줄였으면 null.
+  String? get tooLongMessage => fillStatus == AssistStatus.tooLong &&
+          [text, translation, pronunciation]
+                  .map((field) => field.text.trim())
+                  .firstWhere((value) => value.isNotEmpty, orElse: () => '')
+                  .length >
+              _maxFillLength
+      ? assistTooLongMessage(_maxFillLength)
+      : null;
 
   String _lastAutoTranslation = '';
   String _lastAutoPronunciation = '';
@@ -115,6 +142,12 @@ class AddSentenceController extends ChangeNotifier {
     await assist.refreshUsage();
     if (_disposed) return;
     usageStatus = usedToday == null ? UsageStatus.unknown : UsageStatus.ready;
+    // 다 썼다고 거절된 뒤 패롯으로 더 받았거나 날이 바뀌었으면 다시 연다.
+    if (fillStatus == AssistStatus.quotaExceeded &&
+        usageStatus == UsageStatus.ready &&
+        !exhausted) {
+      fillStatus = AssistStatus.idle;
+    }
     notifyListeners();
   }
 
@@ -138,12 +171,20 @@ class AddSentenceController extends ChangeNotifier {
     notifyListeners();
   }
 
-  AddedSentence? build() => canSave
+  void setTopic(String next) {
+    if (next == topic) return;
+    topic = next;
+    notifyListeners();
+  }
+
+  AddedSentence? build({String? savedId}) => canSave
       ? AddedSentence(
+          savedId: savedId,
           language: language,
           text: text.text.trim(),
           translation: translation.text.trim(),
           pronunciation: pronunciation.text.trim(),
+          topic: topic,
         )
       : null;
 
@@ -158,6 +199,10 @@ class AddSentenceController extends ChangeNotifier {
       _isOverwritable(text, _lastAutoText) ||
       _isOverwritable(translation, _lastAutoTranslation) ||
       _isOverwritable(pronunciation, _lastAutoPronunciation);
+
+  /// 비어 있는 칸이 있는지. 자동으로 채운 값도 찬 것으로 친다.
+  bool get hasBlank => [text, translation, pronunciation]
+      .any((field) => field.text.trim().isEmpty);
 
   /// 채울 재료가 있는지. 셋 가운데 하나라도 적혀 있어야 한다(5차 545).
   bool get hasFillSource =>
@@ -183,7 +228,13 @@ class AddSentenceController extends ChangeNotifier {
   /// 모델은 아무 말 없이 한쪽을 골라 버린다.
   ///
   /// 그래서 손으로 적은 칸이 하나일 때만 만든다.
-  bool get hasRivalSources => typedFieldCount >= 2;
+  ///
+  /// 저장해 둔 문장을 불러왔으면 여러 칸이 차 있어도 한 문장에서 온 것이라 서로
+  /// 다투지 않는다. 발음만 비어 있는 문장이 흔하다(문장 고치기 창과 같다).
+  bool get hasRivalSources => !fromSaved && typedFieldCount >= 2;
+
+  /// 칸에 든 것이 저장해 둔 문장에서 왔는지.
+  bool fromSaved = false;
 
   /// 적혀 있는 칸으로 빈 칸을 채운다(5차 545, 사용자 요청).
   ///
@@ -196,12 +247,32 @@ class AddSentenceController extends ChangeNotifier {
     final token = ++_fillToken;
     fillStatus = AssistStatus.loading;
     notifyListeners();
+    // 전에 자동으로 채운 값은 빈 칸으로 보낸다(손님 눈 목록 35 '이2', 12-26).
+    // 서버는 적혀 있는 칸을 그대로 두므로, 함께 보내면 틀린 뜻이 그대로
+    // 돌아오고 하루 횟수만 줄었다. 원문을 고친 뒤에도 옛 문장의 뜻이 남았다.
+    var given = [
+      _isOverwritable(text, _lastAutoText) ? '' : text.text.trim(),
+      _isOverwritable(translation, _lastAutoTranslation)
+          ? ''
+          : translation.text.trim(),
+      _isOverwritable(pronunciation, _lastAutoPronunciation)
+          ? ''
+          : pronunciation.text.trim(),
+    ];
+    // 손으로 적은 칸을 지워 자동 값만 남았으면 그것이 재료다.
+    if (given.every((value) => value.isEmpty)) {
+      given = [
+        text.text.trim(),
+        translation.text.trim(),
+        pronunciation.text.trim(),
+      ];
+    }
     try {
       final filled = await assist.complete(
         language: language,
-        text: text.text.trim(),
-        translation: translation.text.trim(),
-        pronunciation: pronunciation.text.trim(),
+        text: given[0],
+        translation: given[1],
+        pronunciation: given[2],
       );
       if (_disposed || token != _fillToken) return;
       _apply(filled);
@@ -212,6 +283,10 @@ class AddSentenceController extends ChangeNotifier {
     } on SentenceAssistUnavailable {
       if (_disposed || token != _fillToken) return;
       fillStatus = AssistStatus.unavailable;
+    } on SentenceAssistTooLong catch (e) {
+      if (_disposed || token != _fillToken) return;
+      _maxFillLength = e.maxLength;
+      fillStatus = AssistStatus.tooLong;
     } catch (_) {
       if (_disposed || token != _fillToken) return;
       fillStatus = AssistStatus.failed;

@@ -10,6 +10,7 @@ import 'package:parrokit/core/state/provider/user_provider.dart';
 
 import '../../data/data_sources/tts_remote_data_source.dart';
 import '../../data/repositories/tts_generation_repository_impl.dart';
+import '../../data/repositories/tts_voice_cache.dart';
 import '../../domain/models/tts_elevenlabs_models.dart';
 import '../../domain/models/tts_gemini_models.dart';
 import '../../domain/models/tts_google_models.dart';
@@ -103,14 +104,119 @@ class TtsProvider extends ChangeNotifier {
   /// 현재 스크립트 기준 예상 소모 패롯.
   int get estimatedCost => _calculateCoinCost(_text.length);
 
+  /// 고른 엔진·모델에서 1패롯으로 읽는 글자 수. 글을 적기 전의 값 안내.
+  int get charsPerParrot => _currentCharsPerParrot();
+
+  /// 넘는 글은 한도까지만 받는다.
+  ///
+  /// 전에는 넘으면 통째로 버렸다. 화면의 칸은 보이는 글자로 세고 여기는 코드
+  /// 단위로 세어, 이모지가 하나라도 든 긴 글을 붙여 넣으면 아무 말 없이 빈 칸이
+  /// 됐다(12-26).
   void updateText(String newText) {
-    if (newText.length <= maxTtsTextLength) {
-      _text = newText;
-      notifyListeners();
+    _text = _withinLimit(newText);
+    notifyListeners();
+  }
+
+  static String _withinLimit(String text) {
+    if (text.length <= maxTtsTextLength) return text;
+    final kept = StringBuffer();
+    for (final letter in text.characters) {
+      if (kept.length + letter.length > maxTtsTextLength) break;
+      kept.write(letter);
     }
+    return kept.toString();
+  }
+
+  /// 이 화면에서 목소리를 만졌거나 쓰던 것을 이어받았는지. 그랬으면 지난번에
+  /// 쓴 목소리로 덮지 않는다.
+  bool _choicesTouched = false;
+  bool get choicesTouched => _choicesTouched;
+
+  /// 고른 엔진·언어·목소리와 자세한 설정. 기기에 남겨 두는 꼴이다.
+  Map<String, Object?> get choices => {
+        'provider': _providerType.name,
+        'language': _language,
+        'google': {
+          'voiceId': _google.voiceId,
+          'speakingRate': _google.speakingRate,
+          'pitch': _google.pitch,
+        },
+        'elevenlabs': {
+          'voiceId': _elevenLabs.voiceId,
+          'modelId': _elevenLabs.modelId,
+          'stability': _elevenLabs.stability,
+          'similarityBoost': _elevenLabs.similarityBoost,
+          'style': _elevenLabs.style,
+          'useSpeakerBoost': _elevenLabs.useSpeakerBoost,
+        },
+        'gemini': {
+          'voiceId': _gemini.voiceId,
+          'modelId': _gemini.modelId,
+        },
+      };
+
+  /// 남겨 둔 [choices]를 되살린다. 없거나 이제 안 파는 것은 처음 값으로 둔다.
+  void applyChoices(Map<String, dynamic> saved) {
+    T? read<T>(String engine, String name) {
+      final settings = saved[engine];
+      final value = settings is Map ? settings[name] : null;
+      return value is T ? value : null;
+    }
+
+    double? number(String engine, String name) =>
+        read<num>(engine, name)?.toDouble();
+
+    _choicesTouched = true;
+    _providerType =
+        TtsProviderType.values.asNameMap()[saved['provider']] ?? _providerType;
+    if (supportedTtsLanguages.any((l) => l.ttsCode == saved['language'])) {
+      _language = saved['language'] as String;
+    }
+    _google
+      ..voiceId = read('google', 'voiceId') ?? ''
+      ..speakingRate = number('google', 'speakingRate') ?? 1.0
+      ..pitch = number('google', 'pitch') ?? 0.0;
+    final elevenModel = read<String>('elevenlabs', 'modelId');
+    _elevenLabs
+      ..voiceId = read('elevenlabs', 'voiceId') ?? ''
+      ..modelId =
+          elevenLabsModels.any((m) => m.id == elevenModel) ? elevenModel : null
+      ..stability = number('elevenlabs', 'stability') ?? _elevenLabs.stability
+      ..similarityBoost =
+          number('elevenlabs', 'similarityBoost') ?? _elevenLabs.similarityBoost
+      ..style = number('elevenlabs', 'style') ?? _elevenLabs.style
+      ..useSpeakerBoost =
+          read('elevenlabs', 'useSpeakerBoost') ?? _elevenLabs.useSpeakerBoost;
+    final geminiModel = read<String>('gemini', 'modelId');
+    _gemini
+      ..voiceId = read('gemini', 'voiceId') ?? ''
+      ..modelId =
+          geminiModels.any((m) => m.id == geminiModel) ? geminiModel : null;
+    notifyListeners();
+    _prepareElevenLabsVoices();
+  }
+
+  /// ElevenLabs 목록은 처음 받을 때 20초 가까이 걸리기도 한다. 창을 열기 전에
+  /// 받기 시작한다. 못 받으면 창에서 다시 받는다.
+  void _prepareElevenLabsVoices() {
+    if (_providerType != TtsProviderType.elevenlabs) return;
+    unawaited(() async {
+      try {
+        final voices = await TtsVoiceCache()
+            .fetchElevenLabsVoicesIfNeeded(TtsRemoteDataSource());
+        // 기억해 둔 목소리가 그새 없어졌으면 비운다. 두면 만들 때마다 실패한다.
+        if (!voices.any((v) => v.id == _elevenLabs.voiceId)) {
+          _elevenLabs.voiceId = '';
+        }
+        notifyListeners();
+      } catch (e) {
+        AppLogger.e('[TTS] ElevenLabs 목소리를 미리 못 받음', error: e);
+      }
+    }());
   }
 
   void updateVoiceId(String newVoiceId) {
+    _choicesTouched = true;
     switch (_providerType) {
       case TtsProviderType.google:
         _google.voiceId = newVoiceId;
@@ -123,17 +229,24 @@ class TtsProvider extends ChangeNotifier {
   }
 
   void updateLanguage(String newLanguage) {
+    _choicesTouched = true;
+    // 구글 목소리는 한 언어의 것이다. 새 목록을 못 받으면 옛 언어의 목소리가
+    // 남아 서버가 거절했다(12-26).
+    if (newLanguage != _language) _google.voiceId = '';
     _language = newLanguage;
     notifyListeners();
   }
 
   void updateProviderType(TtsProviderType newProviderType) {
     if (newProviderType == _providerType) return;
+    _choicesTouched = true;
     _providerType = newProviderType;
     notifyListeners();
+    _prepareElevenLabsVoices();
   }
 
   void updateModelId(String? newModelId) {
+    _choicesTouched = true;
     switch (_providerType) {
       case TtsProviderType.google:
         break; // Google TTS는 modelId 개념이 없음
@@ -146,31 +259,37 @@ class TtsProvider extends ChangeNotifier {
   }
 
   void updateSpeakingRate(double rate) {
+    _choicesTouched = true;
     _google.speakingRate = rate;
     notifyListeners();
   }
 
   void updatePitch(double newPitch) {
+    _choicesTouched = true;
     _google.pitch = newPitch;
     notifyListeners();
   }
 
   void updateElevenLabsStability(double value) {
+    _choicesTouched = true;
     _elevenLabs.stability = value;
     notifyListeners();
   }
 
   void updateElevenLabsSimilarityBoost(double value) {
+    _choicesTouched = true;
     _elevenLabs.similarityBoost = value;
     notifyListeners();
   }
 
   void updateElevenLabsStyle(double value) {
+    _choicesTouched = true;
     _elevenLabs.style = value;
     notifyListeners();
   }
 
   void updateElevenLabsUseSpeakerBoost(bool value) {
+    _choicesTouched = true;
     _elevenLabs.useSpeakerBoost = value;
     notifyListeners();
   }
@@ -247,7 +366,7 @@ class TtsProvider extends ChangeNotifier {
         text: _text,
         language: _language,
         provider: _providerType,
-        voiceId: voiceId.isEmpty ? null : voiceId,
+        voiceId: await _voiceToSend(),
         modelId: modelId,
         speakingRate: _google.speakingRate,
         pitch: _google.pitch,
@@ -277,6 +396,33 @@ class TtsProvider extends ChangeNotifier {
       _isGenerating = false;
       notifyListeners();
     }
+  }
+
+  /// 서버에 보낼 목소리. null이면 서버의 기본 목소리.
+  Future<String?> _voiceToSend() async {
+    if (voiceId.isNotEmpty) return voiceId;
+    switch (_providerType) {
+      case TtsProviderType.google:
+        if (defaultGoogleVoice(_language, _availableVoices) case final name?) {
+          return name;
+        }
+        if (serverKnowsDefaultVoice(_language)) return null;
+        await fetchAvailableVoices();
+        return defaultGoogleVoice(_language, _availableVoices);
+      case TtsProviderType.elevenlabs:
+        // 고르기 창은 첫 목소리에 체크를 해 두는데 서버의 기본은 다른
+        // 목소리였다. 남자 목소리로 보이고 여자 목소리가 나왔다(12-26).
+        return TtsVoiceCache().chosen('')?.id;
+      case TtsProviderType.gemini:
+        return null;
+    }
+  }
+
+  /// 쓰던 글과 함께 남겨 둔 음성을 다시 건다. 이미 패롯을 치른 소리다.
+  void restoreGenerated(String path) {
+    if (_isGenerating || _generatedFilePath != null) return;
+    _generatedFilePath = path;
+    notifyListeners();
   }
 
   /// 이 Provider는 콘텐츠 제작 화면에서 만들어지고 화면을 떠나면 dispose된다.

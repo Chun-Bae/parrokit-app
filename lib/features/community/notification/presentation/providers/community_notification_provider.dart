@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:parrokit/core/infrastructure/services/firebase/firebase_messaging_service.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
+import 'package:parrokit/core/shared/utils/network_error.dart';
 import 'package:parrokit/features/community/notification/domain/entities/community_notification_item.dart';
 import 'package:parrokit/features/community/notification/domain/usecases/delete_all_notifications_usecase.dart';
 import 'package:parrokit/features/community/notification/domain/usecases/delete_notification_usecase.dart';
@@ -26,6 +27,7 @@ class CommunityNotificationProvider extends ChangeNotifier {
   String? _currentUserId;
   bool _isLoading = false;
   String? _errorMessage;
+  bool _loadFailed = false;
   List<CommunityNotificationItem> _notifications = [];
   bool _isActive = false;
 
@@ -47,6 +49,12 @@ class CommunityNotificationProvider extends ChangeNotifier {
 
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
+
+  /// 목록을 한 번도 못 불러왔는지. 이때는 '알림이 없어요'라고 하지 않는다.
+  bool get loadFailed => _loadFailed && _notifications.isEmpty;
+
+  /// 인터넷이 끊겨서 못 불러왔는지.
+  bool get failedOffline => _errorMessage == offlineMessage;
   List<CommunityNotificationItem> get notifications => _notifications;
   int get unreadCount => _notifications.where((item) => !item.isRead).length;
   bool get hasNotifications => _notifications.isNotEmpty;
@@ -60,6 +68,7 @@ class CommunityNotificationProvider extends ChangeNotifier {
 
     _currentUserId = userId;
     _errorMessage = null;
+    _loadFailed = false;
     _notifications = [];
     _stopListening();
 
@@ -74,12 +83,28 @@ class CommunityNotificationProvider extends ChangeNotifier {
     }
 
     _notifyListenersSafe();
-    unawaited(_messagingService.syncUserToken(userId));
+    unawaited(_syncToken(userId));
 
     if (_isActive) {
       _isLoading = true;
       _notifyListenersSafe();
       unawaited(_initForUser(userId));
+    }
+  }
+
+  /// 글이나 댓글을 올린 바로 뒤에 부른다. 답을 기다리게 되는 때라, 알림 허락을
+  /// 아직 안 물었으면 여기서 묻는다. 전에는 알림 화면(종)을 열 때만 물어서, 종을
+  /// 안 여는 사람은 내 글에 댓글이 달려도 몰랐다(안드로이드 점검 197번).
+  Future<void> askAfterWrite() =>
+      _messagingService.requestPermissionIfUndecided();
+
+  /// 앱을 켤 때마다 돈다. 인터넷이 없으면 토큰을 못 받는데(SERVICE_NOT_AVAILABLE)
+  /// 그대로 던지면 앱이 넘어진 것으로 Crashlytics에 쌓인다. 다음에 켤 때 다시 한다.
+  Future<void> _syncToken(String userId) async {
+    try {
+      await _messagingService.syncUserToken(userId);
+    } catch (e) {
+      AppLogger.w('[CommunityNotification][FCM] 토큰을 맞추지 못했어요: $e');
     }
   }
 
@@ -91,6 +116,7 @@ class CommunityNotificationProvider extends ChangeNotifier {
     _isActive = true;
     _isLoading = true;
     _notifyListenersSafe();
+    unawaited(_messagingService.requestPermission());
 
     await _initForUser(userId);
   }
@@ -114,9 +140,11 @@ class CommunityNotificationProvider extends ChangeNotifier {
       if (_currentUserId != userId) return;
       _notifications = notifications;
       _errorMessage = null;
+      _loadFailed = false;
     } catch (e) {
       if (_currentUserId != userId) return;
       _errorMessage = notificationErrorText(NotificationJob.load, e);
+      _loadFailed = true;
       AppLogger.e(
         '[CommunityNotification][Provider] refresh failed userId=$userId',
         error: e,
@@ -130,7 +158,10 @@ class CommunityNotificationProvider extends ChangeNotifier {
   }
 
   /// 읽음으로 바꿨으면 true(5차 397).
-  Future<bool> markAsRead(String notificationId) async {
+  ///
+  /// [quiet]면 못 바꿔도 말하지 않는다. 휴대폰 알림을 눌러 글로 바로 들어간 사람은
+  /// 읽음으로 바꾸는 일을 부탁한 적이 없다.
+  Future<bool> markAsRead(String notificationId, {bool quiet = false}) async {
     final userId = _currentUserId;
     if (userId == null || userId.isEmpty || notificationId.isEmpty) {
       return false;
@@ -144,6 +175,10 @@ class CommunityNotificationProvider extends ChangeNotifier {
       _clearErrorAfterSuccess();
       return true;
     } catch (e) {
+      if (quiet) {
+        AppLogger.w('[CommunityNotification] 누른 알림을 읽음으로 못 바꿨어요: $e');
+        return false;
+      }
       _errorMessage = notificationErrorText(NotificationJob.read, e);
       AppLogger.e(
         '[CommunityNotification][Provider] markAsRead failed notificationId=$notificationId',
@@ -241,12 +276,20 @@ class CommunityNotificationProvider extends ChangeNotifier {
       // 붙여 둔 채 잃어버렸다(5차). 지금 계정의 요청이 아니면 버린다.
       if (_currentUserId != userId) return;
       _notifications = initialNotifications;
+      _loadFailed = false;
+    } catch (e) {
+      if (_currentUserId != userId) return;
+      _errorMessage = notificationErrorText(NotificationJob.load, e);
+      _loadFailed = true;
+      AppLogger.e(
+        '[CommunityNotification][Provider] init failed userId=$userId',
+        error: e,
+      );
+    }
 
-      if (!_isActive) {
-        _isLoading = false;
-        _notifyListenersSafe();
-        return;
-      }
+    // 처음 읽기가 실패해도 실시간 받기는 붙인다. 인터넷이 돌아오면 저절로 들어온다.
+    try {
+      if (!_isActive) return;
 
       _stopListening();
       _subscription = _watchNotificationsUseCase.execute(userId).listen(
@@ -254,11 +297,13 @@ class CommunityNotificationProvider extends ChangeNotifier {
           if (!_isActive || _currentUserId != userId) return;
           _notifications = items;
           _errorMessage = null;
+          _loadFailed = false;
           _isLoading = false;
           _notifyListenersSafe();
         },
         onError: (error) {
           _errorMessage = notificationErrorText(NotificationJob.load, error);
+          _loadFailed = true;
           _isLoading = false;
           AppLogger.e(
             '[CommunityNotification][Provider] watch stream failed userId=$userId',
@@ -270,8 +315,9 @@ class CommunityNotificationProvider extends ChangeNotifier {
     } catch (e) {
       if (_currentUserId != userId) return;
       _errorMessage = notificationErrorText(NotificationJob.load, e);
+      _loadFailed = true;
       AppLogger.e(
-        '[CommunityNotification][Provider] init failed userId=$userId',
+        '[CommunityNotification][Provider] watch failed userId=$userId',
         error: e,
       );
     } finally {

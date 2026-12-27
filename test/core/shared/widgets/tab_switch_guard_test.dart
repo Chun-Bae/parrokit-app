@@ -111,4 +111,105 @@ void main() {
     await tester.pumpAndSettle();
     expect(ignoring(), isFalse, reason: '다 넘어간 뒤');
   });
+
+  // 본문 탭들은 가려져도 살아 있다. 문장 줄에 초점을 둔 채 손가락으로 '단어' 탭을
+  // 열면 초점이 가려진 탭에 남아, Tab을 눌러도 보이는 곳에 표시가 없고 보이는
+  // 목록만 건너뛰었다(손님 눈 목록 14 '리', 12-24 에뮬레이터).
+  group('탭을 넘기면 본문 안의 초점을 놓는다', () {
+    late TabController controller;
+    final inPage = FocusNode(debugLabel: '문장 줄');
+    final inHeader = FocusNode(debugLabel: '탭 단추');
+
+    Future<void> open(WidgetTester tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: _FocusTabs(
+            inPage: inPage,
+            inHeader: inHeader,
+            onController: (c) => controller = c,
+          ),
+        ),
+      ));
+    }
+
+    testWidgets('가려지는 탭 안에 있던 초점은 놓는다', (tester) async {
+      await open(tester);
+      inPage.requestFocus();
+      await tester.pump();
+      expect(inPage.hasPrimaryFocus, isTrue);
+
+      controller.animateTo(1);
+      await tester.pumpAndSettle();
+
+      expect(inPage.hasPrimaryFocus, isFalse);
+      expect(inPage.hasFocus, isFalse);
+    });
+
+    testWidgets('탭 줄에 있는 초점은 그대로 둔다', (tester) async {
+      await open(tester);
+      inHeader.requestFocus();
+      await tester.pump();
+
+      controller.animateTo(1);
+      await tester.pumpAndSettle();
+
+      expect(inHeader.hasPrimaryFocus, isTrue);
+    });
+  });
+}
+
+class _FocusTabs extends StatefulWidget {
+  const _FocusTabs({
+    required this.inPage,
+    required this.inHeader,
+    required this.onController,
+  });
+
+  final FocusNode inPage;
+  final FocusNode inHeader;
+  final ValueChanged<TabController> onController;
+
+  @override
+  State<_FocusTabs> createState() => _FocusTabsState();
+}
+
+class _FocusTabsState extends State<_FocusTabs>
+    with SingleTickerProviderStateMixin {
+  late final controller = TabController(length: 2, vsync: this);
+
+  @override
+  void initState() {
+    super.initState();
+    widget.onController(controller);
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(children: [
+      TextButton(
+          focusNode: widget.inHeader,
+          onPressed: () {},
+          child: const Text('단어 탭')),
+      Expanded(
+        child: TabSwitchGuard(
+          controller: controller,
+          child: TabBarView(controller: controller, children: [
+            TabKeepAlive(
+              child: TextButton(
+                  focusNode: widget.inPage,
+                  onPressed: () {},
+                  child: const Text('문장 줄')),
+            ),
+            const TabKeepAlive(child: Text('단어 본문')),
+          ]),
+        ),
+      ),
+    ]);
+  }
 }

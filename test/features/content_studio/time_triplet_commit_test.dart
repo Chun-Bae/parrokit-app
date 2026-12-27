@@ -76,4 +76,44 @@ void main() {
     await tester.pump();
     expect(shown(), ['02', '03', '750']);
   });
+
+  // 초를 치다가 다른 구간을 누르면 앞 구간의 초가 새 구간에 남았다(12-26).
+  testWidgets('치던 칸도 새 구간의 숫자로 바뀌고, 앞 구간은 확정된다', (tester) async {
+    final first = TextEditingController(text: '00:09.000');
+    final second = TextEditingController(text: '00:12.050');
+    addTearDown(first.dispose);
+    addTearDown(second.dispose);
+    final target = ValueNotifier(first);
+    final committed = <TextEditingController>[];
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: ValueListenableBuilder<TextEditingController>(
+          valueListenable: target,
+          builder: (_, value, __) => TimeTripletField(
+              label: 'A',
+              target: value,
+              showGuide: false,
+              onCommitted: () => committed.add(value)),
+        ),
+      ),
+    ));
+    final seconds = find
+        .descendant(
+            of: find.byType(TimeTripletField), matching: find.byType(TextField))
+        .at(1);
+    await tester.tap(seconds);
+    await tester.pump();
+    await tester.enterText(seconds, '8');
+    target.value = second;
+    await tester.pump();
+    await tester.pump();
+    expect(tester.widget<TextField>(seconds).controller!.text, '12');
+    expect(first.text, '00:08.000');
+    expect(committed, [first]);
+
+    FocusManager.instance.primaryFocus!.unfocus();
+    await tester.pump();
+    expect(second.text, '00:12.050');
+    expect(committed, [first, second]);
+  });
 }

@@ -1,6 +1,7 @@
 // 보관함 검색(5차): 예전엔 입력칸만 있고 아무것도 찾지 않았다.
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,7 @@ import 'package:parrokit/core/content/clip_sentence_match.dart';
 import 'package:parrokit/core/content/default_conversation_sentences.dart';
 import 'package:parrokit/core/content/my_sentence_store.dart';
 import 'package:parrokit/core/content/my_word_store.dart';
+import 'package:parrokit/core/domain/collection_clip/data/utils/clip_tagging.dart';
 import 'package:parrokit/core/state/provider/clip_provider.dart';
 import 'package:parrokit/data/local/app_database.dart';
 import 'package:parrokit/features/collection/shell/presentation/library_search.dart';
@@ -47,6 +49,7 @@ ClipSegmentRef _segment(int clipId, String title, String original,
       endMs: 1000,
       original: original,
       translation: translation,
+      line: 3,
     );
 
 final _data = LibrarySearchData(
@@ -61,6 +64,26 @@ final _data = LibrarySearchData(
 );
 
 void main() {
+  test('찾는 단어가 예문에만 그 말이 든 단어보다 먼저 나온다(거3, 12-27)', () {
+    MyWord word(String text, {String meaning = '뜻', String example = ''}) =>
+        MyWord(
+            id: text,
+            language: '영어',
+            word: text,
+            meaning: meaning,
+            example: example);
+    final found = searchLibrary(
+        'go',
+        LibrarySearchData(words: [
+          word('ticket', example: 'I have to go.'),
+          word('leave', meaning: '떠나다(go away)'),
+          word('good'),
+          word('go'),
+        ]));
+    expect([for (final w in found.words) w.word],
+        ['go', 'good', 'leave', 'ticket']);
+  });
+
   group('searchLibrary', () {
     test('빈 검색어는 아무것도 찾지 않는다', () {
       expect(searchLibrary('  ', _data).isEmpty, isTrue);
@@ -75,8 +98,7 @@ void main() {
     });
 
     test('뜻·해석으로도 찾고, 띄어쓰기는 무시한다', () {
-      expect(searchLibrary('안녕 하세요', _data).sentences.map((s) => s.id),
-          ['s2']);
+      expect(searchLibrary('안녕 하세요', _data).sentences.map((s) => s.id), ['s2']);
       expect(searchLibrary('만나다', _data).words, hasLength(1));
       expect(searchLibrary('역이', _data).clips.single.clipId, 1);
     });
@@ -89,9 +111,29 @@ void main() {
       expect(byLines.map((c) => c.clipId), [2]);
     });
 
+    // 폴더 이름으로 찾으면 그 안의 클립이 하나도 안 나왔다('헤2', 12-26).
+    test('클립은 폴더와 태그로도 찾고 무엇이 맞았는지 적는다', () {
+      const data = LibrarySearchData(
+        clips: [(1, '첫째 날'), (2, '둘째 날'), (3, '오사카 밤')],
+        folders: {1: '여행/오사카', 2: '드라마', 3: '여행/오사카'},
+        tags: {
+          2: ['공항', '오사카'],
+        },
+      );
+      expect(searchLibrary('오사카', data).clips.map((c) => (c.clipId, c.line)), [
+        (3, null),
+        (1, '폴더 · 여행 › 오사카'),
+        (2, '태그 · 오사카'),
+      ]);
+      expect(searchLibrary('여행', data).clips, hasLength(2));
+      expect(searchLibrary('#공항', data).clips.single.line, '태그 · 공항');
+      expect(searchLibrary('행오', data).clips, isEmpty,
+          reason: '폴더 이름 둘에 걸친 글자는 아니다');
+    });
+
     test('종류마다 limit개까지만', () {
-      final many = LibrarySearchData(
-          clips: [for (var i = 0; i < 30; i++) (i, '클립 $i')]);
+      final many =
+          LibrarySearchData(clips: [for (var i = 0; i < 30; i++) (i, '클립 $i')]);
       final cut = searchLibrary('클립', many, limit: 5);
       expect(cut.clips, hasLength(5));
       expect(cut.moreClips, isTrue);
@@ -100,8 +142,8 @@ void main() {
   });
 
   group('LibrarySearchSheet', () {
-    Future<List<int>> open(WidgetTester tester) async {
-      final opened = <int>[];
+    Future<List<(int, int?)>> open(WidgetTester tester) async {
+      final opened = <(int, int?)>[];
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
           body: Builder(
@@ -113,7 +155,7 @@ void main() {
                   height: 500,
                   child: LibrarySearchSheet(
                     accountId: 'guest',
-                    onOpenClip: opened.add,
+                    onOpenClip: (id, {segment}) => opened.add((id, segment)),
                     load: () async => _data,
                   ),
                 ),
@@ -128,8 +170,7 @@ void main() {
       return opened;
     }
 
-    testWidgets('못 불러오면 다시 시도할 수 있고, 되면 결과가 나온다(5차 395)',
-        (tester) async {
+    testWidgets('못 불러오면 다시 시도할 수 있고, 되면 결과가 나온다(5차 395)', (tester) async {
       var attempts = 0;
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
@@ -137,7 +178,7 @@ void main() {
             height: 500,
             child: LibrarySearchSheet(
               accountId: 'guest',
-              onOpenClip: (_) {},
+              onOpenClip: (_, {segment}) {},
               load: () async {
                 attempts++;
                 // 첫 번만 실패한다. '다시 시도'가 정말 다시 읽는지 본다.
@@ -162,13 +203,13 @@ void main() {
       await tester.enterText(
           find.byKey(const ValueKey('library-search-field')), 'meet');
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('library-search-results')),
-          findsOneWidget);
+      expect(
+          find.byKey(const ValueKey('library-search-results')), findsOneWidget);
     });
 
     testWidgets('치면 종류별로 결과가 나오고, 없으면 안내한다', (tester) async {
       await open(tester);
-      expect(find.text('내 문장·단어와 클립 제목·자막에서 찾아요.'), findsOneWidget);
+      expect(find.text('내 문장·메모·단어와 클립의 제목·폴더·태그·자막에서 찾아요.'), findsOneWidget);
 
       await tester.enterText(
           find.byKey(const ValueKey('library-search-field')), 'meet');
@@ -181,7 +222,8 @@ void main() {
       await tester.enterText(
           find.byKey(const ValueKey('library-search-field')), 'zzz');
       await tester.pump();
-      expect(find.byKey(const ValueKey('library-search-empty')), findsOneWidget);
+      expect(
+          find.byKey(const ValueKey('library-search-empty')), findsOneWidget);
       // 하나도 못 찾으면 고를 것이 없는 거르기 칩은 숨긴다(5차).
       expect(find.byKey(const ValueKey('library-search-kinds')), findsNothing);
       // 한 줄만 적어 두면 무엇을 더 해 볼지 알 수 없었다(5차 485).
@@ -193,18 +235,20 @@ void main() {
       expect(librarySearchNoResultHint, contains(librarySearchScopeHint));
       // 고른 종류를 탓하지 않는다. 칩이 숨은 채 '단어가 없어요'만 뜨면
       // 그 말이 나온 까닭을 볼 수 없다(5차 485).
-      expect(tester.widget<Text>(find.byKey(const ValueKey('library-search-empty')))
-          .data, "'zzz' 검색 결과가 없어요.");
+      expect(
+          tester
+              .widget<Text>(find.byKey(const ValueKey('library-search-empty')))
+              .data,
+          "'zzz' 검색 결과가 없어요.");
     });
 
     // 제목으로 찾은 클립은 자막 줄이 없다(정리 잡 반복 857). 위 테스트는 자막으로
     // 찾은 클립만 그려서, 빈 줄의 `?? ''`을 `?? 'x'`로 바꿔도 통과했다 - 그러면
     // 제목으로 찾은 클립마다 'x'라는 둘째 줄이 붙는다.
-    testWidgets('제목으로 찾은 클립은 둘째 줄이 없고, 자막으로 찾은 클립은 그 줄을 보인다',
-        (tester) async {
+    testWidgets('제목으로 찾은 클립은 둘째 줄이 없고, 자막으로 찾은 클립은 그 줄을 보인다', (tester) async {
       await open(tester);
-      ListTile tileOf(String title) => tester.widget<ListTile>(find.ancestor(
-          of: find.text(title), matching: find.byType(ListTile)));
+      ListTile tileOf(String title) => tester.widget<ListTile>(
+          find.ancestor(of: find.text(title), matching: find.byType(ListTile)));
 
       await tester.enterText(
           find.byKey(const ValueKey('library-search-field')), '여행 영어');
@@ -231,8 +275,11 @@ void main() {
       await tester.pump();
 
       expect(find.byKey(const ValueKey('library-search-kinds')), findsNothing);
-      expect(tester.widget<Text>(find.byKey(const ValueKey('library-search-empty')))
-          .data, "'zzqq' 검색 결과가 없어요.");
+      expect(
+          tester
+              .widget<Text>(find.byKey(const ValueKey('library-search-empty')))
+              .data,
+          "'zzqq' 검색 결과가 없어요.");
     });
 
     testWidgets('한 종류만 걸러 빈 결과일 때 조사를 맞춰 말한다', (tester) async {
@@ -261,7 +308,7 @@ void main() {
       await tester.tap(find.text('여행 영어'));
       await tester.pumpAndSettle();
 
-      expect(opened, [1]);
+      expect(opened, [(1, 3)], reason: '자막으로 찾았으면 그 줄에서 연다');
       expect(find.byType(LibrarySearchSheet), findsNothing);
     });
 
@@ -271,7 +318,8 @@ void main() {
           find.byKey(const ValueKey('library-search-field')), 'e');
       await tester.pump();
       // 처음에는 전체라 문장과 클립이 함께 보인다.
-      expect(find.byKey(const ValueKey('library-search-kinds')), findsOneWidget);
+      expect(
+          find.byKey(const ValueKey('library-search-kinds')), findsOneWidget);
       expect(find.text('여행 영어'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('library-search-kind-words')));
@@ -309,8 +357,7 @@ void main() {
       expect(kindCount(all, LibrarySearchKind.sentences), all.sentences.length);
       expect(kindCount(all, LibrarySearchKind.words), all.words.length);
       expect(kindCount(all, LibrarySearchKind.clips), all.clips.length);
-      expect(
-          kindCount(all, LibrarySearchKind.all),
+      expect(kindCount(all, LibrarySearchKind.all),
           all.sentences.length + all.words.length + all.clips.length);
     });
 
@@ -384,7 +431,8 @@ void main() {
         home: Scaffold(
           body: SizedBox(
             height: 600,
-            child: LibrarySearchSheet(accountId: 'me', onOpenClip: (_) {}),
+            child: LibrarySearchSheet(
+                accountId: 'me', onOpenClip: (_, {segment}) {}),
           ),
         ),
       );
@@ -408,8 +456,7 @@ void main() {
 
     setUp(() => SharedPreferences.setMockInitialValues({}));
 
-    testWidgets('그 계정의 문장·단어를 찾고 다른 계정 것은 안 찾는다(보관함 없이)',
-        (tester) async {
+    testWidgets('그 계정의 문장·단어를 찾고 다른 계정 것은 안 찾는다(보관함 없이)', (tester) async {
       await tester.runAsync(() async {
         await MySentenceStore.add('me', language: '영어', text: 'Mine sentence');
         await MySentenceStore.add('guest',
@@ -434,8 +481,13 @@ void main() {
         await db.close();
       });
       await tester.runAsync(() async {
+        final folder = await db.collectionsDao.findOrCreate('여행/오사카', 'local');
         final id = await db.into(db.clips).insert(ClipsCompanion.insert(
-            title: '공항 장면', filePath: '/x.mp4', durationMs: 5000));
+            title: '공항 장면',
+            filePath: '/x.mp4',
+            durationMs: 5000,
+            collectionId: Value(folder.id)));
+        await attachTagToClip(db, id, '비행기');
         await db.into(db.segments).insert(SegmentsCompanion.insert(
             clipId: id,
             startMs: 0,
@@ -449,6 +501,10 @@ void main() {
       expect(find.textContaining('Boarding pass please'), findsOneWidget);
       await search(tester, '장면');
       expect(find.text('공항 장면'), findsWidgets);
+      await search(tester, '오사카');
+      expect(find.text('폴더 · 여행 › 오사카'), findsOneWidget);
+      await search(tester, '비행기');
+      expect(find.text('태그 · 비행기'), findsOneWidget);
     });
   });
 }

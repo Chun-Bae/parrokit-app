@@ -6,6 +6,7 @@
 //
 // 실행: flutter test test/features/settings/theme_tile_test.dart
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/core/shared/widgets/app_segmented_tabs.dart';
@@ -54,5 +55,19 @@ void main() {
     await tester.tap(find.text('시스템'));
     await tester.pump();
     expect(picked, [ThemeMode.dark, ThemeMode.light, ThemeMode.system]);
+  });
+
+  // 갤럭시처럼 폭 360인 폰에서 글자를 키우면 '테마'가 '테/마'로 쪼개졌다
+  // (안드로이드 점검 193번).
+  testWidgets('폭 360에서 글자를 키워도 이름이 한 줄이고 넘치지 않는다', (tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await pump(tester, ThemeMode.system);
+    expect(tester.takeException(), isNull);
+    final name = tester.renderObject<RenderParagraph>(find.text('테마'));
+    expect(name.size.height, lessThan(name.text.style!.fontSize! * 1.3 * 2));
   });
 }

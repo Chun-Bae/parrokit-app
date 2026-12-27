@@ -27,11 +27,11 @@ Uint8List csvBytes(String raw) => Uint8List.fromList(utf8.encode(raw));
 
 void main() {
   group('CSV 내보내기', () {
-    test('머리글과 열 차례(언어·문장·뜻·발음)를 지킨다', () {
+    test('머리글과 열 차례를 지킨다', () {
       final csv = SentenceTransfer.exportCsv([sentence()]);
       final lines = csv.replaceFirst('﻿', '').trim().split('\r\n');
-      expect(lines.first, '언어,문장,뜻,발음');
-      expect(lines[1], '영어,Hello there!,안녕하세요!,헬로 데어');
+      expect(lines.first, '언어,문장,뜻,발음,주제,관리 번호');
+      expect(lines[1], '영어,Hello there!,안녕하세요!,헬로 데어,,my-영어-Hello there!');
     });
 
     test('엑셀에서 한글이 깨지지 않게 BOM을 붙인다', () {

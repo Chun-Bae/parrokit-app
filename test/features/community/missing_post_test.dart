@@ -42,6 +42,16 @@ void main() {
     expect(find.text(missingPostBackLabel), findsOneWidget);
   });
 
+  testWidgets('차단한 사람이 쓴 글이면 지워졌다고 하지 않는다', (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+      home: MissingPostView(
+          boardType: 'board', appBarTitle: '게시판', blocked: true),
+    ));
+    expect(find.text(blockedPostDescription), findsOneWidget);
+    expect(find.text(missingPostDescription), findsNothing);
+    expect(find.text(missingPostBackLabel), findsOneWidget);
+  });
+
   test('세 상세 화면 모두 가짜 글이나 한 줄 글자를 쓰지 않는다', () {
     final board = _code(
         'lib/features/community/board/presentation/board_view_screen.dart');
@@ -55,6 +65,7 @@ void main() {
     expect(vote.contains('투표를 찾을 수 없습니다.'), isFalse);
     for (final source in [board, question, vote]) {
       expect(source.contains('MissingPostView'), isTrue);
+      expect(source.contains('blocked: provider.isPostByBlocked('), isTrue);
     }
   });
 }

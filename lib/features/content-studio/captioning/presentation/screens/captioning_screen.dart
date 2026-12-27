@@ -18,11 +18,15 @@ import 'package:parrokit/core/state/provider/clip_provider.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/data/local/app_database.dart' as db;
 
+import '../../data/adapters/asr_engine.dart';
+import '../../data/usecases/generate_draft_usecase.dart';
 import '../providers/captioning_provider.dart';
 import '../widgets/exit_confirm_sheet.dart';
+import '../widgets/stt_confirm_dialog.dart';
 import '../../../hub/presentation/content_studio_app_bar.dart';
 import '../../../hub/presentation/studio_hub_provider.dart';
 import '../sections/sections.dart';
+import 'video_part_screen.dart';
 import 'package:parrokit/features/content-studio/captioning/domain/validators/clip_validator.dart';
 
 /// 클립 에디터 화면.
@@ -31,12 +35,20 @@ class CaptioningScreen extends StatelessWidget {
     super.key,
     this.clipId,
     this.initialCollectionName,
+    this.initialSegment,
     this.onClose,
     this.showAppBar = true,
+    @visibleForTesting this.generateDraftByEngine,
   });
+
+  /// 테스트에서 가짜 자동 자막을 넣기 위한 자리. 진짜는 Firebase를 잡는다.
+  final Map<AsrEngine, GenerateDraftUseCase>? generateDraftByEngine;
 
   final int? clipId;
   final String? initialCollectionName;
+
+  /// 처음 보여 줄 구간의 자리(0부터). 안 주면 첫 구간.
+  final int? initialSegment;
   final Future<void> Function(Object? result)? onClose;
   final bool showAppBar;
 
@@ -49,6 +61,10 @@ class CaptioningScreen extends StatelessWidget {
         collectionsDao: context.read<db.AppDatabase>().collectionsDao,
         clipId: clipId,
         initialCollectionName: initialCollectionName,
+        initialSegment: initialSegment,
+        generateDraftByEngine: generateDraftByEngine,
+        restoreKept:
+            context.read<StudioHubProvider?>()?.pendingCaptionFilePath == null,
       ),
       child: _CaptioningBody(
         onClose: onClose,
@@ -73,6 +89,34 @@ class _CaptioningBody extends StatefulWidget {
 
 class _CaptioningBodyState extends State<_CaptioningBody> {
   bool _hasHandledClose = false;
+  final _scroll = ScrollController();
+  CaptioningProvider? _vm;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final vm = context.read<CaptioningProvider>();
+    if (vm == _vm) return;
+    _vm?.another.removeListener(_toTop);
+    _vm = vm
+      ..another.addListener(_toTop)
+      ..choosePart = (source, fromMs) async {
+        if (!mounted) return null;
+        final now = vm.usedPart;
+        return openVideoPart(context, source, fromMs,
+            now: now?.startMs == fromMs ? now : null);
+      };
+  }
+
+  void _toTop() {
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -81,7 +125,11 @@ class _CaptioningBodyState extends State<_CaptioningBody> {
     final showAppBar = widget.showAppBar;
 
     final hubProvider = context.watch<StudioHubProvider?>();
-    hubProvider?.setWorkCheck('caption', () => mounted && !vm.isUntouchedNew);
+    hubProvider?.setWorkCheck(
+      'caption',
+      () => mounted && !vm.isUntouchedNew,
+      onDiscard: vm.discardDraft,
+    );
 
     // 저장 후 닫기 - 한 번만 처리
     if (vm.shouldClose && !_hasHandledClose) {
@@ -124,6 +172,7 @@ class _CaptioningBodyState extends State<_CaptioningBody> {
           child: Stack(
             children: [
               ListView(
+                controller: _scroll,
                 padding:
                     const EdgeInsets.only(bottom: 16 + kStudioSwitchBarSpace),
                 children: [
@@ -170,20 +219,24 @@ class _CaptioningBodyState extends State<_CaptioningBody> {
                                     )
                                   : const Text('저장'),
                             ),
+                            if (blocked == null &&
+                                !vm.isSaving &&
+                                vm.clipId == null) ...[
+                              const SizedBox(height: 4),
+                              TextButton(
+                                key: const ValueKey('save-and-another'),
+                                onPressed: () => vm.save(another: true),
+                                child: const Text('저장하고 이 영상으로 하나 더'),
+                              ),
+                            ],
                             if (blocked != null && !vm.isSaving) ...[
                               const SizedBox(height: 8),
-                              Text(
+                              _BlockedReason(
                                 blocked,
-                                key: const ValueKey('save-blocked-reason'),
-                                textAlign: TextAlign.center,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall
-                                    ?.copyWith(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurfaceVariant,
-                                    ),
+                                segment: blocked.contains('구간')
+                                    ? vm.saveBlockedSegment
+                                    : null,
+                                onShow: (i) => vm.segmentToShow.value = i,
                               ),
                             ],
                           ],
@@ -235,16 +288,23 @@ class _CaptioningBodyState extends State<_CaptioningBody> {
 
   Future<void> _showExitConfirmation(
       BuildContext context, CaptioningProvider vm) async {
-    if (vm.isSttProcessing) return;
+    // 자막을 만드는 중에는 나가지 않는다. 진행 창을 닫아 둔 채 뒤로를 누르면
+    // 아무 일도 없어 고장 난 것 같았다. 진행 창을 다시 보여 준다(손님 눈 목록 36
+    // '피2', 12-26).
+    if (vm.isSttProcessing) {
+      await showSttConfirmDialog(context, vm: vm);
+      return;
+    }
     // 아무것도 안 했으면 잃을 것이 없으니 묻지 않고 닫는다.
     // 편집으로 열어 구경만 한 때도 마찬가지다(5차 523).
     if (vm.isUntouchedNew || vm.isUnchangedEdit) {
-      await _close(context, null);
+      await _close(context, vm.closeResult);
       return;
     }
     final result = await showExitConfirmSheet(context);
     if (result == true && context.mounted) {
-      await _close(context, null);
+      vm.discardDraft();
+      await _close(context, vm.closeResult);
     }
   }
 
@@ -258,5 +318,30 @@ class _CaptioningBodyState extends State<_CaptioningBody> {
     if (context.mounted && Navigator.of(context).canPop()) {
       Navigator.of(context).pop(result);
     }
+  }
+}
+
+/// 저장이 막힌 까닭. 고칠 구간이 있으면 눌러서 그 구간을 연다.
+class _BlockedReason extends StatelessWidget {
+  const _BlockedReason(this.text, {this.segment, required this.onShow});
+
+  final String text;
+  final int? segment;
+  final ValueChanged<int> onShow;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final segment = this.segment;
+    final label = Text(
+      text,
+      key: const ValueKey('save-blocked-reason'),
+      textAlign: TextAlign.center,
+      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: segment == null ? cs.onSurfaceVariant : cs.primary,
+          ),
+    );
+    if (segment == null) return label;
+    return TextButton(onPressed: () => onShow(segment), child: label);
   }
 }

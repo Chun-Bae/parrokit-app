@@ -1,3 +1,7 @@
+import 'package:parrokit/core/shared/utils/has_internet.dart';
+import 'package:parrokit/core/shared/utils/keep_screen_on.dart';
+import 'package:parrokit/core/shared/utils/network_error.dart';
+import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/core/shared/utils/user_error_message.dart';
 import 'package:parrokit/features/collection/shared/drive_disconnect.dart';
 // ============================================================================
@@ -70,9 +74,37 @@ String clipTransferErrorText(Object error, String fallback) => switch (error) {
 /// 갔는지는 말하지 않았다. 5개를 고르고 3개째까지 올라간 뒤 자리가 모자라
 /// 멈추면, 덮개에는 '서버가 가득 찼어요'만 뜨고 토스트에는 '3개를 서버에
 /// 백업했어요'가 떠서 둘이 엇갈렸다.
-String bulkTransferErrorText(String reason, {required int done, required int total}) =>
+String bulkTransferErrorText(String reason,
+        {required int done, required int total}) =>
     done <= 0 ? reason : '$done/$total개까지 옮겼어요. $reason';
 
+/// 서버에만 있던 영상을 받고 나서 하는 말.
+String keepResultText({
+  required int kept,
+  required int failed,
+  required bool offline,
+  required bool stopped,
+  bool full = false,
+}) {
+  if (full) {
+    return kept == 0 ? diskFullMessage : '$kept개를 받고 멈췄어요. $diskFullMessage';
+  }
+  if (offline) {
+    return kept == 0 ? offlineMessage : '$kept개를 받고 멈췄어요. $offlineMessage';
+  }
+  if (failed > 0) {
+    return kept == 0
+        ? '영상을 받지 못했어요. $retryLaterSuffix'
+        : '$kept개를 받았어요. $failed개는 받지 못했어요.';
+  }
+  if (stopped) return '$kept개를 받고 멈췄어요.';
+  return kept == 1
+      ? '영상을 받았어요. 인터넷이 없어도 열려요.'
+      : '영상 $kept개를 받았어요. 인터넷이 없어도 열려요.';
+}
+
+/// 로그인한 계정의 서버 클립을 이 폰으로 받는 일이 어디까지 왔는지.
+enum ServerClipsPull { receiving, failed, done }
 
 class ClipProvider extends ChangeNotifier with ClipTagMixin, ClipActionMixin {
   @override
@@ -199,7 +231,25 @@ class ClipProvider extends ChangeNotifier with ClipTagMixin, ClipActionMixin {
     // 앱이 끝날 때까지 남아 태그 테이블이 바뀔 때마다 notifyListeners()를
     // 불렀고, 이미 dispose된 뒤에 불리면 예외가 된다.
     stopWatchingDistinctTags();
+    _storageDoneTimer?.cancel();
+    _keepQueue.clear();
+    _keepGone = true;
+    KeepScreenOn.set(this, false);
     super.dispose();
+  }
+
+  /// 클립을 옮기거나 지우는 동안 화면이 꺼지지 않게 한다. 영상 여러 개를 올리면
+  /// 몇 분 걸리는데 덮개만 보며 손을 안 댄다(손님 눈 목록 30 '주2').
+  ///
+  /// 상태가 바뀌는 자리가 여럿이라, 모두 지나는 여기서 한 번에 본다.
+  @override
+  void notifyListeners() {
+    KeepScreenOn.set(
+        this,
+        _isStorageTransferRunning ||
+            _isGoogleDriveLinking ||
+            keepProgress != null);
+    super.notifyListeners();
   }
 
   // ─────────────────────────────────────────────────────────────────
@@ -263,6 +313,107 @@ class ClipProvider extends ChangeNotifier with ClipTagMixin, ClipActionMixin {
     String storageMode,
   ) async {
     return _clipRepository.fetchClipItemsByStorageMode(storageMode);
+  }
+
+  // ── 서버에만 있는 영상을 미리 받기 ──────────────────────────────────
+  //
+  // 전에는 하나씩 열어 봐야만 받아졌다. 새 폰으로 바꾼 사람이 비행기를 타면
+  // 열어 본 것 말고는 하나도 안 나왔다(손님 눈 목록 37 '베2', 12-26).
+  // 화면을 나가도 이어서 받도록 여기서 한다.
+
+  /// 받을 클립 번호. 맨 앞이 지금 받는 것이다.
+  final List<int> _keepQueue = [];
+  int _keepTotal = 0;
+  bool _keepStopped = false;
+  bool _keepGone = false;
+
+  /// 받는 중이면 몇 개 가운데 몇 개를 끝냈는지. 아니면 null.
+  ({int done, int total})? get keepProgress => _keepTotal == 0
+      ? null
+      : (done: _keepTotal - _keepQueue.length, total: _keepTotal);
+
+  /// 멈추라고 했고, 지금 받던 것이 끝나기를 기다리는 중인지.
+  bool get isKeepStopping => _keepStopped && _keepTotal > 0;
+
+  /// 서버에만 있고 이 기기에는 아직 없는 클립.
+  Future<List<ClipItem>> fetchServerOnlyClips() async => [
+        for (final item in await fetchClipItemsByStorageMode(
+            ClipStorageConstants.storageModeServer))
+          if (!item.onDevice) item,
+      ];
+
+  /// [clipIds]의 영상을 이 기기로 받는다. 받는 중에 또 부르면 뒤에 잇는다.
+  Future<void> keepOnDevice(Iterable<int> clipIds) async {
+    final running = _keepTotal > 0;
+    final added = [
+      for (final id in clipIds)
+        if (!_keepQueue.contains(id)) id
+    ];
+    if (added.isEmpty) return;
+    _keepQueue.addAll(added);
+    _keepTotal += added.length;
+    _keepStopped = false;
+    notifyListeners();
+    if (running) return;
+
+    var kept = 0;
+    var failed = 0;
+    var offline = false;
+    var full = false;
+    while (_keepQueue.isNotEmpty) {
+      final id = _keepQueue.first;
+      try {
+        // 여는 것과 같은 길이다. 파일이 없으면 받아서 자리를 적어 둔다.
+        // 그 사이 로그아웃했으면 안 보이는 클립이라 null이다.
+        await fetchClipById(id) == null ? failed++ : kept++;
+      } catch (e, st) {
+        AppLogger.w('[Clip][Keep] failed clipId=$id', error: e, stackTrace: st);
+        failed++;
+        // 끊겼거나 폰이 꽉 찼으면 나머지도 하나씩 실패할 뿐이다. 하나가 깨진
+        // 것이면 이어 간다.
+        full = isDiskFullError(e);
+        offline = !full && !await hasInternet();
+      }
+      if (_keepGone) return;
+      if (offline || full) _keepQueue.clear();
+      _keepQueue.remove(id);
+      if (_keepQueue.isNotEmpty) notifyListeners();
+    }
+    final stopped = _keepStopped;
+    _keepTotal = 0;
+    _keepStopped = false;
+    showToast(keepResultText(
+        kept: kept,
+        failed: failed,
+        offline: offline,
+        stopped: stopped,
+        full: full));
+    try {
+      await refreshStorageUsage();
+    } catch (e) {
+      AppLogger.w('[Clip][Keep] usage refresh failed', error: e);
+    }
+    if (!_keepGone) notifyListeners();
+  }
+
+  /// 지금 받는 것까지만 받고 멈춘다.
+  void stopKeeping() {
+    if (_keepQueue.isEmpty) return;
+    _keepStopped = true;
+    _keepTotal -= _keepQueue.length - 1;
+    _keepQueue.removeRange(1, _keepQueue.length);
+    notifyListeners();
+  }
+
+  /// 클립의 표지 그림. 없으면 만들거나 받아 오므로 시간이 걸릴 수 있다.
+  ///
+  /// 번호로 받아 줄을 새로 읽는다. 표지를 새로 만들면 그 줄을 통째로 다시 적는데,
+  /// [fetchClipById]가 준 클립은 영상 경로가 이 기기의 절대 경로로 바뀌어 있어
+  /// 그대로 넘기면 저장된 경로까지 바뀐다.
+  Future<Uint8List?> loadThumbnail(int clipId) async {
+    final clip = await (db.select(db.clips)..where((c) => c.id.equals(clipId)))
+        .getSingleOrNull();
+    return clip == null ? null : _clipRepository.loadThumbnailBytes(clip);
   }
 
   Future<List<ClipItem>> fetchCachedRemoteClipItems() {
@@ -705,21 +856,26 @@ class ClipProvider extends ChangeNotifier with ClipTagMixin, ClipActionMixin {
 
   /// 성공적으로 끝난 뒤, 사용자가 결과를 인지할 수 있도록 잠깐 완료 상태를
   /// 보여준 다음 오버레이를 닫습니다.
+  ///
+  /// 닫는 타이머는 [dispose]에서 멈춘다. 전에는 버려진 뒤에도 0.7초 뒤에
+  /// `notifyListeners()`를 불러, 테스트가 바쁠 때 가끔 넘어졌다(안드로이드 점검
+  /// 191번).
   void endStorageTransfer({String message = '전환을 마쳤어요'}) {
     _isStorageTransferRunning = false;
     _storageTransferSucceeded = true;
     _storageTransferProgress = _storageTransferTotal;
     _storageTransferMessage = message;
     notifyListeners();
-    unawaited(
-      Future.delayed(const Duration(milliseconds: 700), () {
-        if (_storageTransferSucceeded) {
-          _storageTransferSucceeded = false;
-          notifyListeners();
-        }
-      }),
-    );
+    _storageDoneTimer?.cancel();
+    _storageDoneTimer = Timer(const Duration(milliseconds: 700), () {
+      if (_storageTransferSucceeded) {
+        _storageTransferSucceeded = false;
+        notifyListeners();
+      }
+    });
   }
+
+  Timer? _storageDoneTimer;
 
   /// 선택한 여러 클립을 한 번에 다른 저장위치로 옮깁니다. 클립 1개짜리
   /// 이동(moveClipToServer 등)과 같은 오버레이 상태를 공유하므로, 그
@@ -803,15 +959,12 @@ class ClipProvider extends ChangeNotifier with ClipTagMixin, ClipActionMixin {
   /// 것을 정리합니다 (클립이 남아있는 동안은 FK 때문에 못 지우므로 순서가
   /// 중요합니다).
   Future<int> pullRemoteServerClips() => _pullRemoteClips(
-        pull: () async {
-          final libraryCount = await _clipMigrationRepository
-              .pullServerLibraryStructureForCurrentAccount();
-          final clipCount =
-              await _clipMigrationRepository.pullServerClipsForCurrentAccount();
-          final reconcileCount = await _clipMigrationRepository
-              .reconcileServerLibraryStructureForCurrentAccount();
-          return libraryCount + clipCount + reconcileCount;
-        },
+        steps: [
+          _clipMigrationRepository.pullServerLibraryStructureForCurrentAccount,
+          _clipMigrationRepository.pullServerClipsForCurrentAccount,
+          _clipMigrationRepository
+              .reconcileServerLibraryStructureForCurrentAccount,
+        ],
         matchingStorageMode: ClipStorageConstants.storageModeServer,
       );
 
@@ -820,15 +973,12 @@ class ClipProvider extends ChangeNotifier with ClipTagMixin, ClipActionMixin {
   /// of truth이므로 클립·그룹·콜렉션 모두 원격에 없으면 로컬에서도
   /// 정리합니다 (순서는 서버 pull과 동일).
   Future<int> pullRemoteCloudClips() => _pullRemoteClips(
-        pull: () async {
-          final libraryCount = await _clipMigrationRepository
-              .pullCloudLibraryStructureForCurrentAccount();
-          final clipCount =
-              await _clipMigrationRepository.pullCloudClipsForCurrentAccount();
-          final reconcileCount = await _clipMigrationRepository
-              .reconcileCloudLibraryStructureForCurrentAccount();
-          return libraryCount + clipCount + reconcileCount;
-        },
+        steps: [
+          _clipMigrationRepository.pullCloudLibraryStructureForCurrentAccount,
+          _clipMigrationRepository.pullCloudClipsForCurrentAccount,
+          _clipMigrationRepository
+              .reconcileCloudLibraryStructureForCurrentAccount,
+        ],
         matchingStorageMode: ClipStorageConstants.storageModeGoogleDrive,
       );
 
@@ -836,36 +986,111 @@ class ClipProvider extends ChangeNotifier with ClipTagMixin, ClipActionMixin {
   /// 기기에 없는 것을 받아옵니다. 같은 uid로 이미 동기화했다면 다시
   /// 부르지 않습니다. 로그아웃 상태(uid null)면 다음 로그인 때 다시
   /// 동기화하도록 기록을 초기화합니다.
-  void syncRemoteClipsOnLogin(String? uid) {
-    if (uid == null) {
-      _remoteClipsSyncedUid = null;
-      return;
+  ///
+  /// 못 받은 곳은 다음에 부를 때(앱으로 돌아왔을 때) 그곳만 다시 받습니다.
+  /// 전에는 한 번 실패하면 앱을 다시 켤 때까지 안 받았고, 오류가 그대로 위로
+  /// 올라갔다(안드로이드 점검 208번).
+  ///
+  /// [again]이면 받은 곳도 다시 받습니다. 앱을 한참 떠났다 돌아왔을 때입니다.
+  /// 전에는 앱을 끄지 않고 쓰면 다른 기기에서 백업한 클립이 당겨서 새로고침할
+  /// 때까지 안 보였습니다(손님 눈 목록 39 '바3', 12-26).
+  void syncRemoteClipsOnLogin(String? uid, {bool again = false}) {
+    if (uid != _remoteClipsSyncedUid || again) {
+      _remoteClipsSyncedUid = uid;
+      _notPulledYet
+        ..clear()
+        ..addAll([
+          ClipStorageConstants.storageModeServer,
+          ClipStorageConstants.storageModeGoogleDrive,
+        ]);
     }
-    if (_remoteClipsSyncedUid == uid) return;
-    _remoteClipsSyncedUid = uid;
+    if (uid == null) return;
+    final modes = _notPulledYet.toList();
+    _notPulledYet.clear();
+    for (final mode in modes) {
+      unawaited(_pullOnLogin(uid, mode));
+    }
+  }
 
-    pullRemoteServerClips();
-    pullRemoteCloudClips();
+  final Set<String> _notPulledYet = {};
+
+  /// 로그인한 계정의 서버 클립을 받는 중인지, 못 받았는지. 새 폰은 이 동안 목록이
+  /// 비어 있는데 '아직 클립이 없어요'라고 하면 다 사라진 줄 안다(손님 눈 목록 38
+  /// '테2', 12-26).
+  ServerClipsPull get serverClipsPull {
+    const server = ClipStorageConstants.storageModeServer;
+    if (_remoteClipsSyncedUid == null) return ServerClipsPull.done;
+    if (_activePulls.containsKey(server)) return ServerClipsPull.receiving;
+    return _notPulledYet.contains(server)
+        ? ServerClipsPull.failed
+        : ServerClipsPull.done;
+  }
+
+  Future<void> _pullOnLogin(String uid, String storageMode) async {
+    // 앞 계정 것을 받는 중이면 끝나기를 기다렸다가 받는다. 전에는 '도는 중'이라며
+    // 안 받고도 받은 것으로 쳐서, 앱을 다시 켤 때까지 새 계정의 클립이 안
+    // 보였다(안드로이드 점검 213번).
+    while (_activePulls.containsKey(storageMode)) {
+      await _activePulls[storageMode]!.then((_) {}, onError: (_) {});
+    }
+    if (_remoteClipsSyncedUid != uid) return;
+    try {
+      await (storageMode == ClipStorageConstants.storageModeServer
+          ? pullRemoteServerClips()
+          : pullRemoteCloudClips());
+    } catch (e) {
+      AppLogger.w('[ClipProvider] 로그인 뒤 $storageMode 클립을 받지 못했어요: $e');
+      if (_remoteClipsSyncedUid == uid) _notPulledYet.add(storageMode);
+    }
+    // 받은 것이 없어도 알린다. 보관함과 쇼츠가 기다린다([serverClipsPull]).
+    if (!_keepGone && storageMode == ClipStorageConstants.storageModeServer) {
+      notifyListeners();
+    }
   }
 
   /// 로그인 직후 자동 pull과 사용자의 수동 pull-to-refresh가 겹치면, 서로
   /// 모르는 채로 같은 remoteDocId를 동시에 로컬에 두 번 만들 수 있습니다.
   /// 저장위치별로 한 번에 하나만 돌게 막습니다.
-  final Set<String> _activePulls = {};
+  final Map<String, Future<int>> _activePulls = {};
+
+  /// [steps]를 차례로 하고 셋을 더한 수를 준다. 걸음마다 '지금 계정'으로 받으므로,
+  /// 도중에 계정이 바뀌면 멈춘다. 이어 가면 앞 계정의 폴더에 새 계정의 클립이
+  /// 들어간다.
+  Future<int> _runPull(List<Future<int> Function()> steps) async {
+    final uid = _currentUid();
+    var pulledCount = 0;
+    for (final step in steps) {
+      if (_currentUid() != uid) break;
+      pulledCount += await step();
+    }
+    return pulledCount;
+  }
 
   Future<int> _pullRemoteClips({
-    required Future<int> Function() pull,
+    required List<Future<int> Function()> steps,
     required String matchingStorageMode,
   }) async {
-    if (!_activePulls.add(matchingStorageMode)) return 0;
+    if (_activePulls.containsKey(matchingStorageMode)) return 0;
+    // 못 받았다는 화면에서 다시 받는 것이면 시작과 끝을 알린다.
+    final again = serverClipsPull == ServerClipsPull.failed;
     try {
-      final pulledCount = await pull();
-      if (pulledCount > 0 && _activeStorageMode == matchingStorageMode) {
-        await loadGroups();
+      final pulling = _activePulls[matchingStorageMode] = _runPull(steps);
+      if (again) notifyListeners();
+      final pulledCount = await pulling;
+      _notPulledYet.remove(matchingStorageMode);
+      if (pulledCount > 0) {
+        if (_activeStorageMode == matchingStorageMode) {
+          await loadGroups();
+        } else {
+          // 보관함은 모든 위치를 한 목록에 보인다. 알리지 않으면 새 폰에서
+          // 로그인하고 바로 연 보관함이 빈 채로 남는다(안드로이드 점검 206번).
+          notifyListeners();
+        }
       }
       return pulledCount;
     } finally {
       _activePulls.remove(matchingStorageMode);
+      if (again && !_keepGone) notifyListeners();
     }
   }
 
@@ -980,6 +1205,15 @@ class ClipProvider extends ChangeNotifier with ClipTagMixin, ClipActionMixin {
     notifyListeners();
     _refreshStorageUsageInBackground();
   }
+
+  /// 이 기기에 담아 둔 클립이 하나라도 있는지.
+  Future<bool> hasLocalClip() async =>
+      await (db.select(db.clips)
+            ..where((c) =>
+                c.storageMode.equals(ClipStorageConstants.storageModeLocal))
+            ..limit(1))
+          .getSingleOrNull() !=
+      null;
 
   /// 컬렉션 내 클립 수 조회.
   Future<int> countClipsInCollection(int collectionId) async {

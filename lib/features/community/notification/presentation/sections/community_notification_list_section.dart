@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import 'package:parrokit/core/app/router/app_routes.dart';
+import 'package:parrokit/core/app/router/open_push_route.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
+import 'package:parrokit/core/shared/widgets/load_failed_state.dart';
 import 'package:parrokit/features/community/notification/domain/entities/community_notification_item.dart';
 import 'package:parrokit/features/community/notification/presentation/providers/community_notification_provider.dart';
 import 'package:parrokit/features/community/notification/presentation/widgets/community_notification_empty_state.dart';
@@ -32,7 +35,12 @@ class CommunityNotificationListSection extends StatelessWidget {
             children: [
               ConstrainedBox(
                 constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                child: const CommunityNotificationEmptyState(),
+                child: provider.loadFailed
+                    ? LoadFailedState(
+                        offline: provider.failedOffline,
+                        onRetry: provider.refresh,
+                      )
+                    : const CommunityNotificationEmptyState(),
               ),
             ],
           ),
@@ -48,6 +56,12 @@ class CommunityNotificationListSection extends StatelessWidget {
         separatorBuilder: (_, __) => const Divider(height: 1),
         itemBuilder: (context, index) {
           final item = provider.notifications[index];
+          Future<bool> delete() async {
+            final deleted = await provider.deleteNotification(item.id);
+            if (context.mounted && deleted) showToast('알림을 지웠어요.');
+            return deleted;
+          }
+
           return Dismissible(
             key: ValueKey(item.id),
             direction: DismissDirection.endToStart,
@@ -67,17 +81,15 @@ class CommunityNotificationListSection extends StatelessWidget {
             // 지우기가 실패하면 목록에 그 알림이 그대로 남아 다시 그려지고
             // 'A dismissed Dismissible widget is still part of the tree'로
             // 화면이 깨졌다(5차 396). 실패하면 false를 돌려 제자리로 돌린다.
-            confirmDismiss: (_) async {
-              final deleted = await provider.deleteNotification(item.id);
-              if (context.mounted && deleted) showToast('알림을 지웠어요.');
-              return deleted;
-            },
+            confirmDismiss: (_) => delete(),
             child: CommunityNotificationTile(
               item: item,
-              onTap: () async {
-                await provider.markAsRead(item.id);
-                if (!context.mounted) return;
-                context.push(_resolveRoutePath(item));
+              onDelete: () => unawaited(delete()),
+              onTap: () {
+                // 읽음 처리는 기다리지 않는다. 서버를 다녀올 때까지 글이 안 열려서
+                // 또 누르면 같은 글이 두 겹 열렸다(손님 눈 목록 24 '버2', 12-25).
+                unawaited(provider.markAsRead(item.id));
+                openCommunityPost(context, _resolveRoutePath(item));
               },
             ),
           );

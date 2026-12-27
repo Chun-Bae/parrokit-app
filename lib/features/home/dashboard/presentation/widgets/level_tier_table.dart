@@ -36,25 +36,30 @@ class LevelTierTable extends StatelessWidget {
                   child: FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerLeft,
-                      child: LevelBadge(level: tier.from, color: palette.primary))),
+                      child: LevelBadge(
+                          level: tier.from, color: palette.primary))),
               const SizedBox(width: 8),
               Expanded(
                 child: Text.rich(TextSpan(children: [
                   TextSpan(
                       text: '${tier.name} ',
                       style: const TextStyle(fontWeight: FontWeight.w700)),
-                  TextSpan(
-                      text: tier.rangeLabel,
-                      style: TextStyle(color: palette.muted)),
+                  // 구간과 '지금'은 줄이 바뀌어도 한 덩어리로 둔다. 글씨를 키운 작은
+                  // 폰에서 'Lv.10–'과 '19', '지'와 '금'으로 갈라졌다(손님 눈 목록 7
+                  // '코', 12-24 에뮬레이터).
+                  _whole(tier.rangeLabel, TextStyle(color: palette.muted)),
                   if (identical(tier, current))
-                    TextSpan(
-                        text: ' · 지금',
-                        style: TextStyle(
+                    _whole(
+                        ' · 지금',
+                        TextStyle(
                             color: palette.primary,
                             fontWeight: FontWeight.w700)),
                 ])),
               ),
-              Text(tier.from == 1 ? '처음' : '${formatXp(cumulativeXpFor(tier.from))} XP',
+              Text(
+                  tier.from == 1
+                      ? '처음'
+                      : '${formatXp(cumulativeXpFor(tier.from))} XP',
                   style: TextStyle(color: palette.muted, fontSize: 12)),
             ]),
           ),
@@ -80,3 +85,14 @@ String formatXp(int value) {
   }
   return out.toString();
 }
+
+/// 줄 안에서 갈라지지 않는 글 한 덩어리.
+///
+/// 글 안에 끼운 위젯은 바깥 글이 글씨 배율만큼 알아서 키운다. 안의 글이 또
+/// 키우면 두 번 커져(1.3배가 1.69배) 옆 글보다 커 보인다 — 안에서는 안 키운다.
+InlineSpan _whole(String text, TextStyle style) => WidgetSpan(
+      alignment: PlaceholderAlignment.baseline,
+      baseline: TextBaseline.alphabetic,
+      child: Text(text,
+          softWrap: false, textScaler: TextScaler.noScaling, style: style),
+    );

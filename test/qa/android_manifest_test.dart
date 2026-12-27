@@ -6,10 +6,40 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/core/infrastructure/services/local_notification_service.dart';
 
 void main() {
   final manifest =
       File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+
+  // 앱 위에 다른 화면(광고, 사진 고르기)이 떠 있을 때 연습 알림을 누르면 앱 화면이
+  // 하나 더 생겨, 뒤로 가면 검은 화면에서 안 움직였다(안드로이드 점검 217번).
+  group('앱 화면은 하나만', () {
+    test('singleTop이다 — singleTask면 결제 확인하러 나갔다 올 때 구매가 취소될 수 있다', () {
+      expect(manifest, contains('android:launchMode="singleTop"'));
+      expect(manifest, isNot(contains('android:launchMode="singleTask"')));
+    });
+
+    test('하나 더 생기면 엔진을 건드리지 않고 닫은 뒤 원래 화면을 부른다', () {
+      final activity =
+          File('android/app/src/main/kotlin/com/bull/parrokit/MainActivity.kt')
+              .readAsStringSync();
+      expect(
+          activity,
+          contains(
+              'if (duplicate) BLANK_ENGINE_ID else super.getCachedEngineId()'));
+      expect(activity,
+          contains('!duplicate && super.shouldAttachEngineToActivity()'));
+      // 아이콘으로 돌아온 것이면 닫기만 한다. 원래 화면을 부르면 위에 떠 있던
+      // 결제 창이 걷혀 구매가 취소된다(218번).
+      expect(
+          activity.indexOf('if (intent.action == Intent.ACTION_MAIN) return'),
+          allOf(greaterThan(activity.indexOf('finish()')),
+              lessThan(activity.indexOf('first.startActivity('))));
+      expect(activity, contains('first.startActivity('));
+      expect(activity, contains('Intent.FLAG_ACTIVITY_CLEAR_TOP'));
+    });
+  });
 
   /// `<uses-permission android:name="...">`이 지워지지 않은 채로 있는지.
   bool usesPermission(String name) => RegExp(
@@ -31,6 +61,54 @@ void main() {
       expect(manifest, contains('android.intent.action.BOOT_COMPLETED'));
       expect(
           usesPermission('android.permission.RECEIVE_BOOT_COMPLETED'), isTrue);
+    });
+  });
+
+  // 규칙이 없으면 앱 폴더를 통째로 올리는데, 광고 웹뷰 캐시만 57MB라 한도(25MB)를
+  // 넘어 문장·단어까지 하나도 백업되지 않았다(안드로이드 점검 190번).
+  group('자동 백업', () {
+    String xml(String name) =>
+        File('android/app/src/main/res/xml/$name.xml').readAsStringSync();
+
+    /// 태그 하나 안에 적힌 넣을 것들('domain:path').
+    Set<String> included(String xml, String tag) {
+      final body =
+          RegExp('<$tag>(.*?)</$tag>', dotAll: true).firstMatch(xml)!.group(1)!;
+      expect(body, isNot(contains('<exclude')));
+      return {
+        for (final m in RegExp('<include domain="([^"]+)" path="([^"]+)" />')
+            .allMatches(body))
+          '${m[1]}:${m[2]}'
+      };
+    }
+
+    test('매니페스트가 두 규칙 파일을 가리킨다', () {
+      expect(manifest,
+          contains('android:dataExtractionRules="@xml/data_extraction_rules"'));
+      expect(manifest,
+          contains('android:fullBackupContent="@xml/full_backup_content"'));
+    });
+
+    test('드라이브 백업엔 학습 자료와 클립 DB만, 영상은 안 넣는다', () {
+      final cloud = included(xml('data_extraction_rules'), 'cloud-backup');
+      expect(cloud, {
+        'sharedpref:FlutterSharedPreferences.xml',
+        'root:app_flutter/app.db',
+        'root:app_flutter/app.db-journal',
+        'root:app_flutter/media/thumbnails',
+      });
+      // DB 파일 이름을 바꾸면 백업에서 말없이 빠진다.
+      expect(File('lib/data/local/app_database.dart').readAsStringSync(),
+          contains("'app.db'"));
+      expect(included(xml('full_backup_content'), 'full-backup-content'), cloud,
+          reason: '안드로이드 11까지의 규칙도 같아야 한다');
+    });
+
+    test('새 폰으로 옮길 때는 영상까지, 로그인 기록은 안 넣는다', () {
+      expect(included(xml('data_extraction_rules'), 'device-transfer'), {
+        'sharedpref:FlutterSharedPreferences.xml',
+        'root:app_flutter',
+      });
     });
   });
 
@@ -159,16 +237,23 @@ void main() {
       expect(manifest, isNot(contains('android:scheme="parrokit"')));
     });
 
-    // 커뮤니티·공지 푸시는 FCM이 기본 채널로 띄운다. 기본 채널을 매니페스트에
-    // 정하지 않으면 FCM이 'Miscellaneous'(영어, 번역 없음)로 만들어 설정 > 앱 >
+    // 앱 뒤에서 온 것(FCM이 띄움)과 앞에서 온 것(앱이 띄움)이 한 채널에 들어가야
+    // 휴대폰 설정에서 한 번에 켜고 끈다(안드로이드 점검 188번).
+    test('커뮤니티 푸시의 채널이 앱이 만드는 채널과 같다', () {
+      final id =
+          RegExp(r'default_notification_channel_id"\s+android:value="([^"]+)"')
+              .firstMatch(manifest)
+              ?.group(1);
+      expect(id, communityPushChannel.id);
+      expect(communityPushChannel.name, matches(RegExp(r'[가-힣]')));
+    });
+
+    // 갱신만 하고 아직 앱을 안 연 휴대폰에는 위 채널이 없어 FCM이 제 기본 채널로
+    // 띄운다. 기본 채널 이름을 정하지 않으면 FCM이 'Miscellaneous'(영어, 번역 없음)로 만들어 설정 > 앱 >
     // 알림에 그대로 보였다(안드로이드 점검 87번). 아이폰엔 채널이 없다.
     test('커뮤니티 푸시 알림 채널 이름이 한국어다', () {
       final strings = File('android/app/src/main/res/values/strings.xml')
           .readAsStringSync();
-      if (manifest.contains(
-          'com.google.firebase.messaging.default_notification_channel_id')) {
-        return; // 앱이 채널을 직접 정하면 그 채널 이름은 앱 코드가 정한다.
-      }
       final label = RegExp(
               r'<string name="fcm_fallback_notification_channel_label">([^<]+)</string>')
           .firstMatch(strings)

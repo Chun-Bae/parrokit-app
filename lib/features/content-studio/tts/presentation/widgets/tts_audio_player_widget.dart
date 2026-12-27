@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:parrokit/core/shared/utils/app_audio_session.dart';
 import 'package:parrokit/core/shared/utils/audio_focus.dart';
+import 'package:parrokit/core/shared/utils/earphone_buttons.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:parrokit/core/shared/theme/app_colors.dart';
@@ -31,7 +33,10 @@ class _TtsAudioPlayerWidgetState extends State<TtsAudioPlayerWidget> {
   @override
   void initState() {
     super.initState();
-    _player = AudioPlayer();
+    EarphoneButtons.start();
+    EarphoneButtons.unplugged.addListener(_onUnplugged);
+    _player = AudioPlayer(
+        handleAudioSessionActivation: AppAudioSession.previewTakesTurn);
     _player.playerStateStream.listen((state) {
       if (mounted) {
         setState(() {
@@ -71,9 +76,13 @@ class _TtsAudioPlayerWidgetState extends State<TtsAudioPlayerWidget> {
 
   @override
   void dispose() {
+    EarphoneButtons.unplugged.removeListener(_onUnplugged);
     _player.dispose();
     super.dispose();
   }
+
+  /// 차례를 안 잡으면 이어폰이 빠진 것도 플레이어가 모른다(안드로이드).
+  void _onUnplugged() => _player.pause();
 
   void _togglePlay() async {
     if (_currentFilePath == null) return;
@@ -105,53 +114,59 @@ class _TtsAudioPlayerWidgetState extends State<TtsAudioPlayerWidget> {
       child: Row(
         children: [
           const SizedBox(width: AppSpacing.lg),
-          GestureDetector(
-            onTap: widget.provider.isGenerating ||
-                    widget.provider.generatedFilePath == null
-                ? null
-                : _togglePlay,
-            child: Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: widget.provider.generatedFilePath != null &&
-                        widget.provider.providerType ==
-                            TtsProviderType.gemini &&
-                        !widget.provider.isGenerating
-                    ? AppColors.geminiGradient
-                    : null,
-                color: widget.provider.isGenerating
-                    ? context.tokens.disabled
-                    : (widget.provider.generatedFilePath != null
-                        ? (widget.provider.providerType ==
-                                TtsProviderType.google
-                            ? theme.colorScheme.primary
-                            : (widget.provider.providerType ==
-                                    TtsProviderType.elevenlabs
-                                ? context.tokens.secondary
-                                : null))
-                        : context.tokens.disabled),
-              ),
-              child: Center(
-                child: widget.provider.isGenerating
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.5,
-                          color: Colors.white,
-                        ),
-                      )
-                    : Icon(
-                        _isPlaying
-                            ? Icons.pause_rounded
-                            : Icons.play_arrow_rounded,
-                        color: Colors.white,
-                      ),
-              ),
-            ),
-          ),
+          Semantics(
+              container: true,
+              button: true,
+              enabled: !widget.provider.isGenerating &&
+                  widget.provider.generatedFilePath != null,
+              label: _isPlaying ? '일시정지' : '재생',
+              child: GestureDetector(
+                onTap: widget.provider.isGenerating ||
+                        widget.provider.generatedFilePath == null
+                    ? null
+                    : _togglePlay,
+                child: Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: widget.provider.generatedFilePath != null &&
+                            widget.provider.providerType ==
+                                TtsProviderType.gemini &&
+                            !widget.provider.isGenerating
+                        ? AppColors.geminiGradient
+                        : null,
+                    color: widget.provider.isGenerating
+                        ? context.tokens.disabled
+                        : (widget.provider.generatedFilePath != null
+                            ? (widget.provider.providerType ==
+                                    TtsProviderType.google
+                                ? theme.colorScheme.primary
+                                : (widget.provider.providerType ==
+                                        TtsProviderType.elevenlabs
+                                    ? context.tokens.secondary
+                                    : null))
+                            : context.tokens.disabled),
+                  ),
+                  child: Center(
+                    child: widget.provider.isGenerating
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.5,
+                              color: Colors.white,
+                            ),
+                          )
+                        : Icon(
+                            _isPlaying
+                                ? Icons.pause_rounded
+                                : Icons.play_arrow_rounded,
+                            color: Colors.white,
+                          ),
+                  ),
+                ),
+              )),
           const SizedBox(width: AppSpacing.md),
           Expanded(
             child: Column(
@@ -377,7 +392,7 @@ class _TtsAudioPlayerWidgetState extends State<TtsAudioPlayerWidget> {
                   Text(
                     widget.provider.isGenerating
                         ? '잠시만 기다려 주세요.'
-                        : '읽을 글을 적으면 여기서 들어 볼 수 있어요.',
+                        : '음성을 만들면 여기서 들어 볼 수 있어요.',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: mutedText,
                     ),

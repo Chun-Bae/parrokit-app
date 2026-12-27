@@ -2,7 +2,11 @@
 import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:parrokit/core/shared/utils/app_audio_session.dart';
+import 'package:parrokit/core/shared/utils/clip_lines.dart';
+import 'package:parrokit/core/shared/utils/earphone_buttons.dart';
 
 /// 백그라운드 소리 핸들러를 얻는 길(정리 잡 반복 331).
 ///
@@ -28,6 +32,8 @@ abstract interface class LocalSourceAudioHandler implements AudioHandler {
   });
 
   /// 기기 파일을 읽고 알림(지금 듣는 것)을 띄운다.
+  ///
+  /// [lines]는 알림·이어폰의 '이전/다음'이 옮겨 다닐 자막 줄이다.
   Future<void> loadSourceLocal({
     required String absolutePath,
     double speed = 1.0,
@@ -38,11 +44,98 @@ abstract interface class LocalSourceAudioHandler implements AudioHandler {
     String? subtitle,
     Uri? artUri,
     bool sourceReady = false,
+    List<ClipLine> lines = const [],
   });
 
-  /// 지금 재생 위치.
+  /// 지금 재생 위치. **영상 파일 안의 시각**이다.
+  ///
+  /// 한 줄만 틀 때 플레이어가 아는 자리는 그 줄의 처음이 0이다. 그 값을 그대로
+  /// 주고받아서, 둘째 줄부터는 앱을 내리면 소리가 아예 안 나거나(반복 끔) 줄
+  /// 처음부터 다시 나왔다(손님 눈 목록 27 '조2', 12-26 에뮬레이터).
   Duration get position;
+
+  /// 영상 파일 안의 시각으로 옮긴다. [seek]은 알림의 막대가 부르는 것이라 틀고
+  /// 있는 줄의 처음이 0이다.
+  Future<void> seekInFile(Duration position);
+
+  /// 한 줄만 틀고 있으면 그 줄이 시작하는 시각. 전체를 틀면 null. 알림에서 다음
+  /// 줄로 넘겼으면 넘어간 줄이다.
+  Duration? get clipBegin;
 }
+
+/// 짧은 소리 묶음을 하나씩 대 주는 쪽. 묶음 하나가 앵무새가 말하는 문장 하나다
+/// (손님 눈 목록 47 '푸3', 12-27).
+abstract interface class PieceFeeder {
+  /// 묶음의 [index]번째 소리가 나기 시작했다.
+  void onPiece(int index);
+
+  /// 묶음을 다 틀었다. 다음 묶음을 [PiecesAudioHandler.playPieces]로 준다.
+  void onPiecesEnd();
+
+  /// 재생 카드나 이어폰에서 이전(-1)·다음(1)을 눌렀다.
+  void onPieceSkip(int step);
+
+  /// 재생 카드에서 껐거나 다른 소리가 자리를 가져갔다.
+  void onPiecesClosed();
+}
+
+/// 묶음을 이어 트는 핸들러. 묶음 사이가 비어도 재생 중으로 둔다. 멈춘 것으로
+/// 알리면 안드로이드가 앱을 재워서 다음 문장이 안 나온다.
+abstract interface class PiecesAudioHandler implements AudioHandler {
+  /// 재생 카드를 띄우고 차례를 잡는다. 소리는 [playPieces]부터 난다. 앱을 내린
+  /// 직후에만 카드를 띄울 수 있어, 소리를 만들기 전에 먼저 부른다.
+  void openPieces(
+    PieceFeeder feeder, {
+    required bool canSkip,
+    required String title,
+    String? subtitle,
+  });
+
+  Future<void> playPieces(
+    List<AudioSource> pieces, {
+    required String title,
+    String? subtitle,
+  });
+}
+
+/// 재생 알림과 잠금 화면의 단추. 글은 화면 읽기가 읽는다. [unit]은 한 번에 넘기는
+/// 것의 이름이다.
+@visibleForTesting
+List<MediaControl> bgAudioControls({
+  required bool playing,
+  required bool canSkip,
+  String unit = '구간',
+}) =>
+    [
+      if (canSkip)
+        MediaControl(
+          androidIcon: 'drawable/audio_service_skip_previous',
+          label: '이전 $unit',
+          action: MediaAction.skipToPrevious,
+        ),
+      playing
+          ? const MediaControl(
+              androidIcon: 'drawable/audio_service_pause',
+              label: '일시정지',
+              action: MediaAction.pause,
+            )
+          : const MediaControl(
+              androidIcon: 'drawable/audio_service_play_arrow',
+              label: '재생',
+              action: MediaAction.play,
+            ),
+      if (canSkip)
+        MediaControl(
+          androidIcon: 'drawable/audio_service_skip_next',
+          label: '다음 $unit',
+          action: MediaAction.skipToNext,
+        ),
+      const MediaControl(
+        androidIcon: 'drawable/ic_media_off',
+        label: '끄기',
+        action: MediaAction.stop,
+      ),
+    ];
 
 /// 백그라운드 재생 설정. 테스트가 값을 볼 수 있게 밖에 둔다.
 const bgAudioServiceConfig = AudioServiceConfig(
@@ -100,9 +193,13 @@ class BgAudio {
   }
 }
 
+/// 진짜 핸들러를 새로 하나 만든다. 앱은 [BgAudio]가 만든 하나만 쓴다.
+@visibleForTesting
+BaseAudioHandler newBgAudioHandler() => _BgAudioHandler._internal();
+
 class _BgAudioHandler extends BaseAudioHandler
     with SeekHandler
-    implements LocalSourceAudioHandler {
+    implements LocalSourceAudioHandler, PiecesAudioHandler {
   // 싱글톤 인스턴스
   static final _BgAudioHandler instance = _BgAudioHandler._internal();
 
@@ -112,31 +209,157 @@ class _BgAudioHandler extends BaseAudioHandler
   String? _currentPath;
   Duration? _clipStart;
   Duration? _clipEnd;
+  List<ClipLine> _lines = const [];
+
+  /// 알림에 띄운 소리가 있는지. 없을 때 온 이어폰 단추는 보고 있는 화면 몫이다.
+  bool _onAir = false;
+
+  /// 앱을 내린 직후 소리를 읽고 자리를 맞추는 중인지. 그 사이에 줄을 옮기면 읽던
+  /// 것이 끊겨 소리가 아예 안 났다. 이때 누른 이전·다음은 받지 않는다.
+  bool _settling = false;
+
+  /// 묶음을 대 주는 쪽. 클립을 트는 동안은 null.
+  PieceFeeder? _feeder;
+  bool _feederSkips = false;
+
+  /// 묶음을 트는 동안 사람이 듣고 싶어 하는지. 묶음 사이에도 true다.
+  bool _wanted = false;
+
+  /// 새 묶음을 읽는 중인지. 그동안 오는 신호는 앞 묶음의 것이다.
+  bool _loadingPieces = false;
 
   _BgAudioHandler._internal() {
-    _player.playbackEventStream.listen((e) {
-      playbackState.add(
-        playbackState.value.copyWith(
-          controls: [
-            MediaControl.skipToPrevious,
-            _player.playing ? MediaControl.pause : MediaControl.play,
-            MediaControl.stop,
-            MediaControl.skipToNext,
-          ],
-          processingState: switch (_player.processingState) {
-            ProcessingState.idle => AudioProcessingState.idle,
-            ProcessingState.loading => AudioProcessingState.loading,
-            ProcessingState.buffering => AudioProcessingState.buffering,
-            ProcessingState.ready => AudioProcessingState.ready,
-            ProcessingState.completed => AudioProcessingState.completed,
-          },
-          playing: _player.playing,
-          updatePosition: _player.position,
-          bufferedPosition: _player.bufferedPosition,
-          speed: _player.speed,
-        ),
-      );
+    _player.playbackEventStream.listen((_) => _announce());
+    // 끝까지 들으면 멈춘 것으로 친다. just_audio는 끝나도 '재생 중'으로 남아,
+    // 알림에 멈춤 단추가 그대로 있고 눌러도 아무 소리가 안 났다('조2', 12-26).
+    _player.processingStateStream.listen((state) {
+      if (state != ProcessingState.completed) return;
+      final feeder = _feeder;
+      if (feeder == null) {
+        unawaited(_player.pause());
+      } else if (!_loadingPieces) {
+        feeder.onPiecesEnd();
+      }
     });
+    _player.currentIndexStream.listen((index) {
+      if (index != null && !_loadingPieces) _feeder?.onPiece(index);
+    });
+    // 전화가 오거나 이어폰이 빠지면 플레이어가 스스로 멈추고, 통화가 끝나면 잇는다.
+    _player.playingStream.listen((playing) {
+      if (_feeder == null || _wanted == playing) return;
+      _wanted = playing;
+      _announce();
+    });
+    // 길이를 알아야 알림에 재생 막대가 나온다.
+    _player.durationStream.listen(_announceDuration);
+  }
+
+  void _announce() {
+    if (_feeder != null) return _announcePieces();
+    final ended = _player.processingState == ProcessingState.completed;
+    final playing = _player.playing && !ended;
+    playbackState.add(
+      playbackState.value.copyWith(
+        controls: bgAudioControls(playing: playing, canSkip: _lines.length > 1),
+        // 이것이 있어야 막대를 끌어 옮길 수 있다.
+        systemActions: const {MediaAction.seek},
+        processingState: switch (_player.processingState) {
+          ProcessingState.idle => AudioProcessingState.idle,
+          ProcessingState.loading => AudioProcessingState.loading,
+          ProcessingState.buffering => AudioProcessingState.buffering,
+          ProcessingState.ready => AudioProcessingState.ready,
+          ProcessingState.completed => AudioProcessingState.completed,
+        },
+        playing: playing,
+        updatePosition: _player.position,
+        bufferedPosition: _player.bufferedPosition,
+        speed: _player.speed,
+      ),
+    );
+  }
+
+  void _announcePieces() {
+    playbackState.add(
+      playbackState.value.copyWith(
+        controls: bgAudioControls(
+            playing: _wanted, canSkip: _feederSkips, unit: '문장'),
+        systemActions: const {},
+        // '끝남'이나 '없음'을 알리면 묶음 사이마다 카드가 내려간다.
+        processingState: _player.processingState == ProcessingState.ready
+            ? AudioProcessingState.ready
+            : AudioProcessingState.buffering,
+        playing: _wanted,
+        updatePosition: Duration.zero,
+        bufferedPosition: Duration.zero,
+        speed: 1,
+      ),
+    );
+  }
+
+  MediaItem _pieceItem(String title, String? subtitle) => MediaItem(
+        id: 'pieces',
+        title: title,
+        artist: subtitle ?? '패로킷',
+      );
+
+  @override
+  void openPieces(
+    PieceFeeder feeder, {
+    required bool canSkip,
+    required String title,
+    String? subtitle,
+  }) {
+    _feeder = feeder;
+    _feederSkips = canSkip;
+    _wanted = true;
+    // 읽어 둔 클립은 이제 없다.
+    _currentPath = null;
+    _clipStart = _clipEnd = null;
+    _lines = const [];
+    _settling = false;
+    _loadingPieces = true;
+    _onAir = true;
+    mediaItem.add(_pieceItem(title, subtitle));
+    _announcePieces();
+  }
+
+  @override
+  Future<void> playPieces(
+    List<AudioSource> pieces, {
+    required String title,
+    String? subtitle,
+  }) async {
+    final feeder = _feeder;
+    if (feeder == null) return;
+    _loadingPieces = true;
+    mediaItem.add(_pieceItem(title, subtitle));
+    try {
+      await _player.setSpeed(1);
+      await _player.setLoopMode(LoopMode.off);
+      await _player.setAudioSources(pieces, preload: true);
+    } on PlayerInterruptedException {
+      return; // 읽는 사이 또 넘겼다. 나중 것이 튼다.
+    }
+    if (_feeder != feeder) return;
+    _loadingPieces = false;
+    if (_wanted && !_player.playing) await play();
+  }
+
+  /// 묶음을 그만 튼다.
+  void _closePieces() {
+    final feeder = _feeder;
+    if (feeder == null) return;
+    _feeder = null;
+    _wanted = false;
+    _loadingPieces = false;
+    feeder.onPiecesClosed();
+  }
+
+  void _announceDuration(Duration? duration) {
+    final item = mediaItem.value;
+    if (!_onAir || item == null || duration == null) return;
+    if (item.duration == duration) return;
+    mediaItem.add(item.copyWith(duration: duration));
   }
 
   AudioSource _buildSource() {
@@ -159,6 +382,7 @@ class _BgAudioHandler extends BaseAudioHandler
     Duration? clipEnd,
     bool loop = false,
   }) async {
+    _closePieces();
     _currentPath = absolutePath;
     _clipStart = clipBegin;
     _clipEnd = clipEnd;
@@ -203,29 +427,48 @@ class _BgAudioHandler extends BaseAudioHandler
     String? subtitle,
     Uri? artUri,
     bool sourceReady = false,
+    List<ClipLine> lines = const [],
   }) async {
     // 안전장치: 반드시 절대경로
     assert(absolutePath.startsWith('/'), 'absolute path required');
+    _closePieces();
+    _lines = lines;
+    _onAir = true;
+    _settling = true;
 
     final item = MediaItem(
       id: absolutePath,
       title: title ?? '클립',
-      artist: subtitle,
+      // 비우면 화면 읽기가 'null'이라고 읽는다.
+      artist: subtitle ?? '패로킷',
       artUri: artUri,
       duration:
           clipBegin != null && clipEnd != null ? clipEnd - clipBegin : null,
     );
     mediaItem.add(item);
 
-    // 미리 읽어 둔 그대로면 다시 읽지 않는다.
-    if (sourceReady) return;
-    await _applySource(
-      absolutePath: absolutePath,
-      speed: speed,
-      clipBegin: clipBegin,
-      clipEnd: clipEnd,
-      loop: loop,
-    );
+    // 미리 읽어 둔 그대로면 다시 읽지 않는다. 부르는 쪽 말만 믿지 않는다 - 그
+    // 사이 앱을 내렸다 와서 다른 줄을 읽었으면 엉뚱한 줄이 난다('조2', 12-26).
+    if (sourceReady &&
+        _currentPath == absolutePath &&
+        _clipStart == clipBegin &&
+        _clipEnd == clipEnd &&
+        _player.processingState != ProcessingState.idle) {
+      _announceDuration(_player.duration);
+      return;
+    }
+    try {
+      await _applySource(
+        absolutePath: absolutePath,
+        speed: speed,
+        clipBegin: clipBegin,
+        clipEnd: clipEnd,
+        loop: loop,
+      );
+    } catch (_) {
+      _onAir = false;
+      rethrow;
+    }
   }
 
   @override
@@ -238,14 +481,88 @@ class _BgAudioHandler extends BaseAudioHandler
   // 시작만 시키고 끝은 기다리지 않는다.
   @override
   Future<void> play() async {
+    // 띄운 소리가 없는데 틀면 소리는 없이 차례만 뺏고 빈 재생 카드가 남는다.
+    if (!_onAir) return;
+    _settling = false;
+    if (_feeder != null && !_wanted) {
+      _wanted = true;
+      _announce();
+    }
+    // 아직 소리를 만드는 중이다. 다 되면 playPieces가 튼다.
+    if (_loadingPieces) return;
+    // 따라 말하기가 세션을 바꿔 놓았을 수 있어 틀 때마다 맞춘다.
+    await AppAudioSession.useClip();
+    // 끝까지 들은 뒤에 누르면 처음부터.
+    if (_feeder == null &&
+        _player.processingState == ProcessingState.completed) {
+      await _player.seek(Duration.zero);
+    }
     unawaited(_player.play().catchError((_) {}));
   }
 
   @override
-  Future<void> pause() => _player.pause();
+  Future<void> click([MediaButton button = MediaButton.media]) async {
+    if (_onAir) return super.click(button);
+    switch (button) {
+      case MediaButton.media:
+        EarphoneButtons.toggle();
+      case MediaButton.next:
+        EarphoneButtons.skip(1);
+      case MediaButton.previous:
+        EarphoneButtons.skip(-1);
+    }
+  }
+
+  @override
+  Future<void> skipToNext() => _skip(1);
+
+  @override
+  Future<void> skipToPrevious() => _skip(-1);
+
+  /// 자막 한 줄을 옮긴다. 한 줄만 틀던 중이면 옮긴 줄만 튼다. 멈춰 있었어도 튼다
+  /// - 화면을 안 보고 누르는 단추라 소리가 나야 어디인지 안다.
+  Future<void> _skip(int step) async {
+    if (!_onAir || _settling) return;
+    final feeder = _feeder;
+    if (feeder != null) {
+      if (!_feederSkips) return;
+      _wanted = true;
+      _announce();
+      return feeder.onPieceSkip(step);
+    }
+    final to = skipTargetLine(_lines, _clipStart ?? position, step);
+    if (to == null) return;
+    final line = _lines[to];
+    if (_clipStart == null) {
+      await _player.seek(line.start);
+    } else if (_clipStart == line.start) {
+      await _player.seek(Duration.zero);
+    } else {
+      _clipStart = line.start;
+      _clipEnd = line.end;
+      try {
+        await _player.setAudioSource(_buildSource(), preload: true);
+      } on PlayerInterruptedException {
+        return; // 읽는 사이 또 눌렀다. 나중 것이 튼다.
+      }
+    }
+    await play();
+  }
+
+  @override
+  Future<void> pause() {
+    _settling = false;
+    if (_feeder != null) {
+      _wanted = false;
+      _announce();
+    }
+    return _player.pause();
+  }
 
   @override
   Future<void> stop() async {
+    _onAir = false;
+    _closePieces();
     // '멈춤'을 먼저 알린다. 재생 중인 채로 끝(idle)을 알리면 audio_service가
     // 알림을 지우려 할 때 아직 포그라운드 서비스라 안드로이드가 무시하고, 그
     // 뒤에 서비스만 내려가 밀어도 안 지워지는 재생 알림이 남았다(안드로이드
@@ -256,11 +573,27 @@ class _BgAudioHandler extends BaseAudioHandler
     await super.stop();
   }
 
+  /// 최근 앱에서 쓸어 없앴다. 듣고 있으면 음악 앱처럼 이어 가고, 멈춰 둔 것이면
+  /// 재생 카드도 같이 치운다.
+  @override
+  Future<void> onTaskRemoved() async {
+    if (_onAir && !(_feeder != null ? _wanted : _player.playing)) await stop();
+  }
+
   @override
   Future<void> seek(Duration position) => _player.seek(position);
 
   @override
-  Duration get position => _player.position;
+  Future<void> seekInFile(Duration position) {
+    final inClip = position - (_clipStart ?? Duration.zero);
+    return _player.seek(inClip < Duration.zero ? Duration.zero : inClip);
+  }
+
+  @override
+  Duration get position => (_clipStart ?? Duration.zero) + _player.position;
+
+  @override
+  Duration? get clipBegin => _clipStart;
 
   bool get playing => _player.playing;
 }

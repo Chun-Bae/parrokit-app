@@ -28,6 +28,12 @@ void main() {
     expect(_code(screen), contains('user.crackers < _rewardCrackers'));
   });
 
+  // 답을 기다리게 되는 때라 알림 허락을 묻는다(안드로이드 점검 197번). 글·투표·
+  // 댓글은 저마다의 화면 테스트가 본다.
+  test('질문을 올린 뒤 알림 허락을 묻는다', () {
+    expect(_code(screen), contains('?.askAfterWrite()'));
+  });
+
   test('서버가 크래커를 깎는다', () {
     final server = File('functions/src/questions.ts').readAsStringSync();
     expect(server, contains('crackers: -reward'));

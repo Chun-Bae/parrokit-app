@@ -17,6 +17,25 @@ import 'package:parrokit/features/collection/clip/shorts/data/shorts_repository.
 import 'package:parrokit/data/models/clip_item.dart';
 import 'package:parrokit/core/state/provider/clip_provider.dart';
 
+/// 새 묶음의 첫 클립이 지금 목록의 마지막 클립과 같으면 묶음 안의 다른 클립과
+/// 자리를 바꾼다.
+///
+/// 묶음은 뒤섞여 오므로, 클립이 몇 개 없으면 묶음이 바뀌는 자리에서 같은 클립이
+/// 연달아 나온다. 위로 넘겼는데 같은 클립이 또 나와 넘김이 안 먹은 것처럼
+/// 보였다(손님 눈 목록 9 '주', 12-24 에뮬레이터 — 클립 넷에서 봄). 클립이
+/// 하나뿐이면 바꿀 것이 없어 그대로 둔다.
+List<ClipItem> withoutRepeatAtSeam(List<ClipItem> loaded, List<ClipItem> next) {
+  if (loaded.isEmpty || next.length < 2) return next;
+  final lastId = loaded.last.clip.id;
+  if (next.first.clip.id != lastId) return next;
+  final other = next.indexWhere((item) => item.clip.id != lastId);
+  if (other <= 0) return next;
+  final out = [...next];
+  out[0] = next[other];
+  out[other] = next[0];
+  return out;
+}
+
 /// [역할]
 /// 쇼츠(Shorts) 화면의 UI 상태 및 데이터 로딩 관리.
 ///
@@ -118,7 +137,11 @@ class ShortsProvider extends ChangeNotifier {
     _loading = true;
     notifyListeners();
     try {
-      final newClips = await _repository.getRandomClips(limit: limit);
+      final newClips = withoutRepeatAtSeam(
+        _shorts,
+        await _repository.getRandomClips(limit: limit, seen: _seen),
+      );
+      _rememberSeen(newClips);
 
       if (newClips.isNotEmpty) {
         _shorts.addAll(newClips);
@@ -128,6 +151,28 @@ class ShortsProvider extends ChangeNotifier {
       _loading = false;
       notifyListeners();
     }
+  }
+
+  /// 이번 바퀴에 이미 내보낸 클립. 모든 클립이 한 번씩 나온 뒤에 다시 섞는다.
+  ///
+  /// 전에는 열 개씩 매번 처음부터 다시 뽑았다. 클립 삼백 개로 삼백 번 넘기면
+  /// 백 개 남짓은 한 번도 안 나오고 어떤 클립은 다섯 번 나왔다(손님 눈 목록 31
+  /// '드2', 12-26).
+  final Set<int> _seen = {};
+
+  void _rememberSeen(List<ClipItem> batch) {
+    final again = {
+      for (final item in batch)
+        if (_seen.contains(item.clip.id)) item.clip.id,
+    };
+    // 이미 나온 클립이 섞여 왔으면 새 클립이 바닥난 것이다. 새 바퀴를 연다.
+    if (again.isNotEmpty) {
+      _seen
+        ..clear()
+        ..addAll(again);
+      return;
+    }
+    _seen.addAll([for (final item in batch) item.clip.id]);
   }
 
   /// 리스트의 앞부분 [count]개를 삭제합니다.

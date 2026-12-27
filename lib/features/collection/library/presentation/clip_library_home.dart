@@ -10,6 +10,7 @@
 // 데이터는 바꾸지 않는다. 예전 화면은 그대로 있고, 더보기 > 앱 >
 // "새 클립 화면"을 끄면 돌아간다(AppConfig.newClipLibrary).
 
+import 'package:parrokit/core/content/typed_tags.dart';
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
 import 'package:parrokit/core/shared/widgets/app_empty_state.dart';
 import 'package:parrokit/core/content/filtered_count_label.dart';
@@ -36,6 +37,30 @@ import 'folder_picker_sheet.dart';
 import 'folder_tree.dart';
 import 'widgets/clip_list_view.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
+
+/// 폴더 카드 한 칸의 가장 넓은 너비.
+const double clipFolderTileMaxWidth = 260;
+
+/// 폴더 카드 칸을 나누는 법. 폰에서는 두 칸, 넓은 화면에서는 칸이 늘어난다.
+///
+/// 전에는 언제나 두 칸에 높이를 너비에 맞췄다. 태블릿(가로 800)에서 카드
+/// 하나가 380×146이 되고 폰을 눕히면 더 커져, 폴더 셋이 화면 절반을 차지했다
+/// (손님 눈 목록 7 '초', 12-24 에뮬레이터). 높이는 글 두 줄에 맞춰 두고 글씨를
+/// 키운 만큼만 늘린다.
+SliverGridDelegate clipFolderGrid({double textScale = 1}) =>
+    SliverGridDelegateWithMaxCrossAxisExtent(
+      maxCrossAxisExtent: clipFolderTileMaxWidth,
+      mainAxisExtent: textScale <= 1 ? 72 : 72 + 36 * (textScale - 1),
+      mainAxisSpacing: 10,
+      crossAxisSpacing: 10,
+    );
+
+/// 클립 탭이 지금 열어 둔 폴더의 경로. 맨 위면 null.
+///
+/// 보관함 오른쪽 위 '+'의 '클립 추가'가 읽는다. 폴더 안에서 그 단추로 클립을
+/// 만들면 폴더가 안 골라져 있었다 - 폴더 머리의 추가 단추는 골라 주는데, 빈
+/// 폴더 안내는 '오른쪽 위 + 단추'를 가리켰다(손님 눈 목록 5 '터', 12-24).
+final ValueNotifier<String?> openClipFolderPath = ValueNotifier<String?>(null);
 
 class ClipLibraryHome extends StatefulWidget {
   const ClipLibraryHome({super.key, this.active = true});
@@ -69,9 +94,14 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
   bool _loadFailed = false;
   bool _reloadAgain = false;
 
+  /// 이 목록을 읽을 때 서버 클립을 다 받았는지. 목록과 같이 바뀌어야 다 받은
+  /// 순간에 '아직 클립이 없어요'가 번쩍이지 않는다.
+  ServerClipsPull _serverPull = ServerClipsPull.done;
+
   /// 위치 필터: '전체' 또는 storageMode. 태그 필터는 이름.
   String _location = _all;
   String? _tag;
+  final _chipScroll = ScrollController();
   ClipFolder? _openFolder;
 
   Timer? _debounce;
@@ -91,7 +121,9 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
   @override
   void dispose() {
     _debounce?.cancel();
+    openClipFolderPath.value = null;
     _clipProvider?.removeListener(_onClipsMaybeChanged);
+    _chipScroll.dispose();
     super.dispose();
   }
 
@@ -103,12 +135,12 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
 
   /// 불러올 위치. Drive 연동 여부는 앱이 켜진 뒤 늦게 정해지기도 해서 보지
   /// 않는다. 연동이 안 됐으면 Drive 클립은 가시성 필터에서 빠진다.
-  List<String> get _fetchModes => [
-        ClipStorageConstants.storageModeLocal,
-        if (!ClipStorageConstants.isServerStorageLockedForCurrentUser())
-          ClipStorageConstants.storageModeServer,
-        ClipStorageConstants.storageModeGoogleDrive,
-      ];
+  ///
+  /// 서버 자리도 구독을 보지 않고 늘 읽는다. 전에는 구독이 끝나면 백업해 둔
+  /// 클립이 목록에서 말없이 빠져 '아직 클립이 없어요'가 떴다. 서버에는 그대로
+  /// 있고 쇼츠·검색에는 나오는데 보관함만 비었다(손님 눈 목록 30 '쿠2', 12-26).
+  /// 구독이 정하는 것은 **새로 백업하기**뿐이고 그것은 서버가 막는다.
+  static const _fetchModes = ClipStorageConstants.allStorageModes;
 
   /// 칩으로 보여줄 위치. 클립이 있거나 Drive가 연동된 위치만.
   bool _importingDrive = false;
@@ -182,8 +214,9 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
     }
     final provider = _clipProvider ?? context.read<ClipProvider>();
     _loadingNow = true;
+    final serverPull = provider.serverClipsPull;
     try {
-      final modes = _fetchModes;
+      const modes = _fetchModes;
       final clipLists =
           await Future.wait(modes.map(provider.fetchClipItemsByStorageMode));
       final collectionLists =
@@ -207,6 +240,7 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
 
       if (!mounted) return;
       setState(() {
+        _serverPull = serverPull;
         _clips = clips;
         _folders = folders;
         _byPath = byPath;
@@ -223,8 +257,15 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
             next = byPath[path];
           }
           _openFolder = next;
+          openClipFolderPath.value = next?.path;
         }
-        if (_location != _all && !modes.contains(_location)) _location = _all;
+        // 고른 태그나 위치의 마지막 클립이 사라졌으면 전체로 돌아간다. 고른 칩은
+        // 없어졌는데 목록만 비어 있었다(손님 눈 목록 39 '라3').
+        if (!_chipModes(provider).contains(_location)) _location = _all;
+        if (_tag != null && !hasTag(_tagsHere, _tag!)) {
+          _tag = null;
+          if (_chipScroll.hasClients) _chipScroll.jumpTo(0);
+        }
       });
     } catch (_) {
       if (mounted) {
@@ -245,8 +286,7 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
   Future<void> _refresh() async {
     final provider = context.read<ClipProvider>();
     await Future.wait([
-      if (!ClipStorageConstants.isServerStorageLockedForCurrentUser())
-        provider.pullRemoteServerClips(),
+      provider.pullRemoteServerClips(),
       if (provider.hasGoogleDriveLinked) provider.pullRemoteCloudClips(),
     ].map((f) => f.catchError((_) => 0)));
     await _load();
@@ -264,14 +304,38 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
         if (_location != _all && item.clip.storageMode != _location) {
           return false;
         }
-        if (_tag != null && !item.tags.any((t) => t.name == _tag)) return false;
+        if (_tag != null && !item.tags.any((t) => sameTag(t.name, _tag!))) {
+          return false;
+        }
         return true;
       }).toList();
 
-  void _openClip(int clipId) => context.push(AppRoutes.clipsPlayPathOf(clipId));
+  /// 지금 보는 곳(전체나 열린 폴더)의 클립에 붙은 태그. [sameTag]는 하나로 본다.
+  List<String> get _tagsHere {
+    final byKey = <String, String>{};
+    for (final item in _clips) {
+      if (_openFolder != null &&
+          !_openFolder!.collectionIds.contains(item.clip.collectionId)) {
+        continue;
+      }
+      for (final tag in item.tags) {
+        byKey.putIfAbsent(tagKey(tag.name), () => tag.name);
+      }
+    }
+    return [for (final key in byKey.keys.toList()..sort()) byKey[key]!];
+  }
+
+  Future<void> _openClip(int clipId) async {
+    final serverOnly =
+        _clips.any((item) => item.clip.id == clipId && !item.onDevice);
+    await context.push(AppRoutes.clipsPlayPathOf(clipId));
+    // 열면 이 기기로 받아진다. 돌아왔을 때 '서버에만'이 남아 있지 않게.
+    if (serverOnly && mounted) await _load();
+  }
 
   void _enterFolder(ClipFolder? folder) => setState(() {
         _openFolder = folder;
+        openClipFolderPath.value = folder?.path;
         _tag = null;
       });
 
@@ -284,16 +348,16 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
 
   /// 열린 폴더의 이름 바꾸기·지우기.
   Future<void> _manageFolder(ClipFolder folder) async {
+    final inside = folder.folderCount;
     final action = await showAppSheet<String>(
       context: context,
+      scrolls: true,
       builder: (sheetContext) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(
             key: const ValueKey('folder-rename'),
             leading: const Icon(Icons.drive_file_rename_outline_rounded),
             title: const Text('이름 바꾸기'),
-            subtitle:
-                folder.children.isEmpty ? null : const Text('안의 폴더도 함께 옮겨져요'),
             onTap: () => Navigator.pop(sheetContext, 'rename'),
           ),
           ListTile(
@@ -307,9 +371,11 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
                 style: folder.totalCount == 0
                     ? TextStyle(color: Theme.of(sheetContext).colorScheme.error)
                     : null),
-            subtitle: Text(folder.totalCount == 0
-                ? '빈 폴더예요'
-                : '클립 ${folder.totalCount}개를 먼저 옮기거나 지워야 해요'),
+            subtitle: Text(folder.totalCount > 0
+                ? '클립 ${folder.totalCount}개를 먼저 옮기거나 지워야 해요'
+                : inside == 0
+                    ? '빈 폴더예요'
+                    : '안의 빈 폴더 $inside개도 함께 지워져요'),
             enabled: folder.totalCount == 0,
             onTap: () => Navigator.pop(sheetContext, 'delete'),
           ),
@@ -321,8 +387,9 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
     final provider = _clipProvider ?? context.read<ClipProvider>();
     final messenger = ScaffoldMessenger.of(context);
     if (action == 'rename') {
-      final name =
-          await showRenameFolderDialog(context, currentName: folder.name);
+      final name = await showRenameFolderDialog(context,
+          currentName: folder.name,
+          taken: (folder.parent?.children ?? _folders).map((f) => f.name));
       if (!mounted || name == null) return;
       final parent = folder.parent;
       final newPath =
@@ -340,7 +407,10 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
       }
       await _load();
       if (!mounted) return;
-      setState(() => _openFolder = _byPath[newPath]);
+      setState(() {
+        _openFolder = _byPath[newPath];
+        openClipFolderPath.value = _openFolder?.path;
+      });
       messenger
           .showSnackBar(SnackBar(content: Text("${euro("'$name'")} 바꿨어요.")));
     } else if (action == 'delete') {
@@ -348,7 +418,10 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: Text("'${folder.name}' 폴더를 지울까요?"),
-          content: const Text('빈 폴더라 클립은 지워지지 않아요.'),
+          // 안의 폴더까지 지우면서 '빈 폴더'라고만 했다(12-26 에뮬레이터).
+          content: Text(inside == 0
+              ? '빈 폴더라 클립은 지워지지 않아요.'
+              : '안의 빈 폴더 $inside개도 함께 지워져요. 클립은 지워지지 않아요.'),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(dialogContext, false),
@@ -368,11 +441,27 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
             const SnackBar(content: Text('폴더에 클립이 있어 지우지 않았어요.')));
         return;
       }
-      setState(() => _openFolder = folder.parent);
+      setState(() {
+        _openFolder = folder.parent;
+        openClipFolderPath.value = _openFolder?.path;
+      });
       await _load();
       messenger
           .showSnackBar(SnackBar(content: Text("'${folder.name}' 폴더를 지웠어요.")));
     }
+  }
+
+  /// 이 클립을 지우면 비어서 사라지는 폴더의 이름. 마지막 클립을 지우면 폴더도
+  /// 함께 치우므로(collection_pruning.dart) 지우기 전에 알린다.
+  String? _folderGoneWith(ClipItem item) {
+    final id = item.clip.collectionId;
+    for (final folder in _byPath.values) {
+      if (!folder.collectionIds.contains(id)) continue;
+      return folder.totalCount == 1 && folder.children.isEmpty
+          ? folder.name
+          : null;
+    }
+    return null;
   }
 
   /// 지금 폴더 안(맨 위면 맨 위)에 새 폴더를 만든다. 예전엔 이름을 받은 뒤
@@ -382,7 +471,9 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
   Future<void> _newFolder() async {
     final parent = _openFolder;
     final name = await showNewFolderDialog(context,
-        parentName: parent?.name, createsNow: true);
+        parentName: parent?.name,
+        createsNow: true,
+        taken: (parent?.children ?? _folders).map((f) => f.name));
     if (!mounted || name == null) return;
     final path =
         normalizeFolderPath(parent == null ? name : '${parent.path}/$name');
@@ -431,13 +522,7 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
     }
 
     final items = _filtered;
-    final tags = {
-      for (final item in _clips)
-        if (_openFolder == null ||
-            _openFolder!.collectionIds.contains(item.clip.collectionId))
-          for (final tag in item.tags) tag.name,
-    }.toList()
-      ..sort();
+    final tags = _tagsHere;
 
     final slivers = <Widget>[
       if (_openFolder != null) ...[
@@ -461,11 +546,14 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
           // 태그로 거르면 아래 목록은 줄어드는데 이 숫자는 전체를 세고
           // 있었다(5차 483). 단어 탭에서 고친 것과 같은 결함이다.
           child: _sectionTitle(context, '모든 클립',
-              trailing: filteredCountLabel(
-                  shown: items.length,
-                  all: _clips.length,
-                  filtered: _isFiltered,
-                  suffix: '개')),
+              // 아직 못 받았으면 몇 개인지 모른다.
+              trailing: _clips.isEmpty && _serverPull != ServerClipsPull.done
+                  ? null
+                  : filteredCountLabel(
+                      shown: items.length,
+                      all: _clips.length,
+                      filtered: _isFiltered,
+                      suffix: '개')),
         ),
       ],
       SliverToBoxAdapter(
@@ -475,14 +563,43 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
           onImport: () => _importDriveClips(context),
         ),
       ),
+      SliverToBoxAdapter(child: _serverOnlyRow(context, provider)),
       SliverToBoxAdapter(
         child: _filterChips(context, provider, tags),
       ),
-      ...ClipListView(
-        items: items,
-        showHeader: false,
-        onOpen: (ci) => _openClip(ci.clip.id),
-      ).buildSlivers(context),
+      if (_clips.isEmpty && _serverPull == ServerClipsPull.receiving)
+        const SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(child: CircularProgressIndicator()))
+      else if (_clips.isEmpty && _serverPull == ServerClipsPull.failed)
+        const SliverFillRemaining(
+          hasScrollBody: false,
+          child: AppEmptyState(
+            icon: Icons.cloud_off_rounded,
+            title: '백업한 클립을 아직 못 받았어요',
+            description: '인터넷을 확인하고 화면을 아래로 당겨 주세요.',
+            compact: true,
+          ),
+        )
+      else if (items.isEmpty && _isFiltered)
+        const SliverFillRemaining(
+          hasScrollBody: false,
+          child: AppEmptyState(
+            title: '고른 조건에 맞는 클립이 없어요.',
+            compact: true,
+          ),
+        )
+      // 클립이 안의 폴더에만 있을 때. 바로 위 폴더 칸에 '3개'가 있는데 그 밑에
+      // '아직 클립이 없어요'가 떴다(12-26 에뮬레이터).
+      else if (items.isEmpty && (_openFolder?.totalCount ?? 0) > 0)
+        const SliverToBoxAdapter(child: SizedBox.shrink())
+      else
+        ...ClipListView(
+          items: items,
+          showHeader: false,
+          folderGoneWith: _folderGoneWith,
+          onOpen: (ci) => _openClip(ci.clip.id),
+        ).buildSlivers(context),
       SliverToBoxAdapter(
         child: SizedBox(height: MediaQuery.paddingOf(context).bottom + 24),
       ),
@@ -502,6 +619,25 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
           slivers: slivers,
         ),
       ),
+    );
+  }
+
+  /// 이 기기로 아직 안 받은 클립이 있으면, 한꺼번에 받는 화면으로 가는 줄.
+  /// 받는 중이면 몇 개째인지 보인다.
+  Widget _serverOnlyRow(BuildContext context, ClipProvider provider) {
+    final progress = provider.keepProgress;
+    final count = _clips.where((item) => !item.onDevice).length;
+    if (count == 0 && progress == null) return const SizedBox.shrink();
+    final cs = Theme.of(context).colorScheme;
+    return ListTile(
+      key: const ValueKey('server-only-clips'),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+      leading: Icon(Icons.cloud_download_outlined, color: cs.primary),
+      title: Text(progress == null
+          ? '서버에만 있는 클립 $count개'
+          : '영상 받는 중 ${progress.done} / ${progress.total}'),
+      trailing: Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
+      onTap: () => context.pushNamed(AppRoutes.storageCacheManagement),
     );
   }
 
@@ -547,14 +683,12 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
         if (folders.isNotEmpty)
           SliverPadding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            sliver: SliverGrid.count(
-              crossAxisCount: 2,
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              childAspectRatio: 2.6,
-              children: [
+            sliver: SliverGrid(
+              gridDelegate: clipFolderGrid(
+                  textScale: MediaQuery.textScalerOf(context).scale(14) / 14),
+              delegate: SliverChildListDelegate([
                 for (final folder in folders) _folderTile(context, folder),
-              ],
+              ]),
             ),
           ),
       ];
@@ -576,35 +710,44 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
           return InkWell(
             borderRadius: BorderRadius.circular(AppRadius.md),
             onTap: () => _openClip(clipId),
-            child: SizedBox(
-              width: 144,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(AppRadius.md),
-                    child: AspectRatio(
-                      aspectRatio: 16 / 9,
-                      child: thumb != null
-                          ? Image.memory(thumb, fit: BoxFit.cover)
-                          : Container(
-                              color: cs.surfaceContainerHighest,
-                              child: Icon(Icons.play_arrow_rounded,
-                                  color: cs.onSurfaceVariant),
-                            ),
-                    ),
+            child: Semantics(
+                button: true,
+                child: SizedBox(
+                  width: 144,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(AppRadius.md),
+                        child: AspectRatio(
+                          aspectRatio: 16 / 9,
+                          child: thumb != null
+                              ? Image.memory(thumb,
+                                  fit: BoxFit.cover,
+                                  // 영상 크기 그대로 풀지 않는다(EpisodeThumbnail과
+                                  // 같은 까닭).
+                                  cacheWidth: (200 *
+                                          MediaQuery.devicePixelRatioOf(
+                                              context))
+                                      .round())
+                              : Container(
+                                  color: cs.surfaceContainerHighest,
+                                  child: Icon(Icons.play_arrow_rounded,
+                                      color: cs.onSurfaceVariant),
+                                ),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        title ?? '',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.texts.labelMedium
+                            .copyWith(color: cs.onSurface),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    title ?? '',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style:
-                        context.texts.labelMedium.copyWith(color: cs.onSurface),
-                  ),
-                ],
-              ),
-            ),
+                )),
           );
         },
       ),
@@ -619,39 +762,42 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
       child: InkWell(
         borderRadius: BorderRadius.circular(AppRadius.lg),
         onTap: () => _enterFolder(folder),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          child: Row(
-            children: [
-              Icon(
-                  folder.children.isEmpty
-                      ? Icons.folder_rounded
-                      : Icons.folder_copy_rounded,
-                  size: 22,
-                  color: context.tokens.primary),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(folder.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: context.texts.labelLarge.copyWith(
-                            color: cs.onSurface, fontWeight: FontWeight.w700)),
-                    Text(
-                        folder.children.isEmpty
-                            ? '${folder.totalCount}개'
-                            : '${folder.totalCount}개 · 폴더 ${folder.children.length}',
-                        style: context.texts.labelSmall
-                            .copyWith(color: cs.onSurfaceVariant)),
-                  ],
-                ),
+        child: Semantics(
+            button: true,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Row(
+                children: [
+                  Icon(
+                      folder.children.isEmpty
+                          ? Icons.folder_rounded
+                          : Icons.folder_copy_rounded,
+                      size: 22,
+                      color: context.tokens.primary),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(folder.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: context.texts.labelLarge.copyWith(
+                                color: cs.onSurface,
+                                fontWeight: FontWeight.w700)),
+                        Text(
+                            folder.children.isEmpty
+                                ? '${folder.totalCount}개'
+                                : '${folder.totalCount}개 · 폴더 ${folder.children.length}',
+                            style: context.texts.labelSmall
+                                .copyWith(color: cs.onSurfaceVariant)),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
-        ),
+            )),
       ),
     );
   }
@@ -707,34 +853,38 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.only(left: 12),
               child: Row(children: [
-                InkWell(
-                  onTap: () => _enterFolder(null),
-                  child: Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                    child: Text('클립',
-                        style: context.texts.labelMedium
-                            .copyWith(color: cs.onSurfaceVariant)),
-                  ),
-                ),
+                Semantics(
+                    button: true,
+                    child: InkWell(
+                      onTap: () => _enterFolder(null),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 4, vertical: 4),
+                        child: Text('클립',
+                            style: context.texts.labelMedium
+                                .copyWith(color: cs.onSurfaceVariant)),
+                      ),
+                    )),
                 for (final step in trail) ...[
                   Icon(Icons.chevron_right_rounded,
                       size: 16, color: cs.onSurfaceVariant),
-                  InkWell(
-                    onTap: step == folder ? null : () => _enterFolder(step),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 4, vertical: 4),
-                      child: Text(step.name,
-                          style: context.texts.labelMedium.copyWith(
-                              color: step == folder
-                                  ? cs.onSurface
-                                  : context.tokens.primary,
-                              fontWeight: step == folder
-                                  ? FontWeight.w700
-                                  : FontWeight.w500)),
-                    ),
-                  ),
+                  Semantics(
+                      button: step != folder,
+                      child: InkWell(
+                        onTap: step == folder ? null : () => _enterFolder(step),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 4, vertical: 4),
+                          child: Text(step.name,
+                              style: context.texts.labelMedium.copyWith(
+                                  color: step == folder
+                                      ? cs.onSurface
+                                      : context.tokens.primary,
+                                  fontWeight: step == folder
+                                      ? FontWeight.w700
+                                      : FontWeight.w500)),
+                        ),
+                      )),
                 ],
               ]),
             ),
@@ -754,7 +904,11 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
     Widget chip(String text, bool selected, VoidCallback onTap) => Padding(
           padding: const EdgeInsets.only(right: 6),
           child: ChoiceChip(
-            label: Text(text),
+            // 긴 태그 하나가 줄을 다 차지해 뒤에 더 있는지 몰랐다.
+            label: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 200),
+              child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
             selected: selected,
             showCheckmark: false,
             onSelected: (_) => onTap(),
@@ -763,6 +917,7 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
     return SizedBox(
       height: 48,
       child: ListView(
+        controller: _chipScroll,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
         scrollDirection: Axis.horizontal,
         children: [
@@ -780,8 +935,11 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
                   () => setState(
                       () => _location = _location == mode ? _all : mode)),
           for (final tag in tags)
-            chip('#$tag', _tag == tag,
-                () => setState(() => _tag = _tag == tag ? null : tag)),
+            chip(
+                tagLabel(tag),
+                _tag != null && sameTag(_tag!, tag),
+                () => setState(() =>
+                    _tag = _tag != null && sameTag(_tag!, tag) ? null : tag)),
         ],
       ),
     );

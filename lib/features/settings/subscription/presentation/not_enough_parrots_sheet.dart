@@ -53,6 +53,7 @@ Future<void> showNotEnoughParrotsSheet(
 }) {
   return showAppSheet<void>(
     context: context,
+    scrolls: true,
     builder: (_) => NotEnoughParrotsSheet(
       needed: needed,
       have: have,
@@ -111,8 +112,8 @@ class NotEnoughParrotsSheet extends StatelessWidget {
             // 상관없이 보여 준다. 구독자도 패롯은 떨어진다.
             OutlinedButton(
               key: const ValueKey('not-enough-topup'),
-              style:
-                  OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+              style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(48)),
               onPressed: () {
                 Navigator.of(context).pop();
                 (onTopup ?? showParrotStorePaywall)(context);

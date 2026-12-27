@@ -123,6 +123,16 @@ int xpInLevelOf(int totalXp) {
   return math.max(0, totalXp) - cumulativeXpFor(level);
 }
 
+/// 방금 [gain]을 받아 [total]이 되면서 오른 레벨. 안 올랐으면 null.
+int? levelReached({required int total, required int gain}) {
+  final level = levelForXp(total);
+  return level > levelForXp(total - gain) ? level : null;
+}
+
+/// 레벨이 올랐다는 말. XP를 주는 자리마다 이 말로 알린다(12-26). 전에는 홈에서
+/// 따라 말한 때만 알렸고, 'Lv.2 이 됐어요'처럼 조사가 숫자와 안 맞았다.
+String parrotLevelUpText(int level) => '앵무새가 Lv.$level까지 올랐어요';
+
 /// XP가 바뀔 때마다 오른다(5차 566).
 ///
 /// 성취 XP를 주는 곳이 한 군데가 아니다 - 홈 무대(첫 연습·문장 단계),

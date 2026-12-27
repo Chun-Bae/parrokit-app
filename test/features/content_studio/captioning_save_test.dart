@@ -12,11 +12,13 @@
 // 실행: flutter test test/features/content_studio/captioning_save_test.dart
 import 'dart:io';
 
+import 'package:drift/drift.dart' show OrderingTerm;
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/state/provider/clip_provider.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
+import 'package:parrokit/data/models/user.dart';
 import 'package:parrokit/data/local/app_database.dart';
 import 'package:parrokit/features/content-studio/captioning/domain/validators/clip_validator.dart';
 import 'package:parrokit/features/content-studio/captioning/presentation/models/edit_state.dart';
@@ -24,7 +26,12 @@ import 'package:parrokit/features/content-studio/captioning/presentation/provide
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
-class _Wallet extends Fake implements UserProvider {}
+import '../../support/delete_busy_folder.dart';
+
+class _Wallet extends Fake implements UserProvider {
+  @override
+  AppUser? get currentUser => null;
+}
 
 /// 값의 **정적** 타입. 받는 쪽이 dynamic이면 확장이 안 붙어 실행 중에 넘어진다.
 extension<T> on T {
@@ -45,6 +52,8 @@ class _Vm extends CaptioningProvider {
     required super.clipProvider,
     required super.userProvider,
     required super.collectionsDao,
+    super.clipId,
+    super.initialSegment,
   });
   final toasts = <String>[];
   @override
@@ -83,7 +92,7 @@ void main() {
     await pumpEventQueue();
     vm.dispose();
     if (!dbClosed) await db.close();
-    root.deleteSync(recursive: true);
+    await deleteBusyFolder(root);
   });
 
   /// 저장할 수 있게 다 채운다.
@@ -120,6 +129,54 @@ void main() {
     expect(vm.shouldClose, isFalse);
   });
 
+  test('구간 탓에 막히면 어느 구간인지 알려 준다', () async {
+    await fill();
+    expect(vm.saveBlockedSegment, isNull);
+    vm.addSegment();
+    vm.segmentForms[1].originalCtl.text = 'Bye';
+    expect(vm.saveBlockedReason, contains('구간 2'));
+    expect(vm.saveBlockedSegment, 1);
+  });
+
+  // '+ 추가'를 한 번 더 누르면 빈 구간이 남아, 지울 때까지 저장이 막혔다
+  // (손님 눈 목록 34 '디2', 12-26).
+  test('글도 끝도 안 넣은 빈 구간은 막지 않고 빼고 저장한다', () async {
+    await fill();
+    vm.addSegment();
+    vm.setSegmentAt(1,
+        start: '00:03.000',
+        end: '00:04.000',
+        original: 'Bye',
+        pron: '',
+        ko: '잘 가');
+    vm.addSegment();
+    expect(vm.saveBlockedReason, isNull);
+    await vm.save();
+    final segs = await db.select(db.segments).get();
+    expect(segs.map((s) => s.original), ['Hello', 'Bye']);
+  });
+
+  test('시각까지 넣고 글만 안 적은 구간은 알려 준다', () async {
+    await fill();
+    vm.addSegment();
+    vm.segmentForms[1].endCtl.text = '00:04.000';
+    expect(vm.saveBlockedReason, '구간 2: 원문과 해석을 적어 주세요.');
+  });
+
+  test('글은 다 적고 끝을 안 찍었으면 끝을 넣으라고 한다', () async {
+    await fill();
+    for (final end in ['', '00:00.000']) {
+      vm.segmentForms[0].endCtl.text = end;
+      expect(vm.saveBlockedReason, '구간 1: 끝나는 시각(B)을 넣어 주세요.');
+    }
+  });
+
+  test('넣을 수 있는 길이를 넘으면 저장을 누르기 전에 알린다', () async {
+    await fill(title: '');
+    vm.durationCtl.text = '${ClipValidator.maxDurationMs + 1}';
+    expect(vm.saveBlockedReason, ClipValidator.tooLongMessage());
+  });
+
   test('칸이 모자라면 검사 말을 알리고 안 넣는다', () async {
     await fill(title: '  ');
     await vm.save();
@@ -151,6 +208,96 @@ void main() {
     expect(vm.closeResult.staticType.toString(), 'bool?');
   });
 
+  // 적어 두고 '추가'를 안 누른 태그가 말없이 빠졌다(손님 눈 목록 39 '라3').
+  test("'추가'를 안 누른 태그도 함께 저장한다", () async {
+    await fill();
+    vm.addTag('여행');
+    vm.tagsCtl.text = '#가족, 여행';
+    await vm.save();
+    expect(vm.toasts.last, '저장 완료!');
+    final names = [for (final t in await db.select(db.tags).get()) t.name];
+    expect(names..sort(), ['가족', '여행']);
+    expect(await db.select(db.clipTags).get(), hasLength(2));
+  });
+
+  // 5분 영상에 자막 100줄(손님 눈 목록 29 '무2', 12-26). 저장하고, 다시 열어
+  // 가운데 줄 하나를 고쳐 또 저장해도 줄이 빠지거나 섞이지 않는다.
+  test('자막 100줄도 그대로 저장되고, 다시 열어 고칠 수 있다', () async {
+    String at(int ms) =>
+        '${'${ms ~/ 60000}'.padLeft(2, '0')}:${'${ms ~/ 1000 % 60}'.padLeft(2, '0')}.000';
+    await fill();
+    vm.durationCtl.text = '${ClipValidator.maxDurationMs}';
+    vm.ensureSegmentFormsLength(100);
+    for (var i = 0; i < 100; i++) {
+      vm.setSegmentAt(i,
+          start: at(i * 3000),
+          end: at(i * 3000 + 2000),
+          original: 'line ${i + 1}',
+          pron: '',
+          ko: '줄 ${i + 1}');
+    }
+    final watch = Stopwatch()..start();
+    expect(vm.saveBlockedReason, isNull);
+    await vm.save();
+    expect(vm.toasts.last, '저장 완료!');
+    final id = (await clips()).single.id;
+
+    final again = _Vm(
+      clipProvider: ClipProvider(db, currentUid: () => null),
+      userProvider: _Wallet(),
+      collectionsDao: db.collectionsDao,
+      clipId: id,
+      initialSegment: 57,
+    );
+    addTearDown(again.dispose);
+    // 줄을 채운 뒤에 영상을 붙인다. 다 불러올 때까지 기다린다(화면도 그동안은
+    // 덮어 둔다). 줄만 보고 저장하면 컴퓨터가 바쁠 때 영상이 아직 없었다.
+    for (var i = 0;
+        i < 500 && (again.segmentForms.length < 100 || again.isLoadingForEdit);
+        i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(again.segmentForms, hasLength(100));
+    expect(again.segmentToShow.value, 57);
+    again.segmentForms[57].koCtl.text = '고친 줄';
+    await again.save();
+    expect(again.toasts.last, '저장했어요.');
+
+    final segs = await (db.select(db.segments)
+          ..orderBy([(t) => OrderingTerm.asc(t.startMs)]))
+        .get();
+    expect(segs.map((s) => s.original),
+        [for (var i = 1; i <= 100; i++) 'line $i']);
+    expect(segs[57].trans, '고친 줄');
+    expect(segs[56].trans, '줄 57');
+    // 느려지면 알아챌 만큼만 넉넉하게 본다.
+    expect(watch.elapsed, lessThan(const Duration(seconds: 8)));
+  });
+
+  // 옮긴 뒤 어디로 갔는지 말하지 않았다(손님 눈 목록 38 '헤2').
+  test('다시 열어 폴더를 바꾸면 어디로 옮겼는지 말한다', () async {
+    await fill();
+    await vm.save();
+    final id = (await clips()).single.id;
+    final again = _Vm(
+      clipProvider: ClipProvider(db, currentUid: () => null),
+      userProvider: _Wallet(),
+      collectionsDao: db.collectionsDao,
+      clipId: id,
+    );
+    addTearDown(again.dispose);
+    for (var i = 0;
+        i < 500 && (again.titleCtl.text.isEmpty || again.isLoadingForEdit);
+        i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    again.collectionNameCtl.text = '여행/일본';
+    await again.save();
+    expect(again.toasts.last, "'일본' 폴더로 옮겼어요.");
+    final names = [for (final c in await db.collectionsDao.fetchAll()) c.name];
+    expect(names, unorderedEquals(['여행', '여행/일본']));
+  });
+
   test('넣다 실패하면 알리고 오류 상태로 남는다(닫지 않는다)', () async {
     await fill();
     await db.close();
@@ -170,7 +317,7 @@ void main() {
     await vm.setExistingFile('${root.path}/gone.mp4');
     expect(vm.picked, isNull);
     expect(vm.isVideoLoading, isFalse);
-    expect(vm.toasts, ['예전 파일을 찾을 수 없어요.']);
+    expect(vm.toasts, ['영상 파일이 없어요. 다시 골라 주세요.']);
   });
 
   test('문서 폴더 기준 상대 경로도 그 아래에서 찾는다', () async {

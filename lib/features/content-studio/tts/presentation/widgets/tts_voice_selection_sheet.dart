@@ -1,13 +1,12 @@
 import 'package:parrokit/features/content-studio/tts/presentation/tts_error_text.dart';
 import 'package:flutter/material.dart';
-import 'package:parrokit/core/shared/utils/audio_focus.dart';
-import 'package:just_audio/just_audio.dart';
 
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/core/shared/theme/app_spacing.dart';
 import 'package:parrokit/features/content-studio/tts/domain/models/tts_google_models.dart';
 import 'package:parrokit/features/content-studio/tts/presentation/providers/tts_provider.dart';
+import 'package:parrokit/features/content-studio/tts/presentation/voice_sample.dart';
 
 /// 커스텀 큐레이션 대상 등급(Standard/WaveNet)에 속하는 구글 보이스 1개.
 class _GoogleVoiceEntry {
@@ -21,9 +20,6 @@ class _GoogleVoiceEntry {
   final String tier;
   final String gender;
 }
-
-/// 미리듣기를 못 들려줄 때 쓰는 말.
-const String voicePreviewFailed = '미리듣기를 재생하지 못했어요.';
 
 class TtsVoiceSelectionSheet extends StatefulWidget {
   const TtsVoiceSelectionSheet({super.key, required this.provider});
@@ -39,26 +35,20 @@ class _TtsVoiceSelectionSheetState extends State<TtsVoiceSelectionSheet> {
   String? _selectedTier;
   String? _selectedGender;
 
-  late final AudioPlayer _previewPlayer;
-  String? _previewLoadingVoiceId;
-  String? _previewPlayingVoiceId;
+  final _sample = VoiceSample();
 
   @override
   void initState() {
     super.initState();
-    _previewPlayer = AudioPlayer();
-    _previewPlayer.playerStateStream.listen((state) {
-      if (!mounted) return;
-      if (state.processingState == ProcessingState.completed) {
-        setState(() => _previewPlayingVoiceId = null);
-      }
-    });
     _parseVoices();
     _initSelection();
     // 시트는 provider를 보기만 하고 듣지는 않았다. 목록을 다 읽어도,
     // '다시 시도'로 다시 읽어도 시트가 그대로였다(5차 395).
     widget.provider.addListener(_onProviderChanged);
+    _sample.addListener(_onSampleChanged);
   }
+
+  void _onSampleChanged() => setState(() {});
 
   /// 목록이 들어오면 다시 그리고 고른 값을 맞춘다.
   void _onProviderChanged() {
@@ -81,7 +71,7 @@ class _TtsVoiceSelectionSheetState extends State<TtsVoiceSelectionSheet> {
   @override
   void dispose() {
     widget.provider.removeListener(_onProviderChanged);
-    _previewPlayer.dispose();
+    _sample.dispose();
     super.dispose();
   }
 
@@ -154,42 +144,6 @@ class _TtsVoiceSelectionSheetState extends State<TtsVoiceSelectionSheet> {
     setState(() => _selectedGender = gender);
   }
 
-  /// 미리듣기가 안 될 때 시트 안에 적는 말. 비어 있으면 아무것도 적지 않는다.
-  String? _previewError;
-
-  Future<void> _onPreviewTap(String voiceId) async {
-    if (_previewPlayingVoiceId == voiceId) {
-      await _previewPlayer.pause();
-      if (mounted) setState(() => _previewPlayingVoiceId = null);
-      return;
-    }
-
-    setState(() => _previewLoadingVoiceId = voiceId);
-    final path = await widget.provider.previewGoogleVoice(voiceId);
-    if (!mounted) return;
-
-    // 재생 버튼은 "그 보이스가 로딩 중일 때"만 꺼진다. 그래서 A를 누른 뒤
-    // 바로 B를 누를 수 있고, 두 생성이 겹친다. A가 늦게 끝나면 B가 재생 중
-    // 표시된 채로 A 음성이 나온다. 기다리는 동안 다른 보이스를 눌렀으면
-    // 이 결과는 버린다.
-    if (_previewLoadingVoiceId != voiceId) return;
-
-    setState(() => _previewLoadingVoiceId = null);
-
-    if (path == null) {
-      // 토스트는 시트 뒤에 깔려 보이지 않았다. 시트 안에 적는다(5차 391).
-      setState(() => _previewError = voicePreviewFailed);
-      return;
-    }
-    setState(() => _previewError = null);
-
-    await _previewPlayer.setFilePath(path);
-    // 이어 듣던 클립이 있으면 멈춘다. 둘이 겹쳐 울리지 않게(5차).
-    await AudioFocus.instance.claim();
-    await _previewPlayer.play();
-    if (mounted) setState(() => _previewPlayingVoiceId = voiceId);
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -229,16 +183,11 @@ class _TtsVoiceSelectionSheetState extends State<TtsVoiceSelectionSheet> {
                     ?.copyWith(fontWeight: FontWeight.w800),
               ),
             ),
-            if (_previewError case final message?)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
+            if (_sample.failed)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(
                     AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, 0),
-                child: Text(
-                  message,
-                  key: const ValueKey('voice-preview-error'),
-                  style: theme.textTheme.bodySmall
-                      ?.copyWith(color: theme.colorScheme.error),
-                ),
+                child: VoiceSampleError(),
               ),
             const SizedBox(height: AppSpacing.md),
             if (widget.provider.isLoadingVoices)
@@ -316,7 +265,7 @@ class _TtsVoiceSelectionSheetState extends State<TtsVoiceSelectionSheet> {
                         fontWeight:
                             isSelected ? FontWeight.bold : FontWeight.normal,
                         color: isSelected
-                            ? theme.colorScheme.primary
+                            ? context.tokens.primary
                             : context.tokens.textPrimary,
                       ),
                       side: isSelected
@@ -346,10 +295,6 @@ class _TtsVoiceSelectionSheetState extends State<TtsVoiceSelectionSheet> {
                           final entry = candidates[index];
                           final isSelected =
                               widget.provider.voiceId == entry.voiceId;
-                          final isLoading =
-                              _previewLoadingVoiceId == entry.voiceId;
-                          final isPlaying =
-                              _previewPlayingVoiceId == entry.voiceId;
 
                           return ListTile(
                             title: Text(
@@ -361,28 +306,15 @@ class _TtsVoiceSelectionSheetState extends State<TtsVoiceSelectionSheet> {
                                 fontWeight: isSelected
                                     ? FontWeight.bold
                                     : FontWeight.normal,
-                                color: isSelected
-                                    ? theme.colorScheme.primary
-                                    : null,
+                                color:
+                                    isSelected ? context.tokens.primary : null,
                               ),
                             ),
-                            leading: IconButton(
-                              tooltip: '목소리 미리 듣기',
-                              onPressed: isLoading
-                                  ? null
-                                  : () => _onPreviewTap(entry.voiceId),
-                              icon: isLoading
-                                  ? const SizedBox(
-                                      width: 20,
-                                      height: 20,
-                                      child: CircularProgressIndicator(
-                                          strokeWidth: 2),
-                                    )
-                                  : Icon(
-                                      isPlaying
-                                          ? Icons.pause_circle_filled_rounded
-                                          : Icons.play_circle_fill_rounded,
-                                    ),
+                            leading: VoiceSampleButton(
+                              sample: _sample,
+                              voiceId: entry.voiceId,
+                              source: () => widget.provider
+                                  .previewGoogleVoice(entry.voiceId),
                               color: theme.colorScheme.primary,
                             ),
                             trailing: isSelected
@@ -448,53 +380,57 @@ class _ModelChoiceTile extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AppRadius.sm),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(AppSpacing.md),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? theme.colorScheme.primary.withValues(alpha: 0.1)
-              : (isDark
-                  ? context.tokens.surfaceContainerHigh
-                  : context.tokens.surfaceContainer),
+    return Semantics(
+        button: true,
+        selected: isSelected,
+        child: InkWell(
+          onTap: onTap,
           borderRadius: BorderRadius.circular(AppRadius.sm),
-          border: Border.all(
-            color: isSelected ? theme.colorScheme.primary : Colors.transparent,
-          ),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    name,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      color: isSelected ? theme.colorScheme.primary : null,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    description,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: context.tokens.textSecondary,
-                    ),
-                  ),
-                ],
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(AppSpacing.md),
+            decoration: BoxDecoration(
+              color: isSelected
+                  ? theme.colorScheme.primary.withValues(alpha: 0.1)
+                  : (isDark
+                      ? context.tokens.surfaceContainerHigh
+                      : context.tokens.surfaceContainer),
+              borderRadius: BorderRadius.circular(AppRadius.sm),
+              border: Border.all(
+                color:
+                    isSelected ? theme.colorScheme.primary : Colors.transparent,
               ),
             ),
-            if (isSelected)
-              Icon(Icons.check_circle_rounded,
-                  color: theme.colorScheme.primary, size: 20),
-          ],
-        ),
-      ),
-    );
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        name,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: isSelected ? context.tokens.primary : null,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        description,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: context.tokens.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (isSelected)
+                  Icon(Icons.check_circle_rounded,
+                      color: theme.colorScheme.primary, size: 20),
+              ],
+            ),
+          ),
+        ));
   }
 }
 

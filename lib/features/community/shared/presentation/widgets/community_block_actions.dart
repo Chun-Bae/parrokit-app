@@ -5,6 +5,7 @@ import 'package:parrokit/core/app/router/app_routes.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/features/community/block/presentation/providers/block_provider.dart';
 import 'package:parrokit/features/community/shared/presentation/community_block_text.dart';
+import 'package:parrokit/features/community/shared/presentation/community_error_text.dart';
 import 'package:parrokit/features/community/shared/presentation/widgets/community_options_sheet.dart';
 import 'package:provider/provider.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
@@ -30,16 +31,11 @@ CommunityOptionAction buildCommunityBlockAction({
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (dialogContext) {
-          final displayName = (targetDisplayName ?? '').trim();
           return AlertDialog(
             shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(AppRadius.lg)),
             title: const Text('사용자 차단'),
-            content: Text(
-              displayName.isEmpty
-                  ? '이 사람을 차단할까요?\n차단하면 그 사람의 글과 댓글이 더 보이지 않아요.'
-                  : '$displayName 님을 차단할까요?\n차단하면 그 사람의 글과 댓글이 더 보이지 않아요.',
-            ),
+            content: Text(blockAskMessage(targetDisplayName)),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(dialogContext, false),
@@ -62,7 +58,11 @@ CommunityOptionAction buildCommunityBlockAction({
       if (confirmed != true || !context.mounted) return;
 
       final currentUser = context.read<UserProvider>().currentUser;
-      if (currentUser == null) return;
+      if (currentUser == null) {
+        // 신고와 같이 까닭을 알린다. 전에는 눌러도 아무 말이 없었다.
+        (notify ?? showToast)(communityLoginRequiredText);
+        return;
+      }
 
       final success =
           await context.read<BlockProvider>().blockUserByUid(targetUid);

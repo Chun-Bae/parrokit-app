@@ -29,5 +29,12 @@ String assistErrorNote(Object error, {required String fallback}) {
     // 서버가 준 까닭을 그대로 적는다('로그인하면 쓸 수 있어요.' 등).
     return error.reason;
   }
+  if (error is SentenceAssistTooLong) {
+    return assistTooLongMessage(error.maxLength);
+  }
   return fallback;
 }
+
+/// 글이 길어 자동으로 채울 수 없을 때.
+String assistTooLongMessage(int maxLength) =>
+    '$maxLength글자가 넘는 글은 자동으로 채울 수 없어요. 직접 적어 주세요.';

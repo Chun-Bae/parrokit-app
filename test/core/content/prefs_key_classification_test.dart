@@ -23,8 +23,20 @@ const _content = {
 /// 기기 설정. **일부러** 백업에 안 담는다 - 새 기기에서는 그 기기대로 두는 편이
 /// 낫다(`progress_transfer.dart` 머리말). 까닭을 적어 둔다.
 const _deviceSettings = {
+  // 이 폰에서 서버가 '하나도 없다'고 답한 적이 있는지(손님 눈 목록 38 '테2').
+  'parrokit.cloud.confirmed_empty.v1.',
+  // 이 폰에서 로그아웃한 사람이 들어왔던 길. 로그인 화면이 보여 준다
+  // (손님 눈 목록 37 '에2').
+  'parrokit.auth.last_sign_in_way.v1.',
+  // 마지막으로 음성을 만든 목소리. 한 번 고르면 다시 남는다(손님 눈 목록 33 '흐2').
+  'parrokit.voice.choices.v1.',
+  // 끝나지 않은 자동 자막의 요청 id. 이 폰의 파일 경로에 묶여 있어 새 기기에서는
+  // 쓸 데가 없다(손님 눈 목록 30 '주2').
+  'parrokit.caption.pending_request.v1.',
   // 한 번 본 안내 표시. 새 기기에서 다시 보여도 된다.
   'parrokit.home.phrase_settings_seen.v1.',
+  // 첫 문장 고르기를 띄웠는지. 새 기기에서는 문장이 있는지 서버에 물어 가린다.
+  'parrokit.home.starter_offered.v1.',
   // 연습 알림 시각·문구. 끈 알림이 새 기기에서 되살아나면 안 된다.
   'parrokit.practice_reminder.chosen.v1.',
   'parrokit.practice_reminder.enabled.v1.',
@@ -36,10 +48,26 @@ const _deviceSettings = {
   'parrokit.practice_reminder.lines.v1.',
   'parrokit.practice_reminder.minute.v1.',
   'parrokit.practice_reminder.pick.v1.',
-  // 말하기 설정(자동 듣기, 듣기도 세기, 문장 사이 쉬는 시간).
+  'parrokit.practice_reminder.words.v1.',
+  // 말하기 설정(자동 듣기, 듣기도 세기, 문장 사이 쉬는 시간, 천천히 말하기, 뜻도
+  // 읽기).
   'parrokit.speaking.auto_listen.v1.',
   'parrokit.speaking.count_listen.v1.',
   'parrokit.speaking.gap_seconds.v1.',
+  'parrokit.speaking.read_meaning.v1.',
+  'parrokit.speaking.keep_away.v1.',
+  'parrokit.speaking.slow.v1.',
+  // 홈의 재생 순서(순서대로·하나 반복·랜덤). 말하기 설정과 같은 기기 취향이다
+  // (손님 눈 목록 8 '루', 12-24).
+  'parrokit.speaking.play_order.v1.',
+  // 홈 앵무새가 마지막에 보인 문장. 새 기기에서는 첫 문장부터 한다(손님 눈 목록
+  // 40 '사3', 12-26).
+  'parrokit.speaking.last_phrase.v1.',
+  // '단어 듣기'에서 마지막에 들은 단어. 새 기기에서는 처음부터 듣는다(손님 눈 목록
+  // 49 '으3', 12-27).
+  'parrokit.word_listen.last.v1.',
+  // 클립마다 보던 자리. 이 기기의 클립 번호에 묶여 있다(손님 눈 목록 40 '자3').
+  'parrokit.clip.places.v1.',
 };
 
 /// 옛 판이 쓰던 키. **이제 쓰는 곳이 없고 읽기만 한다** - 옛 기기에 남은 것을

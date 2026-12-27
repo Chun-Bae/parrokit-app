@@ -1,9 +1,16 @@
+import 'dart:async';
+
 import 'package:parrokit/features/home/dashboard/presentation/learning_hub_text.dart';
 import 'package:flutter/material.dart';
 import 'package:parrokit/features/collection/shell/presentation/collection_shell_screen.dart';
 
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+
+import 'package:parrokit/core/state/provider/user_provider.dart';
+import 'package:parrokit/data/models/user.dart' show guestAccountId;
+import 'package:parrokit/features/home/dashboard/presentation/widgets/today_study_list.dart';
 
 import 'package:parrokit/core/app/config/app_config.dart';
 import 'package:parrokit/core/app/router/app_routes.dart';
@@ -82,10 +89,25 @@ class _LearningHubScreenState extends State<LearningHubScreen> {
         padding: EdgeInsets.fromLTRB(
             24, 16, 24, MediaQuery.paddingOf(context).bottom + 120),
         children: [
-          Text(learningHubHeadline,
+          // 눕힌 폰은 머리말 두 줄이 화면을 차지해 '오늘 할 것'이 안 보였다.
+          Text(
+              MediaQuery.sizeOf(context).width >= 600
+                  ? learningHubHeadline.replaceAll('\n', ' ')
+                  : learningHubHeadline,
               style: context.texts.headlineLarge
                   .copyWith(color: ink, height: 1.3)),
           const SizedBox(height: 28),
+          TodayStudyList(
+            accountId: context.read<UserProvider?>()?.currentUser?.id ??
+                guestAccountId,
+            language: AppConfig.homeLanguage,
+            // 따라 말하기는 홈 무대에서 한다. 홈이 이 답을 받아 켠다.
+            onFollow: () => context.pop(true),
+            onLanguagePicked: (language) {
+              setState(() => AppConfig.homeLanguage = language);
+              unawaited(AppConfig.saveToPrefs());
+            },
+          ),
           Text(learningHubMethodTitle,
               style: context.texts.titleLarge.copyWith(color: ink)),
           const SizedBox(height: 12),

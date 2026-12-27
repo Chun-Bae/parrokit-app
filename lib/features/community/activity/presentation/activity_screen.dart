@@ -1,4 +1,4 @@
-import 'package:parrokit/core/shared/utils/action_failed_text.dart';
+import 'package:parrokit/core/shared/utils/network_error.dart';
 import 'package:parrokit/core/shared/utils/korean_josa.dart';
 import 'package:flutter/material.dart';
 import 'package:parrokit/features/community/menu/data/factories/community_menu_section_factory.dart';
@@ -7,12 +7,14 @@ import 'package:provider/provider.dart';
 import 'package:parrokit/core/app/router/app_routes.dart';
 import 'package:parrokit/features/community/activity/presentation/activity_empty_text.dart';
 import 'package:parrokit/core/shared/widgets/app_empty_state.dart';
+import 'package:parrokit/core/shared/widgets/load_failed_state.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'providers/activity_provider.dart';
 import 'widgets/activity_card.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/features/community/activity/domain/entities/activity_item.dart';
 import 'package:parrokit/data/models/post.dart';
+import 'package:parrokit/features/community/shell/presentation/providers/community_provider.dart';
 
 class CommunityActivityScreen extends StatefulWidget {
   const CommunityActivityScreen({
@@ -132,7 +134,8 @@ class _CommunityActivityScreenState extends State<CommunityActivityScreen> {
         activityName = '활동';
     }
 
-    if (widget.boardType == votePostType && widget.activityType == writtenActivity) {
+    if (widget.boardType == votePostType &&
+        widget.activityType == writtenActivity) {
       activityName = '참여한 투표';
     }
     // 메뉴에서 누른 줄과 같은 이름을 쓴다(5차).
@@ -184,28 +187,14 @@ class _CommunityActivityScreenState extends State<CommunityActivityScreen> {
               return const Center(child: CircularProgressIndicator());
             }
 
-            if (provider.error != null) {
+            if (provider.error != null && provider.activities.isEmpty) {
               // 내부 오류 글을 그대로 보여 주지 않는다(5차, 다른 화면과 같게).
               // 전에는 '잠시 뒤 다시 열어 주세요.'라고만 했다. 화면을 닫았다
               // 다시 여는 수밖에 없었다. 그 자리에서 다시 읽는다(5차 407).
-              return ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.all(24),
-                children: [
-                  const SizedBox(height: 48),
-                  Text(loadFailedMessage,
-                      textAlign: TextAlign.center,
-                      style: context.texts.bodyMedium
-                          .copyWith(color: colorScheme.error)),
-                  const SizedBox(height: 12),
-                  Center(
-                    child: OutlinedButton(
-                      key: const ValueKey('activity-retry'),
-                      onPressed: provider.refresh,
-                      child: const Text('다시 시도'),
-                    ),
-                  ),
-                ],
+              return LoadFailedState(
+                key: const ValueKey('activity-retry'),
+                offline: provider.error == offlineMessage,
+                onRetry: provider.refresh,
               );
             }
 
@@ -249,7 +238,10 @@ class _CommunityActivityScreenState extends State<CommunityActivityScreen> {
                     onRefresh: provider.refresh,
                     child: NotificationListener<ScrollNotification>(
                       onNotification: (notification) {
-                        if (notification.metrics.extentAfter <= 300) {
+                        // 이어 읽다 끊겼으면 밀 때마다 부르지 않는다. 목록 끝의
+                        // 안내가 다시 부른다.
+                        if (notification.metrics.extentAfter <= 300 &&
+                            provider.error == null) {
                           provider.loadMore();
                         }
                         return false;
@@ -268,6 +260,13 @@ class _CommunityActivityScreenState extends State<CommunityActivityScreen> {
                                 : 0),
                         itemBuilder: (context, index) {
                           if (index >= provider.activities.length) {
+                            if (provider.error != null) {
+                              return LoadFailedState(
+                                compact: true,
+                                offline: provider.error == offlineMessage,
+                                onRetry: provider.loadMore,
+                              );
+                            }
                             return const Padding(
                               padding: EdgeInsets.symmetric(vertical: 16),
                               child: Center(
@@ -284,13 +283,24 @@ class _CommunityActivityScreenState extends State<CommunityActivityScreen> {
                           final item = provider.activities[index];
                           return ActivityCard(
                             item: item,
-                            onTap: () {
+                            onTap: () async {
                               final path = _resolveDetailPath(
                                 item.boardType,
                                 item.sourcePostId,
                               );
                               if (path == null) return;
-                              context.push(path);
+                              final community =
+                                  context.read<CommunityProvider?>();
+                              await context.push(path);
+                              final postId = item.sourcePostId;
+                              provider.syncPost(
+                                postId,
+                                post: community?.posts
+                                    .where((p) => p.id == postId)
+                                    .firstOrNull,
+                                deleted:
+                                    community?.isPostDeleted(postId) ?? false,
+                              );
                             },
                           );
                         },

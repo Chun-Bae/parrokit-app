@@ -45,6 +45,12 @@ class _Repo extends CommunityRepository {
 
   @override
   Future<List<Comment>> getComments(String postId) async => comments;
+
+  /// 글 하나만 부를 때 주는 것. null이면 지워진 글이다.
+  Post? single;
+
+  @override
+  Future<Post?> getPostById(String postId) async => single;
 }
 
 /// 몇 번 읽었는지 세는 사람 문서 서비스. [fail]이면 넘어진다.
@@ -84,7 +90,7 @@ void main() {
     ];
     await provider.fetchPosts(refresh: true);
     await provider.fetchComments('p1');
-    provider.setReplyingTo(provider.currentPostComments.single);
+    provider.setReplyingTo('p1', provider.commentsOf('p1').single);
     provider.myVotes['v1'] = 0;
     provider.likedCommentIds.add('c1');
     await provider.loadUserActionsForPosts(['p1']);
@@ -94,14 +100,14 @@ void main() {
     provider.clear();
 
     expect(provider.posts, isEmpty);
-    expect(provider.currentPostComments, isEmpty);
+    expect(provider.commentsOf('p1'), isEmpty);
     expect(provider.likedCommentIds, isEmpty);
-    expect(provider.replyingTo, isNull);
+    expect(provider.replyingToIn('p1'), isNull);
     expect(provider.myVotes, isEmpty);
     expect(provider.isLoading, isFalse);
     expect(provider.errorMessage, isNull);
     expect(provider.hasMorePosts, isTrue);
-    expect(provider.isCurrentPostLiked, isFalse);
+    expect(provider.isPostLiked('p1'), isFalse);
     expect(notified, 1);
   });
 
@@ -118,16 +124,42 @@ void main() {
       await provider.fetchComments('p1');
     });
 
-    test('고르면 지금 글·댓글에서 그 사람 것을 빼고 알린다', () async {
+    // 댓글은 화면이 이름과 글을 가린다. 목록에서 빼면 그 댓글에 달린 남의
+    // 답글까지 사라졌다가 글을 다시 열면 돌아왔다(손님 눈 목록 40 '차3').
+    test('고르면 지금 글에서 그 사람 것을 빼고, 댓글은 자리를 두고 알린다', () async {
       var notified = 0;
       provider.addListener(() => notified++);
       provider.setBlockedUserIds(['troll', '']);
       expect(provider.posts.map((p) => p.id), ['p1']);
-      expect(provider.currentPostComments.map((c) => c.id), ['c2']);
+      expect(provider.commentsOf('p1').map((c) => c.id), ['c1', 'c2']);
       expect(provider.isAuthorBlocked('troll'), isTrue);
       expect(provider.isAuthorBlocked(''), isFalse, reason: '빈 id는 버린다');
       await Future<void>.delayed(Duration.zero);
       expect(notified, 1);
+    });
+
+    test('차단한 사람의 글은 지워진 글과 가른다', () async {
+      provider.setBlockedUserIds(['troll']);
+      expect(provider.isPostByBlocked('p2'), isTrue, reason: '목록에 있던 글');
+      expect(provider.isPostByBlocked('p1'), isFalse);
+
+      // 스크랩한 글이나 옛 알림에서 바로 연 글.
+      repo.single = _post('p9', 'troll');
+      await provider.fetchPostDetails('p9');
+      expect(provider.posts.any((p) => p.id == 'p9'), isFalse);
+      expect(provider.isPostByBlocked('p9'), isTrue);
+
+      // 정말 지워진 글.
+      repo.single = null;
+      await provider.fetchPostDetails('gone');
+      expect(provider.isPostByBlocked('gone'), isFalse);
+
+      // 차단을 풀면 다시 열린다.
+      provider.setBlockedUserIds(const []);
+      expect(provider.isPostByBlocked('p9'), isFalse);
+      repo.single = _post('p9', 'troll');
+      await provider.fetchPostDetails('p9');
+      expect(provider.posts.any((p) => p.id == 'p9'), isTrue);
     });
 
     test('같은 목록이면 아무 일 없다', () async {

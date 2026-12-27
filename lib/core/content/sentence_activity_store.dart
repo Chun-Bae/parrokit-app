@@ -62,6 +62,9 @@ class SentenceActivity {
   /// 이 문장에 대한 내 메모. 이 기기에만 저장한다.
   final String memo;
 
+  /// 목록 한 줄에 넣을 메모. 줄을 바꿔 적었어도 이어 붙인다.
+  String get memoLine => memo.trim().replaceAll(RegExp(r'\s+'), ' ');
+
   /// 오늘 몫을 센 날. 날이 바뀌면 센 것은 0으로 본다.
   final String? dayKey;
 
@@ -117,13 +120,15 @@ class SentenceActivity {
         topLevel: topLevel ?? this.topLevel,
       );
 
+  // 0인 수는 적지 않는다. 읽을 때 없으면 0이다. 문장을 한꺼번에 끄면 연습한 적
+  // 없는 문장에도 기록이 하나씩 생기는데, 모두 문서 하나에 담겨 서버에 간다.
   Map<String, Object> toJson() => {
         if (lastPracticedAt != null)
           'lastPracticedAt': lastPracticedAt!.millisecondsSinceEpoch,
-        'parrotSpeakCount': parrotSpeakCount,
-        'practiceCount': practiceCount,
+        if (parrotSpeakCount > 0) 'parrotSpeakCount': parrotSpeakCount,
+        if (practiceCount > 0) 'practiceCount': practiceCount,
         if (practicePoints != null) 'practicePoints': practicePoints!,
-        'listenCount': listenCount,
+        if (listenCount > 0) 'listenCount': listenCount,
         if (listenPoints != null) 'listenPoints': listenPoints!,
         'routineEnabled': routineEnabled,
         if (liked) 'liked': true,
@@ -145,8 +150,7 @@ class SentenceActivity {
           (value['practicePoints'] as num?)?.clamp(0, 1 << 31).toInt(),
       listenCount:
           (value['listenCount'] as num?)?.clamp(0, 1 << 31).toInt() ?? 0,
-      listenPoints:
-          (value['listenPoints'] as num?)?.clamp(0, 1 << 31).toInt(),
+      listenPoints: (value['listenPoints'] as num?)?.clamp(0, 1 << 31).toInt(),
       lastPracticedAt: switch (value['lastPracticedAt']) {
         final num ms => DateTime.fromMillisecondsSinceEpoch(ms.toInt()),
         _ => null,
@@ -186,6 +190,7 @@ const int sentenceDailyPointCap = 6;
 
 /// 오늘 이 문장의 몫을 다 썼을 때 적는 말.
 const String sentenceDayFullMessage = '오늘은 이 문장을 충분히 익혔어요';
+const String sentenceTomorrowHint = '내일 다시 쌓여요';
 
 /// 그 가운데 듣기로 받을 수 있는 몫.
 ///
@@ -200,8 +205,7 @@ const int sentenceDailyListenCap = 2;
 /// 스피커를 누른 것은 설정과 상관없이 그대로 센다. 전에는 '앵무새 말을
 /// 끝까지 들어도 듣기 횟수가 오르지 않아요'라고만 적어, 꺼 두면 어디서
 /// 들어도 안 센다고 읽혔다. 친밀도도 함께 멎는다는 말도 없었다.
-const String countListenHint =
-    '끄면 앵무새가 말할 때는 듣기 횟수와 친밀도가 오르지 않아요. '
+const String countListenHint = '끄면 앵무새가 말할 때는 듣기 횟수와 친밀도가 오르지 않아요. '
     '문장 창에서 직접 들은 것은 그대로 쌓여요.';
 
 /// 오늘 이 문장에 남은 친밀도 몫. 다 썼으면 0이다.
@@ -214,8 +218,8 @@ int sentenceRoomToday(SentenceActivity activity, {DateTime? now}) {
 /// 오늘 듣기로 더 받을 수 있는 몫. 문장 전체 몫보다 클 수 없다.
 int sentenceListenRoomToday(SentenceActivity activity, {DateTime? now}) {
   final at = now ?? DateTime.now();
-  final listenRoom =
-      (sentenceDailyListenCap - activity.listenPointsToday(at)).clamp(0, sentenceDailyListenCap);
+  final listenRoom = (sentenceDailyListenCap - activity.listenPointsToday(at))
+      .clamp(0, sentenceDailyListenCap);
   return listenRoom.clamp(0, sentenceRoomToday(activity, now: at));
 }
 
@@ -398,6 +402,24 @@ class SentenceActivityStore {
         notifyRoutine: true,
       );
 
+  /// 여러 문장을 한 번에 켜거나 끈다. 하나씩 하면 그때마다 기록을 통째로 다시
+  /// 쓰고 무대도 다시 읽는다. 기록이 없는 문장은 켜져 있는 것이라 켤 때는 안 적는다.
+  static Future<void> setRoutinesEnabled(
+    String accountId,
+    Map<String, bool> routines,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    final all = await loadAll(accountId);
+    for (final MapEntry(key: id, value: enabled) in routines.entries) {
+      final current = all[id];
+      if (current == null && enabled) continue;
+      all[id] = (current ?? const SentenceActivity())
+          .copyWith(routineEnabled: enabled);
+    }
+    await _save(prefs, accountId, all);
+    revision.value++;
+  }
+
   static Future<void> setLiked(
     String accountId,
     String sentenceId,
@@ -431,6 +453,15 @@ class SentenceActivityStore {
     final all = await loadAll(accountId);
     final current = all[sentenceId] ?? const SentenceActivity();
     all[sentenceId] = update(current);
+    await _save(prefs, accountId, all);
+    if (notifyRoutine) revision.value++;
+  }
+
+  static Future<void> _save(
+    SharedPreferences prefs,
+    String accountId,
+    Map<String, SentenceActivity> all,
+  ) async {
     await prefs.setString(
       _key(accountId),
       jsonEncode({
@@ -438,6 +469,5 @@ class SentenceActivityStore {
       }),
     );
     activityRevision.value++;
-    if (notifyRoutine) revision.value++;
   }
 }

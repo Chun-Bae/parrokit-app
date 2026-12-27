@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../data/constants/edit_strings.dart';
 import '../providers/captioning_provider.dart';
+import 'package:parrokit/core/content/typed_tags.dart';
 import 'package:parrokit/features/collection/library/presentation/folder_picker_sheet.dart';
 import 'package:parrokit/features/collection/library/presentation/folder_tree.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
@@ -62,8 +63,11 @@ class MetadataInputsSection extends StatelessWidget {
               runSpacing: -8,
               children: vm.tags
                   .map((tag) => Chip(
-                        label: Text(tag, style: theme.textTheme.bodySmall),
+                        label: Text(tag,
+                            style: theme.textTheme.bodySmall
+                                ?.copyWith(color: theme.colorScheme.onSurface)),
                         deleteIcon: const Icon(Icons.close_rounded, size: 16),
+                        deleteButtonTooltipMessage: '$tag 태그 빼기',
                         padding: const EdgeInsets.all(0),
                         onDeleted: () => vm.removeTag(tag),
                         backgroundColor: context.tokens.surfaceContainerHigh,
@@ -83,12 +87,47 @@ class MetadataInputsSection extends StatelessWidget {
 
 /// 칸에 적은 태그를 더한다. 이미 있는 태그면 까닭을 말한다(5차 361).
 void _submitTag(CaptioningProvider vm) {
-  final tag = vm.tagsCtl.text.trim();
-  if (tag.isEmpty) return;
-  final added = vm.addTag(tag);
+  final typed = typedTags(vm.tagsCtl.text);
+  var added = false;
+  for (final tag in typed) {
+    if (vm.addTag(tag)) added = true;
+  }
   vm.tagsCtl.clear();
-  if (!added) showToast(EditStrings.duplicateTagMessage);
+  if (typed.isNotEmpty && !added) showToast(EditStrings.duplicateTagMessage);
 }
+
+/// 칸이 좁으면 자르지 않고 줄여서 한 줄에 다 보이는 안내 글.
+///
+/// 너비 320dp에 큰 글씨(1.3배)면 안내 글이 '눌러서 폴더 고…', '클립 제목을 적어
+/// 주…', '태그를 적…'으로 잘렸다(손님 눈 목록 15 '히', 12-24 에뮬레이터). 넓으면
+/// 제 크기 그대로다.
+class _FittedHint extends StatelessWidget {
+  const _FittedHint(this.text, {required this.style});
+
+  final String text;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(children: [
+      // 줄 높이와 기준선은 줄이지 않은 글자 것을 쓴다. 줄인 글만 두면 칸이 그만큼
+      // 낮아져, 적은 글과 높이가 어긋난다.
+      ExcludeSemantics(child: Text(' ', style: style, maxLines: 1)),
+      Positioned.fill(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: Text(text, style: style, maxLines: 1, softWrap: false),
+        ),
+      ),
+    ]);
+  }
+}
+
+/// 칸 이름의 너비. 세 줄이 나란하도록 같은 값을 쓴다. 글씨를 키우면 같이
+/// 넓힌다 - 70에 묶여 있어 '클립 제 / 목 *'으로 끊겼다.
+double _labelWidth(BuildContext context) =>
+    MediaQuery.textScalerOf(context).scale(14) / 14 * 70;
 
 class _LinearInputField extends StatefulWidget {
   const _LinearInputField({
@@ -140,7 +179,7 @@ class _LinearInputFieldState extends State<_LinearInputField> {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           SizedBox(
-            width: 70, // 고정 너비로 제목 정렬
+            width: _labelWidth(context),
             child: Text(
               widget.label,
               style: theme.textTheme.bodyMedium?.copyWith(
@@ -156,11 +195,30 @@ class _LinearInputFieldState extends State<_LinearInputField> {
               focusNode: _focusNode,
               onTapOutside: (_) => _focusNode.unfocus(),
               onSubmitted: widget.onSubmitted,
-              style: theme.textTheme.bodyMedium,
+              // 태그는 이어서 여러 개를 적는다. 하나 넣을 때마다 자판이 닫혀
+              // 칸을 다시 눌러야 했다(손님 눈 목록 39 '라3'). 빈 칸에서 완료를
+              // 누르면 닫힌다.
+              onEditingComplete: widget.onSubmitted == null
+                  ? null
+                  : () {
+                      if (widget.controller.text.trim().isEmpty) {
+                        _focusNode.unfocus();
+                      }
+                      widget.controller.clearComposing();
+                    },
+              // 넣은 태그가 자판에 가리지 않게 칸 아래를 비워 둔다.
+              scrollPadding: widget.onSubmitted == null
+                  ? const EdgeInsets.all(20)
+                  : const EdgeInsets.fromLTRB(20, 20, 20, 140),
+              // 폴더 칸의 고른 값과 같게 적는다. 흐리면 안내 글처럼 보인다.
+              style: theme.textTheme.bodyMedium
+                  ?.copyWith(fontWeight: FontWeight.w600, color: cs.onSurface),
               decoration: InputDecoration(
-                hintText: widget.hint,
-                hintStyle: theme.textTheme.bodyMedium?.copyWith(
-                  color: cs.onSurface.withValues(alpha: 0.35),
+                hint: _FittedHint(
+                  widget.hint,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: cs.onSurface.withValues(alpha: 0.35),
+                  ),
                 ),
                 isDense: true,
                 contentPadding:
@@ -178,7 +236,8 @@ class _LinearInputFieldState extends State<_LinearInputField> {
           ),
           if (widget.trailing != null) ...[
             const SizedBox(width: 8),
-            widget.trailing!,
+            // 이 단추를 눌러도 칸 밖을 누른 것이 아니다(자판을 안 닫는다).
+            TextFieldTapRegion(child: widget.trailing!),
           ],
         ],
       ),
@@ -186,7 +245,7 @@ class _LinearInputFieldState extends State<_LinearInputField> {
   }
 }
 
-/// 폴더 칸. 고른 경로를 "여행 › 일본"처럼 보여주고, 누르면 폴더 고르기를 연다.
+/// 폴더 칸. 고른 폴더와 그 위의 길을 보여주고, 누르면 폴더 고르기를 연다.
 class _FolderField extends StatelessWidget {
   const _FolderField({required this.vm});
 
@@ -199,10 +258,13 @@ class _FolderField extends StatelessWidget {
       valueListenable: vm.collectionNameCtl,
       builder: (context, value, _) {
         final path = normalizeFolderPath(value.text);
+        final names = path.split('/');
         return InkWell(
           key: const ValueKey('caption-folder-field'),
           onTap: () async {
-            FocusScope.of(context).unfocus();
+            // 범위가 아니라 글칸의 초점을 놓는다. 범위만 놓으면 창이 닫힐 때 적던
+            // 칸으로 돌아가 자판이 다시 올라왔다.
+            FocusManager.instance.primaryFocus?.unfocus();
             final picked = await showFolderPicker(
               context,
               existingNames: vm.allCollectionNames,
@@ -210,35 +272,64 @@ class _FolderField extends StatelessWidget {
             );
             if (picked != null) vm.collectionNameCtl.text = picked;
           },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            child: Row(children: [
-              SizedBox(
-                width: 70,
-                child: Text(EditStrings.collectionLabel,
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodyMedium
-                        ?.copyWith(color: cs.onSurfaceVariant)),
-              ),
-              Icon(Icons.folder_rounded,
-                  size: 18,
-                  color: path.isEmpty ? cs.outline : context.tokens.primary),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  path.isEmpty
-                      ? EditStrings.collectionHint
-                      : path.split('/').join(' › '),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                      color: path.isEmpty ? cs.outline : cs.onSurface),
-                ),
-              ),
-              Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
-            ]),
-          ),
+          child: Semantics(
+              button: true,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                child: Row(children: [
+                  SizedBox(
+                    width: _labelWidth(context),
+                    child: Text(EditStrings.collectionLabel,
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodyMedium
+                            ?.copyWith(color: cs.onSurfaceVariant)),
+                  ),
+                  Icon(Icons.folder_rounded,
+                      size: 18,
+                      color:
+                          path.isEmpty ? cs.outline : context.tokens.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    // 안내 글은 자르지 않고 줄인다. 폴더 안의 폴더면 고른 폴더를 크게,
+                    // 그 위의 길은 아래에 작게 적는다. 한 줄로 이으면 끝이 잘려 정작
+                    // 고른 폴더 이름이 안 보였다(12-26 에뮬레이터).
+                    child: path.isEmpty
+                        ? _FittedHint(
+                            EditStrings.collectionHint,
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodyLarge
+                                ?.copyWith(color: cs.outline),
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                names.last,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodyLarge
+                                    ?.copyWith(color: cs.onSurface),
+                              ),
+                              if (names.length > 1)
+                                Text(
+                                  names.take(names.length - 1).join(' › '),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .labelMedium
+                                      ?.copyWith(color: cs.onSurfaceVariant),
+                                ),
+                            ],
+                          ),
+                  ),
+                  Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
+                ]),
+              )),
         );
       },
     );

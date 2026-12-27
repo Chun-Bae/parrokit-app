@@ -75,10 +75,17 @@ class _Repo extends Fake implements CommunityNotificationRepository {
 class _Messaging extends Fake implements FirebaseMessagingService {
   final calls = <String>[];
   @override
-  Future<void> syncUserToken(String userId) async => calls.add('sync $userId');
+  Future<void> syncUserToken(String userId) async {
+    calls.add('sync $userId');
+    if (syncError != null) throw syncError!;
+  }
+
+  Object? syncError;
   @override
   Future<void> clearUserToken(String userId) async =>
       calls.add('clear $userId');
+  @override
+  Future<void> requestPermission() async => calls.add('ask');
   @override
   void dispose() => calls.add('dispose');
 }
@@ -134,7 +141,7 @@ void main() {
       expect(p.hasNotifications, isTrue);
       p.syncUser(null);
       await _settle();
-      expect(messaging.calls, ['sync a', 'clear a', 'dispose']);
+      expect(messaging.calls, ['sync a', 'ask', 'clear a', 'dispose']);
       expect(p.hasNotifications, isFalse);
       expect(p.isLoading, isFalse);
     });
@@ -144,6 +151,16 @@ void main() {
       await _settle();
       expect(messaging.calls, ['dispose']);
     });
+  });
+
+  // 앱을 켤 때마다 도는 일이라 던지면 Crashlytics에 앱이 넘어진 것으로 쌓인다.
+  test('토큰을 못 맞춰도 던지지 않고, 허락은 알림 화면을 열 때만 묻는다', () async {
+    messaging.syncError = Exception('SERVICE_NOT_AVAILABLE');
+    p.syncUser('a');
+    await _settle();
+    expect(messaging.calls, ['sync a']);
+    await p.activate();
+    expect(messaging.calls, ['sync a', 'ask']);
   });
 
   group('켜기·끄기', () {
@@ -184,6 +201,32 @@ void main() {
       await p.activate();
       expect(p.errorMessage, _loadFail);
       expect(p.isLoading, isFalse);
+    });
+
+    // 전에는 처음 읽기가 실패하면 실시간 받기도 안 붙어, 인터넷이 돌아와도
+    // 나갔다 와야 보였다(손님 눈 목록 28 '포2').
+    test('처음 불러오기가 실패해도 실시간으로 들어오면 목록이 찬다', () async {
+      repo.failFetch = Exception('unavailable');
+      p.syncUser('a');
+      await p.activate();
+      expect(p.loadFailed, isTrue);
+      expect(p.failedOffline, isTrue);
+
+      repo.stream.add([_item('n1')]);
+      await _settle();
+      expect(p.notifications, hasLength(1));
+      expect(p.loadFailed, isFalse);
+      expect(p.errorMessage, isNull);
+    });
+
+    test('보던 목록이 있으면 새로고침이 실패해도 못 불러온 화면이 아니다', () async {
+      repo.list = [_item('n1')];
+      p.syncUser('a');
+      await p.activate();
+      repo.failFetch = Exception('unavailable');
+      await p.refresh();
+      expect(p.loadFailed, isFalse);
+      expect(p.errorMessage, isNotNull);
     });
 
     test('실시간 받기가 실패해도 안내를 남긴다', () async {

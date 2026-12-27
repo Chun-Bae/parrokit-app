@@ -15,6 +15,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/core/content/add_sentence_controller.dart';
+import 'package:parrokit/core/content/my_word_store.dart';
 import 'package:parrokit/features/community/shell/domain/validators/post_validator.dart';
 import 'package:parrokit/features/content-studio/captioning/data/services/remote_caption_draft_service.dart';
 import 'package:parrokit/features/content-studio/captioning/domain/validators/clip_validator.dart';
@@ -58,6 +60,20 @@ void main() {
           contains('${ClipValidator.maxDurationMs ~/ 60000}분'));
       expect(ClipValidator.tooLongMessage(3 * 60 * 1000), contains('3분'));
     });
+  });
+
+  test('자막 파일 크기 한도가 서버와 같다', () {
+    expect(RemoteCaptionDraftService.maxUploadBytes,
+        serverConst('functions/src/captioningAi.ts', 'MAX_CAPTION_FILE_BYTES'));
+  });
+
+  // 문장은 200자까지 적게 해 놓고 서버는 80자에서 말없이 잘랐다(손님 눈 목록 31
+  // '그2'). 뒤쪽 뜻이 빠진 채 채워져도 아무도 몰랐다.
+  test('자동 채우기는 적을 수 있는 문장을 통째로 받는다', () {
+    const server = 'functions/src/sentenceAssist.ts';
+    expect(serverConst(server, 'MAX_TEXT_LENGTH'), sentenceMaxLength);
+    expect(serverConst(server, 'MAX_MEANING_LENGTH'), meaningMaxLength);
+    expect(File(server).readAsStringSync(), isNot(contains('slice(0, 80)')));
   });
 
   group('태그', () {

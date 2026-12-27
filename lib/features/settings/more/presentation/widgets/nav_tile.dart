@@ -39,51 +39,53 @@ class NavTile extends StatelessWidget {
     final tt = Theme.of(context).textTheme;
     final textColor = danger ? context.tokens.danger : cs.onSurface;
 
-    return InkWell(
-      borderRadius: BorderRadius.circular(AppRadius.md),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-        child: Row(
-          children: [
-            LeadingIcon(
-              icon: icon,
-              danger: danger,
-              asset: iconAsset,
-              gradient: iconGradient,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title,
-                      style: tt.bodyLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: textColor,
-                      )),
-                  if (subtitle != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: AppSpacing.xs),
-                      child: Text(
-                        subtitle!,
-                        style: tt.bodySmall?.copyWith(
-                          color: cs.onSurface.withValues(alpha: 0.6),
+    return Semantics(
+        button: onTap != null,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+            child: Row(
+              children: [
+                LeadingIcon(
+                  icon: icon,
+                  danger: danger,
+                  asset: iconAsset,
+                  gradient: iconGradient,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title,
+                          style: tt.bodyLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: textColor,
+                          )),
+                      if (subtitle != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: AppSpacing.xs),
+                          child: Text(
+                            subtitle!,
+                            style: tt.bodySmall?.copyWith(
+                              color: cs.onSurface.withValues(alpha: 0.6),
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                ],
-              ),
+                    ],
+                  ),
+                ),
+                // 👉 우측 구성: trailing 우선, 없으면 화살표
+                if (trailing != null)
+                  trailing!
+                else if (showArrow)
+                  Icon(Icons.chevron_right_rounded,
+                      color: cs.onSurface.withValues(alpha: 0.35)),
+              ],
             ),
-            // 👉 우측 구성: trailing 우선, 없으면 화살표
-            if (trailing != null)
-              trailing!
-            else if (showArrow)
-              Icon(Icons.chevron_right_rounded,
-                  color: cs.onSurface.withValues(alpha: 0.35)),
-          ],
-        ),
-      ),
-    );
+          ),
+        ));
   }
 }

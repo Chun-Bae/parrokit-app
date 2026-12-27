@@ -9,6 +9,7 @@ import 'package:parrokit/features/content-studio/tts/data/data_sources/tts_remot
 import 'package:parrokit/features/content-studio/tts/data/repositories/tts_voice_cache.dart';
 import 'package:parrokit/features/content-studio/tts/domain/models/tts_elevenlabs_models.dart';
 import 'package:parrokit/features/content-studio/tts/presentation/providers/tts_provider.dart';
+import 'package:parrokit/features/content-studio/tts/presentation/voice_sample.dart';
 import 'package:parrokit/core/shared/widgets/app_empty_state.dart';
 
 /// 국기 이모지(있으면) + 억양/언어 라벨을 한 줄로 조합합니다.
@@ -43,6 +44,22 @@ class _TtsElevenLabsVoiceSelectionSheetState
       TtsVoiceCache().fetchElevenLabsVoicesIfNeeded(TtsRemoteDataSource());
 
   TtsProvider get provider => widget.provider;
+
+  final _sample = VoiceSample();
+
+  @override
+  void initState() {
+    super.initState();
+    _sample.addListener(_onSampleChanged);
+  }
+
+  void _onSampleChanged() => setState(() {});
+
+  @override
+  void dispose() {
+    _sample.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -82,6 +99,12 @@ class _TtsElevenLabsVoiceSelectionSheetState
               padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
               child: _AccentNoticeBanner(isDark: isDark),
             ),
+            if (_sample.failed)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(
+                    AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, 0),
+                child: VoiceSampleError(),
+              ),
             const SizedBox(height: AppSpacing.md),
             Expanded(
               child: FutureBuilder<List<TtsElevenLabsVoice>>(
@@ -181,7 +204,17 @@ class _TtsElevenLabsVoiceSelectionSheetState
                                           (provider.voiceId.isEmpty &&
                                               voice.id == voices.first.id);
 
+                                  final sampleUrl = voice.previewUrl;
+
                                   return ListTile(
+                                    leading: sampleUrl == null
+                                        ? null
+                                        : VoiceSampleButton(
+                                            sample: _sample,
+                                            voiceId: voice.id,
+                                            source: () async => sampleUrl,
+                                            color: StudioColors.geminiPurple,
+                                          ),
                                     title: Text(
                                       voice.name,
                                       style:

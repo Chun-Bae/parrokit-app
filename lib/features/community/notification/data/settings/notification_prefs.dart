@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:parrokit/core/shared/utils/firestore_write_now.dart';
 
 /// 커뮤니티 알림 중 휴대폰 푸시로 받을 종류. 사용자 문서 users/{uid}의
 /// `notificationPrefs` 필드에 둔다. 서버 함수(communityNotifications)가 같은
@@ -59,7 +60,7 @@ class NotificationPrefs {
   int get hashCode => Object.hash(postComment, commentReply, voteEnd);
 }
 
-/// 알림 설정 읽기·쓰기. 사용자 문서의 다른 필드는 건드리지 않는다(merge).
+/// 알림 설정 읽기·쓰기. 사용자 문서의 다른 필드는 건드리지 않는다(mergeNow).
 class NotificationPrefsRepository {
   NotificationPrefsRepository({FirebaseFirestore? firestore})
       : _firestore = firestore ?? FirebaseFirestore.instance;
@@ -74,8 +75,9 @@ class NotificationPrefsRepository {
     return NotificationPrefs.fromMap(snap.data()?[NotificationPrefs.fieldName]);
   }
 
-  Future<void> save(String uid, NotificationPrefs prefs) => _doc(uid).set({
+  Future<void> save(String uid, NotificationPrefs prefs) =>
+      _firestore.mergeNow(_doc(uid), {
         NotificationPrefs.fieldName: prefs.toMap(),
         'updatedAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
+      });
 }

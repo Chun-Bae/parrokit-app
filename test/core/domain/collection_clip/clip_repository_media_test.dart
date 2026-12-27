@@ -314,6 +314,29 @@ void main() {
           reason: '클립 저장 방식 범위로');
     });
 
+    // 영상을 바꿔도 예전 영상의 그림이 표지로 남았다(손님 눈 목록 29 '부2', 12-26).
+    test('영상을 바꾸면 표지를 새로 만들고, 안 바꾸면 있던 것을 쓴다', () async {
+      final id = await db.into(db.clips).insert(ClipsCompanion.insert(
+          title: 'l',
+          filePath: 'videos/old.mp4',
+          durationMs: 1,
+          thumbnailFilePath: const Value('media/thumbnails/old.jpg')));
+      Future<String?> edit(String path) async {
+        await repo.updateMedia(
+            clipId: id,
+            collectionName: '',
+            clipTitle: 'l',
+            filePath: path,
+            durationMs: 1,
+            segments: const [],
+            tags: null);
+        return (await only()).thumbnailFilePath;
+      }
+
+      expect(await edit('videos/old.mp4'), 'media/thumbnails/old.jpg');
+      expect(await edit('videos/new.mp4'), 'media/thumbnails/clip_$id.jpg');
+    });
+
     // 고칠 때의 폴더 이름(정리 잡 반복 874). 만들기 쪽만 앞뒤 빈칸을 보았고 고치기는
     // 늘 '새'를 넘겨서, 고치기의 `.trim()`을 빼도 통과했다 - 그러면 '  새  '라는
     // 빈칸 붙은 폴더가 따로 생기고, 빈칸뿐인 이름은 미분류 대신 빈칸 폴더가 된다.
@@ -337,7 +360,9 @@ void main() {
       expect((await only()).collectionId, isNull);
     });
 
-    test('빠져나간 콜렉션이 비면 치운다(원격도)', () async {
+    // 전에는 말없이 함께 지워, 폴더를 정리하던 사람의 빈 폴더가 사라졌다
+    // (손님 눈 목록 38 '헤2').
+    test('마지막 클립을 다른 폴더로 옮겨도 폴더는 남는다(원격도)', () async {
       final id = await serverClip();
       final old = (await only()).collectionId!;
       await repo.updateMedia(
@@ -348,8 +373,9 @@ void main() {
           durationMs: 1,
           segments: const [],
           tags: null);
-      expect(coordinator.deleted, [old]);
-      expect(await db.collectionsDao.findById(old), isNull);
+      expect((await only()).collectionId, isNot(old));
+      expect(coordinator.deleted, isEmpty);
+      expect(await db.collectionsDao.findById(old), isNotNull);
       expect(await tagNames(id), {'옛 태그'}, reason: '태그를 안 주면 그대로');
     });
 
@@ -633,9 +659,8 @@ void main() {
           .insert(ClipTagsCompanion.insert(clipId: bystander, tagId: tag));
     });
 
-    Future<Clip> side() => (db.select(db.clips)
-          ..where((c) => c.id.equals(bystander)))
-        .getSingle();
+    Future<Clip> side() =>
+        (db.select(db.clips)..where((c) => c.id.equals(bystander))).getSingle();
 
     test('다른 클립을 만들고 고쳐도 제목·썸네일·폴더·구간·태그가 그대로', () async {
       final before = await side();
@@ -658,8 +683,7 @@ void main() {
           tags: ['고친 태그']);
 
       final after = await side();
-      expect(
-          [after.title, after.thumbnailFilePath, after.collectionId],
+      expect([after.title, after.thumbnailFilePath, after.collectionId],
           [before.title, before.thumbnailFilePath, before.collectionId]);
       expect(await segmentTexts(bystander), ['옆 구간']);
       expect(await tagNames(bystander), {'옆 태그'});
@@ -690,8 +714,8 @@ void main() {
               ownerScope: 'app_account',
               ownerKey: 'u1',
               filePath: 'media/cache/side.mp4'));
-      final gone = await db.into(db.clips).insert(ClipsCompanion.insert(
-          title: 'g', filePath: '', durationMs: 1));
+      final gone = await db.into(db.clips).insert(
+          ClipsCompanion.insert(title: 'g', filePath: '', durationMs: 1));
 
       expect(await repo.deleteClipById(gone), isTrue);
       expect(keep.existsSync(), isTrue);

@@ -197,7 +197,8 @@ void main() {
       String text,
       String language,
       String pronunciation,
-      String translation
+      String translation,
+      String topic
     })? result;
     await tester.pumpWidget(MaterialApp(
       home: Builder(
@@ -268,6 +269,24 @@ void main() {
     // 같은 자리에 다시 띄우면 창 상태(입력칸)가 남는다. 한 번 비운다.
     await tester.pumpWidget(const SizedBox());
     await _open(tester, _sentence(pronunciation: '내가 적은 발음'), _FakeAssist());
-    expect(hint(), fillNothingLeftMessage);
+    expect(hint(), sentenceEditFillDoneHint);
+  });
+
+  // 고치기 창의 문장 칸은 자판에 줄바꿈 글쇠가 있다(손님 눈 목록 3 '러', 12-24).
+  // 줄바꿈이 든 채 저장하면 목록에서 문장이 두 줄로 끊겨 보였다.
+  testWidgets('문장·뜻 칸에 들어온 줄바꿈은 그 자리에서 잇는다', (tester) async {
+    await _open(tester, _sentence(), _FakeAssist());
+    String field(String key) =>
+        tester.widget<TextField>(find.byKey(ValueKey(key))).controller!.text;
+
+    await tester.enterText(
+        find.byKey(const ValueKey('edit-sentence-text')), 'Line one\nline two');
+    await tester.enterText(
+        find.byKey(const ValueKey('edit-sentence-meaning')), '첫 줄\n둘째 줄');
+    await tester.pump();
+
+    expect(field('edit-sentence-text'), 'Line one line two');
+    expect(field('edit-sentence-meaning'), '첫 줄 둘째 줄');
+    await tester.pumpWidget(const SizedBox());
   });
 }

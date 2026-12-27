@@ -39,6 +39,11 @@ const StoreBadge freeTierBadge = StoreBadge(
   colors: [Color(0xFF94A3B8), Color(0xFF64748B)],
 );
 
+// 구독 네 단계의 모양과 색은 결제 화면(RevenueCat '패로킷 구독')과 같게 둔다.
+// 전에는 플러스가 초록 반짝임, 맥스가 금색 메달이라 결제 화면의 주황 별·분홍
+// 로켓과 달랐고, 플러스의 초록은 패롯 충전과 같은 색이었다(2026-12-23).
+// Play 상품 아이콘도 같은 값으로 만든다(store-assets/play/product-icons).
+
 /// 구독 - 라이트.
 const StoreBadge lightTierBadge = StoreBadge(
   name: '라이트',
@@ -49,8 +54,8 @@ const StoreBadge lightTierBadge = StoreBadge(
 /// 구독 - 플러스.
 const StoreBadge plusTierBadge = StoreBadge(
   name: '플러스',
-  icon: Icons.auto_awesome_rounded,
-  colors: [Color(0xFF6EE7B7), Color(0xFF059669)],
+  icon: Icons.star_rounded,
+  colors: [Color(0xFFFCD34D), Color(0xFFF59E0B)],
 );
 
 /// 구독 - 프로.
@@ -63,8 +68,8 @@ const StoreBadge proTierBadge = StoreBadge(
 /// 구독 - 맥스.
 const StoreBadge maxTierBadge = StoreBadge(
   name: '맥스',
-  icon: Icons.workspace_premium_rounded,
-  colors: [Color(0xFFFCD34D), Color(0xFFD97706)],
+  icon: Icons.rocket_launch_rounded,
+  colors: [Color(0xFFE879F9), Color(0xFFA21CAF)],
 );
 
 /// 광고 제거. 한 번 사는 것이라 선물 상자.

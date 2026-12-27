@@ -63,7 +63,7 @@ void main() {
       await listen(tester);
       recognizer.onDone!(error);
       await tester.pump();
-      expect(find.text(speechOfflineMessage), findsOneWidget);
+      expect(find.textContaining(speechOfflineMessage), findsOneWidget);
       expect(attempts, isEmpty);
       await tester.pump(const Duration(seconds: 3));
       expect(recognizer.starts, 1);
@@ -77,7 +77,7 @@ void main() {
       await listen(tester);
       recognizer.onDone!(error);
       await tester.pump();
-      expect(find.text(speechLanguageMessage), findsOneWidget);
+      expect(find.textContaining(speechLanguageMessage), findsOneWidget);
       expect(attempts, isEmpty);
       await tester.pump(const Duration(seconds: 3));
       expect(recognizer.starts, 1);
@@ -88,7 +88,7 @@ void main() {
     await listen(tester);
     recognizer.onDone!(null);
     await tester.pump();
-    expect(find.text(speechOfflineMessage), findsNothing);
+    expect(find.textContaining(speechOfflineMessage), findsNothing);
     expect(attempts.single.success, isFalse);
     await tester.pump(const Duration(seconds: 3));
     expect(recognizer.starts, 2);

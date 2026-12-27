@@ -196,7 +196,9 @@ void main() {
     test('투표 목록은 투표 값으로 불러온다', () {
       final list = code(files['투표 목록']!);
       expect(
-          RegExp(r'fetchPosts\(postType: votePostType').allMatches(list).length,
+          RegExp(r'fetchPosts\(\s*postType: votePostType')
+              .allMatches(list)
+              .length,
           2,
           reason: '처음 열 때와 당겨서 새로 고칠 때');
     });
@@ -224,8 +226,8 @@ void main() {
           RegExp(r'fetchPosts\(\s*postType: questionPostType')
               .allMatches(list)
               .length,
-          2,
-          reason: '처음 열 때와 당겨서 새로 고칠 때');
+          3,
+          reason: '처음 열 때, 당겨서 새로 고칠 때, 한참 떠났다 돌아왔을 때');
     });
   });
 
@@ -250,8 +252,8 @@ void main() {
           RegExp(r'fetchPosts\(postType: boardPostType')
               .allMatches(code(files['게시판 목록']!))
               .length,
-          2,
-          reason: '처음 열 때와 당겨서 새로 고칠 때');
+          3,
+          reason: '처음 열 때, 당겨서 새로 고칠 때, 한참 떠났다 돌아왔을 때');
     });
   });
 

@@ -133,6 +133,51 @@ void main() {
       expect(celebrationText(tester), practiceRewardEarned(15));
     });
 
+    // 전에는 인터넷이 끊긴 채 마치면 크래커 줄이 그냥 안 보였다(손님 눈 목록
+    // 21 '라2', 12-25).
+    testWidgets('인터넷이 끊겨 못 받았으면 마친 화면에서 말한다', (tester) async {
+      await openWith(tester, [_word('a', 'subtle')],
+          (_, __) async => const RewardGrant(crackers: 0, failed: true));
+      await answer(tester, 'review-known');
+
+      expect(
+          find.text(practiceRewardMissedMessage(some: false)), findsOneWidget);
+      expect(celebrationText(tester), isNull);
+    });
+
+    testWidgets('일부만 못 받았으면 받은 것과 함께 적는다', (tester) async {
+      var calls = 0;
+      await openWith(
+          tester,
+          [_word('a', 'subtle'), _word('b', 'vivid')],
+          (_, __) async => calls++ == 0
+              ? const RewardGrant(crackers: 5)
+              : const RewardGrant(crackers: 0, failed: true));
+      await answer(tester, 'review-known');
+      await answer(tester, 'review-known');
+
+      expect(
+          find.text(practiceRewardMissedMessage(some: true)), findsOneWidget);
+      expect(
+          find.byKey(const ValueKey('review-earned-crackers')), findsOneWidget);
+    });
+
+    testWidgets('오늘 받을 것을 다 받았으면 못 받았다고 하지 않는다', (tester) async {
+      var calls = 0;
+      await openWith(
+          tester,
+          [_word('a', 'subtle'), _word('b', 'vivid')],
+          (_, __) async => calls++ == 0
+              ? const RewardGrant(crackers: 0, cap: RewardCap.day)
+              : const RewardGrant(crackers: 0, failed: true));
+      await answer(tester, 'review-known');
+      await answer(tester, 'review-known');
+
+      expect(
+          find.byKey(const ValueKey('review-reward-capped')), findsOneWidget);
+      expect(find.byKey(const ValueKey('review-reward-missed')), findsNothing);
+    });
+
     testWidgets('앞 답의 크래커가 늦게 와도 다 들어온 뒤 합해서 띄운다', (tester) async {
       final slow = Completer<RewardGrant>();
       var calls = 0;

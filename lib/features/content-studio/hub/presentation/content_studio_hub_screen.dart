@@ -7,7 +7,9 @@ import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/features/content-studio/captioning/presentation/screens/captioning_screen.dart';
 import 'package:parrokit/features/content-studio/tts/presentation/screens/tts_screen.dart';
 import 'package:parrokit/features/content-studio/tts/presentation/providers/tts_provider.dart';
+import 'package:parrokit/core/shared/widgets/hide_while_typing.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
+import 'package:parrokit/core/shared/utils/undo_toast.dart';
 import 'package:parrokit/features/content-studio/video/domain/models/video_generation_models.dart';
 import 'package:parrokit/features/content-studio/video/presentation/video_screen.dart';
 import 'package:parrokit/features/content-studio/video/presentation/video_provider.dart';
@@ -27,7 +29,11 @@ class ContentStudioHubScreen extends StatefulWidget {
   const ContentStudioHubScreen({
     super.key,
     this.initialIndex = 0,
+    this.chatBot,
   });
+
+  /// 테스트가 끼우는 챗봇. 없으면 앱이 켜져 있는 동안 이어 쓰는 것이다.
+  final ChatBotProvider? chatBot;
 
   final int initialIndex;
 
@@ -137,6 +143,7 @@ class _ContentStudioHubScreenState extends State<ContentStudioHubScreen> {
     }
     final shouldExit = await showContentStudioExitConfirmSheet(context);
     if (shouldExit != true) return;
+    hub.discardWork();
     _leave(router);
   }
 
@@ -148,6 +155,20 @@ class _ContentStudioHubScreenState extends State<ContentStudioHubScreen> {
     } else {
       router.go(AppRoutes.dashboardPath);
     }
+  }
+
+  /// 챗봇이 보낸 글을 음성 만들기에 넣는다. 적던 글을 덮었으면 되돌릴 수 있다.
+  void _useChatbotVoice(TtsProvider tts, Map<String, dynamic>? data) {
+    final replaced = applyChatbotVoiceAction(tts, data);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (replaced == null || messenger == null) return;
+    showUndoToast(
+      messenger,
+      '적어 둔 글을 바꿨어요.',
+      onUndo: () async {
+        if (mounted) applyChatbotVoiceAction(tts, {'text': replaced});
+      },
+    );
   }
 
   @override
@@ -185,7 +206,10 @@ class _ContentStudioHubScreenState extends State<ContentStudioHubScreen> {
           create: (context) =>
               VideoProvider(userProvider: context.read<UserProvider>()),
         ),
-        ChangeNotifierProvider(create: (_) => ChatBotProvider()),
+        ChangeNotifierProvider.value(
+          value: widget.chatBot ??
+              ChatBotProvider.keptFor(userProvider.currentUser?.id),
+        ),
       ],
       child: Builder(
         builder: (context) {
@@ -218,6 +242,13 @@ class _ContentStudioHubScreenState extends State<ContentStudioHubScreen> {
               canPop: false,
               onPopInvokedWithResult: (didPop, result) {
                 if (didPop) return;
+                // 위에 편 옵션(챗봇 숨기기·충전·설정)은 폰의 뒤로로 먼저 접는다.
+                // 전에는 옵션만 닫으려던 사람이 스튜디오 밖으로 나갔다
+                // (안드로이드 점검, 12-26).
+                if (_isAppBarExpanded) {
+                  setState(() => _isAppBarExpanded = false);
+                  return;
+                }
                 _handleBack(hubProvider);
               },
               child: SafeArea(
@@ -250,15 +281,20 @@ class _ContentStudioHubScreenState extends State<ContentStudioHubScreen> {
                       ),
                     ),
                     Positioned(
-                      left: 0,
-                      right: 0,
+                      // 양옆에 틈을 두고, 바꾸개는 남는 자리만큼만 차지한다.
+                      // 그래야 좁은 폰에서 옆의 챗봇 단추가 화면 안에 남는다.
+                      left: 12,
+                      right: 12,
                       bottom: 24,
-                      child: Row(
+                      child: HideWhileTyping(
+                          child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          DashboardStudioSwitchFab(
-                            selectedIndex: _selectedIndex,
-                            onSelectedIndexChanged: _setPage,
+                          Flexible(
+                            child: DashboardStudioSwitchFab(
+                              selectedIndex: _selectedIndex,
+                              onSelectedIndexChanged: _setPage,
+                            ),
                           ),
                           AnimatedSize(
                             duration: const Duration(milliseconds: 300),
@@ -274,7 +310,7 @@ class _ContentStudioHubScreenState extends State<ContentStudioHubScreen> {
                                             (tabIndex, actionData) {
                                           if (tabIndex ==
                                               ContentStudioHubScreen.voiceTab) {
-                                            applyChatbotVoiceAction(
+                                            _useChatbotVoice(
                                                 context.read<TtsProvider>(),
                                                 actionData);
                                           } else if (tabIndex ==
@@ -291,7 +327,7 @@ class _ContentStudioHubScreenState extends State<ContentStudioHubScreen> {
                                 : const SizedBox.shrink(),
                           ),
                         ],
-                      ),
+                      )),
                     ),
                     Positioned(
                       top: 0,
@@ -386,6 +422,7 @@ class _ContentStudioHubScreenState extends State<ContentStudioHubScreen> {
   void _showSettingsSheet(BuildContext context) {
     showAppSheet(
       context: context,
+      scrolls: true,
       builder: (ctx) {
         return StatefulBuilder(
           builder: (context, setSheetState) {
@@ -462,23 +499,25 @@ class _AppBarOptionItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AppRadius.md),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 28, color: iconColor),
-            const SizedBox(height: 8),
-            Text(
-              label,
-              style: context.texts.bodySmall,
+    return Semantics(
+        button: true,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 28, color: iconColor),
+                const SizedBox(height: 8),
+                Text(
+                  label,
+                  style: context.texts.bodySmall,
+                ),
+              ],
             ),
-          ],
-        ),
-      ),
-    );
+          ),
+        ));
   }
 }

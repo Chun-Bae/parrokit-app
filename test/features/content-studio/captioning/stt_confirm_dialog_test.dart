@@ -69,6 +69,9 @@ class _Vm extends ChangeNotifier implements CaptioningProvider {
     notifyListeners();
   }
 
+  @override
+  int writtenSegments = 0;
+
   final started = <AsrEngine>[];
 
   /// 채워 두면 자막 만들기가 이것이 끝날 때까지 돈다.
@@ -137,6 +140,12 @@ void main() {
       tester.widget<Text>(find.byKey(const ValueKey('stt-cost-line'))).data!;
 
   group('시작하기 전에 보이는 것', () {
+    testWidgets('적어 둔 구간이 있으면 바뀐다고 알린다', (tester) async {
+      const line = '적어 둔 구간 3개가 새 자막으로 바뀌어요.';
+      await open(tester, _Vm(duration: 12000)..writtenSegments = 3);
+      expect(find.text(line), findsOneWidget);
+    });
+
     testWidgets('무엇을 하는지와 고를 엔진, 두 단추가 있다', (tester) async {
       await open(tester, _Vm());
 
@@ -271,6 +280,66 @@ void main() {
     expect(
         tester.state<NavigatorState>(find.byType(Navigator)).canPop(), isTrue,
         reason: '앞 화면 위에 편집 화면이 남아 있다');
+  });
+
+  // 닫았다 다시 연 창이 끝난 뒤 '시작'을 또 물었다. 누르면 패롯이 두 번 든다
+  // (손님 눈 목록 36 '피2', 12-26).
+  testWidgets('도는 사이에 다시 연 창은 끝나면 닫히고 다시 묻지 않는다', (tester) async {
+    final vm = _Vm(duration: 25000)..gate = Completer<void>();
+    await open(tester, vm);
+    await tester.tap(startButton());
+    await wait(tester);
+    await tester.tapAt(const Offset(220, 40));
+    await tester.pumpAndSettle();
+
+    unawaited(showSttConfirmDialog(tester.element(find.text('편집 화면')), vm: vm));
+    await wait(tester);
+    expect(find.byType(SttProgressCard), findsOneWidget);
+
+    vm.gate!.complete();
+    await tester.pumpAndSettle();
+
+    expect(startButton(), findsNothing);
+    expect(find.text(EditStrings.sttConfirmTitle), findsNothing);
+    expect(find.text('편집 화면'), findsOneWidget);
+    expect(vm.started, hasLength(1));
+  });
+
+  testWidgets('시트가 내려가는 중에 끝나도 편집 화면은 그대로다', (tester) async {
+    final vm = _Vm(duration: 25000)..gate = Completer<void>();
+    await open(tester, vm);
+    await tester.tap(startButton());
+    await wait(tester);
+
+    await tester.tapAt(const Offset(220, 40));
+    await tester.pump(const Duration(milliseconds: 50));
+    vm.gate!.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SttProgressCard), findsNothing);
+    expect(find.text('편집 화면'), findsOneWidget);
+    expect(
+        tester.state<NavigatorState>(find.byType(Navigator)).canPop(), isTrue,
+        reason: '앞 화면 위에 편집 화면이 남아 있다');
+  });
+
+  testWidgets('끝날 때 위에 다른 창이 떠 있으면 그 창은 두고 시트만 닫는다', (tester) async {
+    final vm = _Vm(duration: 25000)..gate = Completer<void>();
+    await open(tester, vm);
+    await tester.tap(startButton());
+    await wait(tester);
+
+    unawaited(showDialog<void>(
+      context: tester.element(find.byType(SttProgressCard)),
+      builder: (_) => const AlertDialog(content: Text('패롯이 모자라요')),
+    ));
+    await wait(tester);
+    vm.gate!.complete();
+    await wait(tester);
+
+    expect(find.text('패롯이 모자라요'), findsOneWidget);
+    expect(find.byType(SttProgressCard), findsNothing);
+    expect(startButton(), findsNothing);
   });
 
   testWidgets('편집 화면까지 사라진 뒤에 끝나면 아무것도 닫지 않는다', (tester) async {

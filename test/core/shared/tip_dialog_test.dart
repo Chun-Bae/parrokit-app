@@ -14,8 +14,7 @@ Widget app() => MaterialApp(
     );
 
 void main() {
-  testWidgets('이용 안내는 서버 저장이 생긴 지금에 맞는 백업 안내를 한다',
-      (tester) async {
+  testWidgets('이용 안내는 서버 저장이 생긴 지금에 맞는 백업 안내를 한다', (tester) async {
     await tester.pumpWidget(app());
     await tester.tap(find.text('열기'));
     await tester.pumpAndSettle();
@@ -24,8 +23,15 @@ void main() {
     // Google Drive는 5차에 걷어냈다. 옮길 곳으로 더 말하지 않는다.
     expect(find.textContaining('Google Drive'), findsNothing);
     expect(find.textContaining('서버에'), findsOneWidget);
-    // 실제 버튼 이름('옮기기')으로 방법을 알려 준다.
-    expect(find.textContaining("'옮기기'"), findsOneWidget);
+    // 실제 버튼 이름으로 방법을 알려 준다. 단추가 '옮기기'에서 '백업'으로
+    // 바뀐 뒤에도 이 글만 옛 이름이었다(손님 눈 목록 6 '모', 12-24 에뮬레이터).
+    expect(find.textContaining("'백업'"), findsOneWidget);
+    expect(find.textContaining("'옮기기'"), findsNothing);
+    final swipe = File('lib/features/collection/library/presentation/widgets/'
+            'clip_list_view.dart')
+        .readAsStringSync();
+    expect(swipe, contains("label: '백업'"),
+        reason: '밀어서 나오는 단추 이름이 바뀌면 이용 안내 글도 같이 고친다');
   });
 
   // 처음 켤 때 저절로 뜨는 창이 '결제 기능이 빠져 있어요'라고 했는데,
@@ -48,8 +54,7 @@ void main() {
     expect(code.contains("title: '베타 테스트 중'"), isFalse);
   });
 
-  testWidgets('없는 기능(노래 번역) 대신 실제로 있는 자동 자막을 안내한다',
-      (tester) async {
+  testWidgets('없는 기능(노래 번역) 대신 실제로 있는 자동 자막을 안내한다', (tester) async {
     await tester.pumpWidget(app());
     await tester.tap(find.text('열기'));
     await tester.pumpAndSettle();

@@ -34,6 +34,7 @@ Future<void> showCommunityOptionsSheet({
 }) async {
   await showAppSheet<void>(
     context: context,
+    scrolls: true,
     builder: (sheetContext) {
       return SafeArea(
         child: Padding(
@@ -88,33 +89,37 @@ class _CommunityOptionActionTile extends StatelessWidget {
     final foregroundColor =
         action.enabled ? baseColor : baseColor.withValues(alpha: 0.38);
 
-    return InkWell(
-      onTap: action.enabled ? onTap : null,
-      borderRadius: BorderRadius.circular(AppRadius.lg),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              action.label,
-              style: context.texts.titleMedium.copyWith(color: foregroundColor),
-            ),
-            // 흐려진 줄에는 왜 못 누르는지 적는다(5차 347).
-            if (!action.enabled && (action.disabledReason ?? '').isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 3),
-                child: Text(
-                  action.disabledReason!,
-                  textAlign: TextAlign.center,
-                  style: context.texts.bodySmall
-                      .copyWith(color: colorScheme.onSurfaceVariant),
+    return Semantics(
+        button: true,
+        enabled: action.enabled,
+        child: InkWell(
+          onTap: action.enabled ? onTap : null,
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  action.label,
+                  style: context.texts.titleMedium
+                      .copyWith(color: foregroundColor),
                 ),
-              ),
-          ],
-        ),
-      ),
-    );
+                // 흐려진 줄에는 왜 못 누르는지 적는다(5차 347).
+                if (!action.enabled && (action.disabledReason ?? '').isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Text(
+                      action.disabledReason!,
+                      textAlign: TextAlign.center,
+                      style: context.texts.bodySmall
+                          .copyWith(color: colorScheme.onSurfaceVariant),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ));
   }
 }

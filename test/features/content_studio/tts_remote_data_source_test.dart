@@ -113,6 +113,27 @@ void main() {
     expect(calls(), hasLength(1));
   });
 
+  // 폰이 꽉 차 반쯤 적힌 음성이 남으면, 다음에 '이미 만든 음성'으로 읽혀 패롯을 낸
+  // 소리가 잘린 채 나왔다('마3', 12-26).
+  test('적다 실패하면 남기지 않고, 다시 누르면 같은 요청 id로 끝까지 받는다', () async {
+    final probe = await source.generateTts(text: 'hi', language: 'en');
+    File(probe).deleteSync();
+    functions.sent.clear();
+    // 적을 자리를 막는다.
+    final block = Directory('$probe.part')..createSync();
+    await expectLater(
+        source.generateTts(text: 'hi', language: 'en', serverCharge: true),
+        throwsA(isA<FileSystemException>()));
+    expect(File(probe).existsSync(), isFalse);
+
+    block.deleteSync();
+    final path = await source.generateTts(
+        text: 'hi', language: 'en', serverCharge: true);
+    expect(File(path).readAsStringSync(), 'voice');
+    expect(calls(), hasLength(2));
+    expect(calls()[0]['requestId'], calls()[1]['requestId']);
+  });
+
   test('설정이 하나라도 다르면 다른 파일', () async {
     final a = await source.generateTts(text: 'hi', language: 'en');
     final b = await source.generateTts(text: 'hi', language: 'en', pitch: 1.0);

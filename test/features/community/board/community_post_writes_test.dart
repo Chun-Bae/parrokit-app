@@ -8,7 +8,8 @@
 // - 게시판 말머리 거르기('전체'는 게시판 글 모두, 다른 종류 글은 빼고)
 // - 다음 쪽: 앞 쪽 커서로 이어 읽어 덧붙이고, 더 없으면 부르지 않는다
 // - 한 글 읽기: 목록에 있으면 안 부르고, 없으면 붙인다(차단한 사람 글은 빼고)
-// - 쓰기·고치기: 성공하면 목록을 처음부터 다시 읽는다 / 실패면 false·사람 말
+// - 쓰기: 성공하면 목록을 처음부터 다시 읽는다 / 실패면 false·사람 말
+// - 고치기: 목록을 다시 읽지 않고 그 글만 바꾼다(최신 20개 밖의 글도 화면에 남게)
 // - 지우기: 성공하면 목록에서 빼고 / 실패면 남겨 둔다
 //
 // 실행: flutter test test/features/community/board/community_post_writes_test.dart
@@ -195,10 +196,8 @@ void main() {
       expect(provider.isLoading, isFalse);
     });
 
-    test('고치기에 성공하면 보내고 목록을 다시 읽는다, 실패면 고치지 못했다고', () async {
-      repo.pages
-        ..add(([_post('a')], null, false))
-        ..add(([_post('a')], null, false));
+    test('고치기에 성공하면 보내고 그 글만 바꾼다, 실패면 고치지 못했다고', () async {
+      repo.pages.add(([_post('a')], null, false));
       await provider.fetchPosts(refresh: true);
       final ok = await provider.editPost('a',
           title: '새 제목',
@@ -210,10 +209,15 @@ void main() {
           authorId: 'a');
       expect(ok, isTrue);
       expect(repo.calls, ['update a 새 제목']);
-      expect(repo.reads, 2);
+      expect(repo.reads, 1);
+      final edited = provider.posts.single;
+      expect(edited.title, '새 제목');
+      expect(edited.content, '고친 내용 충분히');
+      expect(edited.snippet, '고친 내용 충분히');
+      // '(수정됨)'이 바로 붙는다.
+      expect(edited.editHistory, hasLength(1));
 
       repo.failWith = Exception('boom');
-      repo.pages.add(([_post('a')], null, false));
       final failed = await provider.editPost('a',
           title: '또',
           content: '고친 내용 충분히',
@@ -227,6 +231,32 @@ void main() {
     });
   });
 
+  // 고친 뒤 목록을 처음부터 다시 받아서, 최신 20개 밖의 글(내 활동·알림에서 연
+  // 글)은 목록에서 빠지고 보던 화면이 '지워졌거나 비공개로 바뀌었어요'가 됐다
+  // (손님 눈 목록 32 '브2').
+  test('내 활동에서 연 옛 글을 고쳐도 그 글과 읽던 목록이 남는다', () async {
+    repo.pages.add(([_post('new1'), _post('new2')], null, false));
+    await provider.fetchPosts(refresh: true);
+    repo.byId['old'] = _post('old');
+    await provider.fetchPostDetails('old');
+
+    // 다시 받으면 올 목록. 옛 글은 없다.
+    repo.pages.add(([_post('new1')], null, false));
+    final ok = await provider.editPost('old',
+        title: '새 제목',
+        content: '고친 내용 충분히',
+        category: '자유',
+        tags: const ['쉐도잉'],
+        existingImageUrls: const [],
+        newImageFiles: const [],
+        authorId: 'a');
+
+    expect(ok, isTrue);
+    expect(ids(), ['new1', 'new2', 'old']);
+    expect(provider.posts.last.title, '새 제목');
+    expect(provider.posts.last.tags, ['쉐도잉']);
+  });
+
   group('지우기', () {
     setUp(() async {
       repo.pages.add(([_post('a'), _post('b')], null, false));
@@ -234,7 +264,9 @@ void main() {
     });
 
     test('성공하면 목록에서 뺀다', () async {
+      expect(provider.isPostDeleted('a'), isFalse);
       expect(await provider.deletePost('a'), isTrue);
+      expect(provider.isPostDeleted('a'), isTrue);
       expect(repo.calls, ['delete a']);
       expect(ids(), ['b']);
       expect(provider.isLoading, isFalse);
@@ -243,6 +275,7 @@ void main() {
     test('실패하면 남겨 두고 짧은 실패 말', () async {
       repo.failWith = Exception('boom');
       expect(await provider.deletePost('a'), isFalse);
+      expect(provider.isPostDeleted('a'), isFalse);
       expect(ids(), ['a', 'b']);
       expect(provider.errorMessage, deleteFailedShortMessage);
     });

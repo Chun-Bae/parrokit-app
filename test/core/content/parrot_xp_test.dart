@@ -71,14 +71,16 @@ void main() {
     test('옮기는 것만으로 레벨이 오르지도 않는다', () {
       for (var tenth = 0; tenth < 3000; tenth++) {
         final old = tenth / 10;
-        expect(levelForXp(migrateXp(old)), speakingLevel(old), reason: '옛 $old');
+        expect(levelForXp(migrateXp(old)), speakingLevel(old),
+            reason: '옛 $old');
       }
     });
 
     test('레벨은 절대 내려가지 않는다', () {
       for (var tenth = 0; tenth < 3000; tenth++) {
         final old = tenth / 10;
-        expect(levelForXp(migrateXp(old)), greaterThanOrEqualTo(speakingLevel(old)),
+        expect(levelForXp(migrateXp(old)),
+            greaterThanOrEqualTo(speakingLevel(old)),
             reason: '옛 $old');
       }
     });
@@ -153,14 +155,26 @@ void main() {
 
   // 복습 큐가 열 개보다 짧은 날이 보통이다(간격 반복). 열 개를 채워야
   // 준다고 두면 다 풀어도 영영 못 받는다(5차 566).
+  test('방금 받은 XP로 레벨이 올랐을 때만 그 레벨을 알린다', () {
+    expect(levelReached(total: 14, gain: 4), isNull);
+    expect(levelReached(total: 15, gain: 1), 2);
+    expect(levelReached(total: 18, gain: 3), isNull, reason: '전에 올랐다');
+    expect(levelReached(total: 40, gain: 30), 3, reason: '한꺼번에 둘');
+    expect(levelReached(total: 15, gain: 0), isNull);
+    expect(parrotLevelUpText(2), '앵무새가 Lv.2까지 올랐어요');
+  });
+
   group('단어 복습 묶음', () {
     test('큐가 짧으면 그 수만큼만 채우면 된다', () {
-      final source = File(
-        'lib/features/collection/shell/presentation/widgets/'
-        'word_collection_preview.dart',
-      ).readAsStringSync();
-      expect(source, contains('wordReviewXpCount < widget.words.length'));
-      expect(source, contains('solvedCount + 1 == target'));
+      bool done(int today, int window, int due) => finishesWordBatch(
+          answeredToday: today, answeredInWindow: window, dueInWindow: due);
+      expect(done(2, 2, 3), isFalse);
+      expect(done(3, 3, 3), isTrue);
+      expect(done(9, 9, 500), isFalse);
+      expect(done(10, 10, 500), isTrue);
+      // 네 개씩 세 번 풀고 닫은 사람도 오늘 열 개를 넘기면 받는다(12-26).
+      expect(done(8, 4, 492), isFalse);
+      expect(done(10, 2, 492), isTrue);
     });
 
     test('묶음 크기는 열 개다', () {
@@ -223,8 +237,7 @@ void main() {
         await SentenceActivityStore.incrementPractice('tester', id,
             score: 1.0, now: day);
       }
-      final result = await SentenceActivityStore.incrementPractice(
-          'tester', id,
+      final result = await SentenceActivityStore.incrementPractice('tester', id,
           score: 1.0, now: day);
       expect(result.gained, 0);
       expect(result.dayFull, isTrue);
@@ -262,8 +275,7 @@ void main() {
             '{"$id":{"practiceCount":20,"practicePoints":40,"listenCount":0}}',
       });
       final day = DateTime(2026, 11, 23, 9);
-      final result = await SentenceActivityStore.incrementPractice(
-          'tester', id,
+      final result = await SentenceActivityStore.incrementPractice('tester', id,
           score: 1.0, now: day);
       // 40점에서 43점이면 아직 Lv.4다. 올라간 단계가 없으니 XP도 없다.
       expect(result.leveledTo, isNull);

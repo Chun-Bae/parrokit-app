@@ -50,6 +50,34 @@ mixin PlaybackControlMixin on ChangeNotifier {
   // Playback Control
   // ─────────────────────────────────────────────────────────────────
 
+  /// 구간이 끝나서 멈춰 있는지. '구간'이면 다시 틀 때 구간 처음부터고, '전체'의
+  /// '한 줄씩 멈춤'이면 다음 줄로 이어 간다.
+  ///
+  /// 전에는 자리가 구간 끝을 넘었는지만 봤다. 끝나고 멈춘 자리가 끝에서 0.2초쯤
+  /// 못 미치게 읽힐 때가 있어, 재생을 눌러도 그 0.2초만 틀고 바로 멈춰 단추가 안
+  /// 먹는 것처럼 보였다(손님 눈 목록 27 '조2', 12-26 에뮬레이터).
+  bool stoppedAtSegmentEnd = false;
+
+  /// 다른 구간으로 옮기는 중인지. 이때는 구간 끝을 지키지 않는다.
+  ///
+  /// 고른 구간은 곧바로 바뀌는데 영상 자리는 조금 뒤에 옮겨진다. 그 사이에 자리를
+  /// 보면 '새 구간의 끝을 넘었다'로 읽혀, 뒤 구간에서 앞 구간으로 갈 때 새 구간
+  /// 끝에 멈춰 서는 일이 있었다('조2', 12-26 에뮬레이터).
+  bool movingSegment = false;
+
+  /// 자리를 옮겼으니 '한 줄씩 멈춤'이 멈췄던 줄을 잊는다(메인 클래스에서 구현).
+  void forgetLineStop() {}
+
+  Future<void> _moveTo(Duration target) async {
+    forgetLineStop();
+    movingSegment = true;
+    try {
+      await engine.seekTo(target);
+    } finally {
+      movingSegment = false;
+    }
+  }
+
   /// 재생/일시정지 토글.
   Future<void> playPause() async {
     if (isBackground) {
@@ -66,17 +94,25 @@ mixin PlaybackControlMixin on ChangeNotifier {
     if (engine.isPlaying) {
       await engine.pause();
     } else {
-      if (scope == PlayScope.segment) {
-        final pos = engine.position;
-        final st = Duration(milliseconds: currentSegment.startMs);
-        final en = Duration(milliseconds: currentSegment.endMs);
-        if (pos < st || pos >= en) {
-          await engine.seekTo(st);
-        }
-      }
+      await rewindIfEnded();
       await engine.play();
     }
     notifyListeners();
+  }
+
+  /// 다시 틀 자리를 맞춘다. 한 줄만 듣다 끝에 멈춰 있었으면 그 줄 처음으로 간다.
+  /// 영상 끝은 플레이어가 스스로 처음으로 돌린다.
+  @protected
+  Future<void> rewindIfEnded() async {
+    if (scope == PlayScope.segment) {
+      final pos = engine.position;
+      final st = Duration(milliseconds: currentSegment.startMs);
+      final en = Duration(milliseconds: currentSegment.endMs);
+      if (stoppedAtSegmentEnd || pos < st || pos >= en) {
+        await engine.seekTo(st);
+      }
+    }
+    stoppedAtSegmentEnd = false;
   }
 
   Future<void> _playPauseBg() async {
@@ -115,16 +151,16 @@ mixin PlaybackControlMixin on ChangeNotifier {
   /// 특정 세그먼트로 이동.
   Future<void> jumpToSegment(int index, {bool autoplay = false}) async {
     if (isBackground || segments.isEmpty || !engine.isReady) return;
+    stoppedAtSegmentEnd = false;
+    // 옮기기 전에 묻는다. 옮기는 동안 플레이어가 잠깐 '재생 아님'이 돼서, 뒤에
+    // 물으면 틀던 중에 구간을 옮겨도 멈춰 섰다('조2', 12-26 에뮬레이터).
+    final keepPlaying = autoplay || engine.isPlaying;
 
-    if (index == segIndex) {
-      await engine.seekTo(Duration(milliseconds: currentSegment.startMs));
-    } else {
-      mutableSegIndex = index;
-      await engine.seekTo(Duration(milliseconds: segments[index].startMs));
-    }
+    if (index != segIndex) mutableSegIndex = index;
+    await _moveTo(Duration(milliseconds: segments[index].startMs));
 
     await syncPlaybackRange();
-    if (autoplay || engine.isPlaying) {
+    if (keepPlaying) {
       await engine.play();
     } else {
       await engine.pause();
@@ -136,6 +172,7 @@ mixin PlaybackControlMixin on ChangeNotifier {
   Future<void> seekTo(Duration target) async {
     if (!isInitialized || segments.isEmpty || !engine.isReady) return;
 
+    stoppedAtSegmentEnd = false;
     final total = engine.duration;
     Duration clamp(Duration x, Duration lo, Duration hi) =>
         x < lo ? lo : (x > hi ? hi : x);
@@ -151,13 +188,16 @@ mixin PlaybackControlMixin on ChangeNotifier {
       finalTarget = clamp(target, st, en);
     } else {
       finalTarget = clamp(target, Duration.zero, total);
+      // 멈춰 있으면 옮긴 뒤에 자리를 다시 보지 않는다. 여기서 줄을 정한다.
+      final newIdx = indexForPosition(finalTarget);
+      if (newIdx != null) mutableSegIndex = newIdx;
     }
 
-    await engine.seekTo(finalTarget);
+    await _moveTo(finalTarget);
     notifyListeners();
 
     final h = await bgAudioHandlerOf();
-    await h.seek(finalTarget);
+    await (h as LocalSourceAudioHandler).seekInFile(finalTarget);
   }
 
   /// 위치로 세그먼트 인덱스 찾기.
@@ -178,6 +218,7 @@ mixin PlaybackControlMixin on ChangeNotifier {
   /// 구간/전체 재생 모드 토글.
   Future<void> toggleScope() async {
     if (isBackground || !engine.isReady) return;
+    stoppedAtSegmentEnd = false;
 
     if (scope == PlayScope.full) {
       final pos = engine.position;

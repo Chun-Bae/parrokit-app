@@ -14,9 +14,11 @@ import 'package:provider/provider.dart';
 import 'package:parrokit/core/content/assist_usage_text.dart';
 import 'package:parrokit/core/content/cloud_sentence_assist.dart';
 import 'package:parrokit/core/content/example_credits.dart';
+import 'package:parrokit/core/content/kst_day.dart';
 import 'package:parrokit/core/content/sentence_assist.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
+import 'package:parrokit/core/shared/utils/new_day_on_resume.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/core/shared/widgets/reward_celebration.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
@@ -42,6 +44,30 @@ String assistUsageCount(int? used, int limit, String unit, [int credits = 0]) {
 /// 내일 0시(KST)에 돌아온다는 안내. 두 한도가 같은 때에 돌아온다.
 const String assistUsageResetHint = '한도는 날마다 새로 채워져요.';
 
+/// 폰의 시간대([localOffset], UTC와의 차이)에 맞춘 안내.
+///
+/// 한도는 한국 자정에 돌아온다(서버가 한국 날짜로 센다). 한국에 있으면 그냥
+/// '날마다'지만, 다른 나라에서는 자정이 아닌 때에 바뀐다 - 로스앤젤레스면 아침
+/// 7시다. 앱 어디에도 그 말이 없어 밤 12시가 지나도 그대로인 까닭을 알 길이
+/// 없었다(손님 눈 목록 9 '추', 12-24). 그곳 시각으로 언제인지 적는다.
+String assistUsageResetHintFor(Duration localOffset, {bool use24 = false}) {
+  final minutes = kstMidnightAsLocalMinutes(localOffset);
+  if (minutes == 0) return assistUsageResetHint;
+  final hour = minutes ~/ 60;
+  final minute = minutes % 60;
+  final String when;
+  if (use24) {
+    // 폰을 24시간제로 쓰면 오전·오후 없이 적는다('15시', '20시 30분').
+    when = '$hour시${minute > 0 ? ' $minute분' : ''}';
+  } else if (hour == 12 && minute == 0) {
+    when = '정오';
+  } else {
+    final h12 = hour % 12 == 0 ? 12 : hour % 12;
+    when = '${hour < 12 ? '오전' : '오후'} $h12시${minute > 0 ? ' $minute분' : ''}';
+  }
+  return '한도는 매일 $when에 새로 채워져요.';
+}
+
 class AssistUsageSection extends StatefulWidget {
   const AssistUsageSection({super.key, this.assist, this.credits});
 
@@ -55,7 +81,8 @@ class AssistUsageSection extends StatefulWidget {
   State<AssistUsageSection> createState() => _AssistUsageSectionState();
 }
 
-class _AssistUsageSectionState extends State<AssistUsageSection> {
+class _AssistUsageSectionState extends State<AssistUsageSection>
+    with NewDayOnResume {
   late final SentenceAssist _assist = widget.assist ??
       // 앱에 하나 있는 것을 받는다(5차 564). 없는 곳(테스트)에서는 새로 만든다.
       context.read<CloudSentenceAssist?>() ??
@@ -125,6 +152,13 @@ class _AssistUsageSectionState extends State<AssistUsageSection> {
     _load();
   }
 
+  /// 횟수는 한국 자정에 돌아온다. 켜 둔 채 그때가 지나면 새 횟수를 묻는다.
+  @override
+  Duration get dayOffset => kstOffset;
+
+  @override
+  void onNewDay(DateTime before) => _load();
+
   Future<void> _load() async {
     if (!_loading) setState(() => _loading = true);
     await _assist.refreshUsage();
@@ -150,8 +184,8 @@ class _AssistUsageSectionState extends State<AssistUsageSection> {
     // 숫자가 아예 없는 것보다 낫고, 서버가 설정으로 바꿨으면 그 값이 이긴다.
     final basicsLimit = _assist.dailyLimit ?? dailyAssistFor(tier);
     final examplesLimit = _assist.exampleDailyLimit ?? dailyExamplesFor(tier);
-    final basicsUsed = _used(_assist.dailyLimit, _assist.remainingToday,
-        _assist.assistCredits ?? 0);
+    final basicsUsed = _used(
+        _assist.dailyLimit, _assist.remainingToday, _assist.assistCredits ?? 0);
     final examplesUsed = _used(_assist.exampleDailyLimit,
         _assist.examplesRemainingToday, _assist.exampleCredits ?? 0);
     final unknown = !_loading && basicsUsed == null && examplesUsed == null;
@@ -199,7 +233,8 @@ class _AssistUsageSectionState extends State<AssistUsageSection> {
           _UsageRow(
             kind: AssistKind.meaning,
             label: assistUsageBasicsLabel,
-            value: assistUsageCount(basicsUsed, basicsLimit, '번', assistCredits),
+            value:
+                assistUsageCount(basicsUsed, basicsLimit, '번', assistCredits),
             // 사 둔 몫이 남아 있으면 다 쓴 것이 아니다(5차). 그냥
             // used >= limit으로 보면 '3 / 3번 +5'가 빨갛게 떠서, 바로 아래
             // 단추로 산 몫 5번이 못 쓰는 것처럼 보였다. 문장 추가·단어 쪽은
@@ -223,22 +258,26 @@ class _AssistUsageSectionState extends State<AssistUsageSection> {
           if (unknown)
             // 못 읽었을 때 숫자만 '—'로 남겨 두면 고장으로 보인다.
             // 문장 추가 화면과 같은 말로, 눌러서 다시 물어볼 수 있게 한다.
-            InkWell(
-              key: const ValueKey('assist-usage-retry'),
-              onTap: _load,
-              borderRadius: BorderRadius.circular(AppRadius.xs),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Text(assistUsageUnknownLabel,
-                    style: context.texts.bodySmall
-                        .copyWith(color: cs.onSurfaceVariant)),
-              ),
-            )
+            Semantics(
+                button: true,
+                child: InkWell(
+                  key: const ValueKey('assist-usage-retry'),
+                  onTap: _load,
+                  borderRadius: BorderRadius.circular(AppRadius.xs),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Text(assistUsageUnknownLabel,
+                        style: context.texts.bodySmall
+                            .copyWith(color: cs.onSurfaceVariant)),
+                  ),
+                ))
           else ...[
             Text(
               tier == SubscriptionTier.free
-                  ? '$assistUsageResetHint $assistQuotaUpsellText'
-                  : assistUsageResetHint,
+                  ? '${assistUsageResetHintFor(DateTime.now().timeZoneOffset, use24: MediaQuery.alwaysUse24HourFormatOf(context))} '
+                      '$assistQuotaUpsellText'
+                  : assistUsageResetHintFor(DateTime.now().timeZoneOffset,
+                      use24: MediaQuery.alwaysUse24HourFormatOf(context)),
               key: const ValueKey('assist-usage-hint'),
               style:
                   context.texts.bodySmall.copyWith(color: cs.onSurfaceVariant),
@@ -261,8 +300,7 @@ class _AssistUsageSectionState extends State<AssistUsageSection> {
                         ? const SizedBox.square(
                             dimension: 16,
                             child: CircularProgressIndicator(strokeWidth: 2))
-                        : _buyLabel(AssistKind.meaning,
-                            assistCreditBuyLabel(1),
+                        : _buyLabel(AssistKind.meaning, assistCreditBuyLabel(1),
                             semantics: assistCreditBuySemantics(1)),
                   ),
                 ),
@@ -276,8 +314,8 @@ class _AssistUsageSectionState extends State<AssistUsageSection> {
                         ? const SizedBox.square(
                             dimension: 16,
                             child: CircularProgressIndicator(strokeWidth: 2))
-                        : _buyLabel(AssistKind.example,
-                            exampleCreditBuyLabel(1),
+                        : _buyLabel(
+                            AssistKind.example, exampleCreditBuyLabel(1),
                             semantics: exampleCreditBuySemantics(1)),
                   ),
                 ),
@@ -319,8 +357,7 @@ ButtonStyle _buyButtonStyle(BuildContext context, ColorScheme cs) =>
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.sm),
       ),
-      textStyle:
-          context.texts.labelLarge.copyWith(fontWeight: FontWeight.w700),
+      textStyle: context.texts.labelLarge.copyWith(fontWeight: FontWeight.w700),
     );
 
 /// 사기 단추 속 그림 + 말. 두 단추가 좁게 나란히 서므로 그림은 작게 둔다.

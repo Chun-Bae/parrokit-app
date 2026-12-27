@@ -64,6 +64,35 @@ void main() {
     expect(await File(staged).exists(), isFalse);
   });
 
+  // 같은 영상으로 클립을 하나 더 만드는 길(손님 눈 목록 49 '즈3', 12-27).
+  test('finalize에 남기라고 하면 임시 파일을 두고, 저마다 다른 파일로 저장한다', () async {
+    final staged = await writeStagedFile([1, 2, 3]);
+    final first = await service.finalize(staged, keepStaged: true);
+    final second = await service.finalize(staged);
+    expect(first, isNot(second));
+    for (final saved in [first, second]) {
+      expect(File('${root.path}/docs/$saved').readAsBytesSync(), [1, 2, 3]);
+    }
+    expect(File(staged).existsSync(), isFalse);
+  });
+
+  test('고르기 사본은 베끼지 않고 옮겨 오고, 임시 폴더 밖의 것은 베낀다', () async {
+    final copy = File('${root.path}/tmp/pick/long.mov')
+      ..createSync(recursive: true)
+      ..writeAsBytesSync([1, 2, 3]);
+    final moved =
+        await service.adoptPickerCopy(copy.path, suggestedName: 'long.mov');
+    expect(service.isInStaging(moved), isTrue);
+    expect(moved, endsWith('.mov'));
+    expect(File(moved).readAsBytesSync(), [1, 2, 3]);
+    expect(copy.existsSync(), isFalse);
+
+    final mine = File('${root.path}/mine.mp4')..writeAsBytesSync([4]);
+    final copied = await service.adoptPickerCopy(mine.path);
+    expect(File(copied).readAsBytesSync(), [4]);
+    expect(mine.existsSync(), isTrue, reason: '사람의 원본은 건드리지 않는다');
+  });
+
   // 이 실패 경로에서는 고치기 전에도 videos/ 아래에 파일이 생기지 않았다.
   // 그래서 이 테스트가 그 버그를 잡아낸 건 아니고, 실패하면 아무것도 남지
   // 않는다는 성질을 앞으로 깨뜨리지 않게 잡아 두는 쪽이다.

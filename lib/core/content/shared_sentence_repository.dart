@@ -1,6 +1,9 @@
+import 'package:parrokit/core/shared/utils/server_clock.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 
+import 'package:parrokit/core/shared/utils/firestore_write_now.dart';
+import 'package:parrokit/core/shared/utils/list_query.dart';
 import 'sentence_cloud_store.dart';
 import 'package:parrokit/core/content/cloud_owner_field.dart';
 import 'package:parrokit/core/content/kst_day.dart';
@@ -98,6 +101,7 @@ abstract class SharedSentenceRepository {
   static final ValueNotifier<int> revision = ValueNotifier<int>(0);
 
   /// 최신순으로 [language] 문장을 가져온다. [viewerId]의 좋아요 여부도 함께 채운다.
+  /// [viewerId]가 하트를 누른 문장은 [limit]보다 오래돼도 뒤에 붙인다.
   Future<List<SharedSentence>> list({
     required String language,
     required String viewerId,
@@ -178,7 +182,12 @@ class FirestoreSharedSentenceRepository implements SharedSentenceRepository {
     int limit = 30,
   }) async {
     final items = (await _fetch(language, viewerId))..sort(_newestFirst);
-    return items.take(limit).toList(growable: false);
+    // 하트를 누른 문장은 오래돼도 뺀 채로 두지 않는다. '좋아요'로 모아 볼 때
+    // 새 문장에 밀려 사라지면 안 된다.
+    return [
+      ...items.take(limit),
+      ...items.skip(limit).where((item) => item.liked),
+    ];
   }
 
   @override
@@ -228,10 +237,11 @@ class FirestoreSharedSentenceRepository implements SharedSentenceRepository {
   /// 차단한 사람의 문장은 빼고 돌려준다(6차 반복 63).
   Future<List<SharedSentence>> _fetch(String language, String viewerId) async {
     final snapshot = await _shared
-        .where(SentenceCloudStore.visibilityField, isEqualTo: SentenceCloudStore.public)
+        .where(SentenceCloudStore.visibilityField,
+            isEqualTo: SentenceCloudStore.public)
         .where(SentenceCloudStore.languageField, isEqualTo: language)
         .limit(_fetchLimit)
-        .get();
+        .getList();
     final likedIds = await _likedIds(viewerId);
     final blockedIds = await _blockedAuthorIds(viewerId);
     return [
@@ -293,41 +303,50 @@ class FirestoreSharedSentenceRepository implements SharedSentenceRepository {
   Future<void> publish({
     required String sentenceId,
     required String authorName,
-  }) =>
-      _firestore.runTransaction((tx) async {
-        final ref = _shared.doc(sentenceId);
-        final data = (await tx.get(ref)).data();
-        if (data == null) throw StateError('sentence not found');
-        if (data[SentenceCloudStore.visibilityField] == SentenceCloudStore.public) {
-          // 이미 공개돼 있으면 한도를 쓰지 않고 닉네임만 갱신한다.
-          tx.update(ref, {'authorName': authorName});
-          return;
-        }
-        final quotaRef = _quota(data[ownerIdField] as String, DateTime.now());
-        final used =
-            ((await tx.get(quotaRef)).data()?['count'] as num?)?.toInt() ?? 0;
-        if (used >= SharedSentenceRepository.dailyShareLimit) {
-          throw const ShareLimitReachedException();
-        }
-        tx.set(quotaRef, {'count': used + 1});
-        tx.update(ref, {
-          SentenceCloudStore.visibilityField: SentenceCloudStore.public,
-          'authorName': authorName,
-        });
-      }).then((_) => SharedSentenceRepository.revision.value++);
+  }) async {
+    // 규칙이 문서 이름을 서버의 오늘과 견준다. 폰 시계가 하루 틀리면 막혔다.
+    final now = await syncServerClock();
+    await _firestore.transactNow((tx) async {
+      final ref = _shared.doc(sentenceId);
+      final data = (await tx.get(ref)).data();
+      if (data == null) throw StateError('sentence not found');
+      if (data[SentenceCloudStore.visibilityField] ==
+          SentenceCloudStore.public) {
+        // 이미 공개돼 있으면 한도를 쓰지 않고 닉네임만 갱신한다.
+        tx.update(ref, {'authorName': authorName});
+        return;
+      }
+      final quotaRef = _quota(data[ownerIdField] as String, now);
+      final used =
+          ((await tx.get(quotaRef)).data()?['count'] as num?)?.toInt() ?? 0;
+      if (used >= SharedSentenceRepository.dailyShareLimit) {
+        throw const ShareLimitReachedException();
+      }
+      tx.set(quotaRef, {'count': used + 1});
+      tx.update(ref, {
+        SentenceCloudStore.visibilityField: SentenceCloudStore.public,
+        'authorName': authorName,
+      });
+    });
+    SharedSentenceRepository.revision.value++;
+  }
 
   @override
   Future<void> unpublish({required String sentenceId}) async {
-    await _shared
-        .doc(sentenceId)
-        .update({SentenceCloudStore.visibilityField: SentenceCloudStore.private});
+    // 남이 보는 것을 거두는 일이다. 서버가 답해야 거둔 것이다. update는 인터넷이
+    // 없으면 끝나지 않아 단추가 영영 돌았다(손님 눈 목록 42 '저3', 12-27).
+    await _firestore.transactNow((tx) async {
+      tx.update(_shared.doc(sentenceId),
+          {SentenceCloudStore.visibilityField: SentenceCloudStore.private});
+    });
     SharedSentenceRepository.revision.value++;
   }
 
   @override
   Future<bool> isPublished({required String sentenceId}) async {
     final doc = await _shared.doc(sentenceId).get();
-    return doc.data()?[SentenceCloudStore.visibilityField] == SentenceCloudStore.public;
+    return doc.data()?[SentenceCloudStore.visibilityField] ==
+        SentenceCloudStore.public;
   }
 
   @override
@@ -335,12 +354,15 @@ class FirestoreSharedSentenceRepository implements SharedSentenceRepository {
     required String sharedId,
     required String viewerId,
   }) =>
-      _firestore.runTransaction((tx) async {
+      _firestore.transactNow((tx) async {
         final importRef = _import(viewerId, sharedId);
         final sharedRef = _shared.doc(sharedId);
         final shared = await tx.get(sharedRef);
         final data = shared.data();
-        if (data == null || data[SentenceCloudStore.authorIdField] == viewerId) return false;
+        if (data == null ||
+            data[SentenceCloudStore.authorIdField] == viewerId) {
+          return false;
+        }
         if ((await tx.get(importRef)).exists) return false;
         tx.set(importRef, {'at': FieldValue.serverTimestamp()});
         tx.update(sharedRef, {'importCount': FieldValue.increment(1)});
@@ -353,7 +375,7 @@ class FirestoreSharedSentenceRepository implements SharedSentenceRepository {
     required String viewerId,
     required bool liked,
   }) =>
-      _firestore.runTransaction((tx) async {
+      _firestore.transactNow((tx) async {
         final likeRef = _like(viewerId, sharedId);
         final sharedRef = _shared.doc(sharedId);
         final current = (await tx.get(likeRef)).exists;

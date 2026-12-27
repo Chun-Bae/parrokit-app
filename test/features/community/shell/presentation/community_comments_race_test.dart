@@ -51,7 +51,8 @@ void main() {
     );
   });
 
-  List<String> ids() => provider.currentPostComments.map((c) => c.id).toList();
+  List<String> ids(String postId) =>
+      provider.commentsOf(postId).map((c) => c.id).toList();
 
   test('앞 글 댓글이 늦게 와도 지금 글 목록에 섞이지 않는다', () async {
     final a = provider.fetchComments('a');
@@ -62,20 +63,23 @@ void main() {
     repo.finish('a');
     await a;
 
-    expect(ids(), ['b-c']);
+    expect(ids('b'), ['b-c']);
+    expect(ids('a'), ['a-c']);
   });
 
-  test('지금 글 댓글이 먼저 와도 앞 글 댓글은 버린다', () async {
+  test('지금 글 댓글이 먼저 와도 앞 글 댓글과 섞이지 않는다', () async {
     final a = provider.fetchComments('a');
     final b = provider.fetchComments('b');
 
     repo.finish('a');
     await a;
-    expect(ids(), isEmpty);
+    expect(ids('a'), ['a-c']);
+    expect(ids('b'), isEmpty);
 
     repo.finish('b');
     await b;
-    expect(ids(), ['b-c']);
+    expect(ids('b'), ['b-c']);
+    expect(ids('a'), ['a-c']);
   });
 
   test('같은 글을 두 번 불러도 댓글은 한 벌이다', () async {
@@ -87,6 +91,6 @@ void main() {
     await first;
     await second;
 
-    expect(ids(), ['a-c']);
+    expect(ids('a'), ['a-c']);
   });
 }

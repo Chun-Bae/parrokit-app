@@ -21,6 +21,7 @@ class UserPrefs {
   static const _keyPhotoUrl = 'user.photoUrl';
   static const _keyParrots = 'user.parrots';
   static const _keyCrackers = 'user.crackers';
+  static const _keySubParrots = 'user.subParrots';
   static const _keyUnreadNotificationCount = 'user.unreadNotificationCount';
   static const _keyBlockedUserIds = 'user.blockedUserIds';
   static const _keyLastNicknameChangedAt = 'user.lastNicknameChangedAt';
@@ -49,6 +50,7 @@ class UserPrefs {
     final photoUrl = prefs.getString(_keyPhotoUrl);
     final parrots = prefs.getInt(_keyParrots) ?? 0;
     final crackers = prefs.getInt(_keyCrackers) ?? 0;
+    final subParrots = prefs.getInt(_keySubParrots) ?? 0;
     final unreadNotificationCount =
         prefs.getInt(_keyUnreadNotificationCount) ?? 0;
     final blockedUserIds = prefs.getStringList(_keyBlockedUserIds) ?? const [];
@@ -64,6 +66,7 @@ class UserPrefs {
       photoUrl: photoUrl,
       parrots: parrots,
       crackers: crackers,
+      subParrots: subParrots,
       unreadNotificationCount: unreadNotificationCount,
       blockedUserIds: blockedUserIds,
       lastNicknameChangedAt: lastNicknameChangedAt,
@@ -95,6 +98,7 @@ class UserPrefs {
 
     await prefs.setInt(_keyParrots, user.parrots);
     await prefs.setInt(_keyCrackers, user.crackers);
+    await prefs.setInt(_keySubParrots, user.subParrots);
     await prefs.setInt(
         _keyUnreadNotificationCount, user.unreadNotificationCount);
     await prefs.setStringList(_keyBlockedUserIds, user.blockedUserIds);
@@ -118,6 +122,7 @@ class UserPrefs {
       prefs.remove(_keyPhotoUrl),
       prefs.remove(_keyParrots),
       prefs.remove(_keyCrackers),
+      prefs.remove(_keySubParrots),
       prefs.remove(_keyUnreadNotificationCount),
       prefs.remove(_keyBlockedUserIds),
       prefs.remove(_keyLastNicknameChangedAt),

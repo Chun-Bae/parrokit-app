@@ -34,7 +34,7 @@ void main() {
     );
     expect(
       _code('lib/features/community/vote/presentation/vote_view_screen.dart'),
-      contains("'댓글 \${provider.currentPostComments.length}'"),
+      contains("'댓글 \${provider.commentsOf(widget.voteId).length}'"),
     );
   });
 }

@@ -1,6 +1,11 @@
 import 'dart:async';
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
+import 'package:parrokit/core/shared/utils/undo_toast.dart';
+import 'package:parrokit/core/shared/widgets/speak_controls.dart';
+
+/// 알림 옆에 두는 단추.
+typedef NoticeAction = ({String label, VoidCallback onTap});
 
 /// 시트 안에 잠시 띄우는 알림을 다루는 몫(정리 잡 반복 105).
 ///
@@ -15,6 +20,9 @@ mixin NoticeState<T extends StatefulWidget> on State<T> {
   /// 지금 띄운 알림. 없으면 null.
   String? notice;
 
+  /// 그 알림에 달린 단추. 없으면 null.
+  NoticeAction? noticeAction;
+
   /// 스스로 사라지게 하는 타이머.
   Timer? noticeTimer;
 
@@ -22,11 +30,18 @@ mixin NoticeState<T extends StatefulWidget> on State<T> {
   static const Duration noticeDuration = Duration(seconds: 4);
 
   /// 알림을 띄운다. 잠시 뒤 스스로 사라진다.
-  void showNotice(String message) {
+  void showNotice(String message, {NoticeAction? action}) {
     if (!mounted) return;
-    setState(() => notice = message);
+    setState(() {
+      notice = message;
+      noticeAction = action;
+    });
     noticeTimer?.cancel();
-    noticeTimer = Timer(noticeDuration, () {
+    // 누를 단추('음성 받기')가 달린 알림은 누를 만큼 더 둔다.
+    final duration = message == ttsNoVoiceHint || action != null
+        ? undoToastDuration
+        : noticeDuration;
+    noticeTimer = Timer(duration, () {
       if (mounted) setState(() => notice = null);
     });
   }
@@ -45,4 +60,29 @@ mixin NoticeState<T extends StatefulWidget> on State<T> {
   void disposeNotice() {
     noticeTimer?.cancel();
   }
+}
+
+/// 알림 띠 오른쪽의 단추. [action]이 없으면 자리를 차지하지 않는다.
+class NoticeActionButton extends StatelessWidget {
+  const NoticeActionButton(this.action, {super.key, required this.onTap});
+
+  final NoticeAction? action;
+
+  /// 누르면 알림을 거둔다.
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => switch (action) {
+        null => const SizedBox.shrink(),
+        final action => TextButton(
+            key: const ValueKey('notice-action'),
+            style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.inversePrimary),
+            onPressed: () {
+              onTap();
+              action.onTap();
+            },
+            child: Text(action.label),
+          ),
+      };
 }

@@ -9,6 +9,7 @@
 // (반복 481 - 전에는 싱글턴이 얽혀 있다며 닉네임 길만 봤다).
 //
 // 실행: flutter test test/features/settings/profile_edit_screen_test.dart
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -185,7 +186,8 @@ void main() {
   // 칸에 'x'가 차 있고, 손대지 않아도 이름을 바꾼 것으로 쳐서 확인을 요구한다.
   testWidgets('닉네임이 없으면 빈 칸으로 열고, 손대지 않으면 바뀐 것이 없다', (tester) async {
     await open(tester, displayName: null);
-    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '');
+    expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text, '');
 
     await tapDone(tester);
     expect(find.text(noChangesMessage), findsOneWidget);
@@ -345,18 +347,22 @@ void main() {
     late _Storage storage;
     late Directory dir;
     late String picked;
+    late bool picking;
 
     setUp(() {
+      picking = false;
       storage = _Storage([]);
       UserFileStorage.instance = storage;
       dir = Directory.systemTemp.createTempSync('profile_photo');
       // 아바타가 고른 기기 사진을 그리므로 진짜 파일이 있어야 한다.
       picked = '${dir.path}/picked.jpg';
-      File(picked).writeAsBytesSync([0xFF, 0xD8, 0xFF]);
+      File(picked).writeAsBytesSync(base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='));
     });
     tearDown(() => dir.deleteSync(recursive: true));
 
     Future<void> pickPhoto(WidgetTester tester, String url) async {
+      picking = url == picked;
       tester
           .widget<EditableAvatar>(find.byType(EditableAvatar))
           .onSelected!(url);
@@ -368,6 +374,25 @@ void main() {
     /// 완료를 누르고 저장이 끝날 만큼 흘린다(사진 빙글이 때문에 pumpAndSettle은 안 된다).
     Future<void> done(WidgetTester tester) async {
       await tester.tap(find.text('완료'));
+      // 찍은 곳을 빼려고 사진 파일을 진짜로 읽는다(손님 눈 목록 43 '커3').
+      // 읽기·열기·쓰기·닫기·지우기가 차례로 이어져 여러 번 흘려야 끝난다. 걸리는
+      // 시간은 컴퓨터마다 달라, 올리고 사본을 치운 것을 본 뒤에 넘어간다.
+      Future<void> step() async {
+        await tester.pump();
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 5)));
+      }
+
+      bool uploading() =>
+          picking &&
+          (!storage.log.any((l) => l.startsWith('upload')) ||
+              File('$picked.clean').existsSync());
+      for (var i = 0; i < 1000 && uploading(); i++) {
+        await step();
+      }
+      for (var i = 0; i < 10; i++) {
+        await step();
+      }
       for (var i = 0; i < 4; i++) {
         await tester.pump(const Duration(milliseconds: 400));
       }
@@ -395,7 +420,9 @@ void main() {
       await done(tester);
 
       expect(
-          storage.log.first, startsWith('upload $picked -> users/me/profile_'));
+          storage.log.first,
+          // 찍은 곳을 뺀 사본을 올린다.
+          startsWith('upload $picked.clean -> users/me/profile_'));
       expect(storage.log.first, endsWith('.jpg (image/jpeg)'));
       expect(user.calls, ['photo https://r2/new.jpg'],
           reason: '이름은 안 바뀌어 저장하지 않는다');

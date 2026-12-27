@@ -23,6 +23,8 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import 'package:parrokit/core/content/latin_accents.dart';
+import 'package:parrokit/core/content/meaning_list.dart';
 import 'package:parrokit/core/content/my_word_store.dart';
 import 'package:parrokit/core/content/word_base_form.dart';
 
@@ -44,6 +46,7 @@ class WordGameQuestion {
     required this.choices,
     required this.answerIndex,
     this.hint = '',
+    this.hintReveal = '',
     this.reveal = '',
     this.speak = '',
     this.wrongNote = '',
@@ -61,6 +64,13 @@ class WordGameQuestion {
 
   /// 그 아래 작게 적는 글(예문의 해석). 없으면 빈 글.
   final String hint;
+
+  /// 답한 뒤에 [hint] 자리에 보여 주는 글. 없으면 [hint]를 그대로 둔다.
+  ///
+  /// 해석에 그 단어가 그대로 들었으면 답이 보여서 [hint]는 그 자리를 비운다
+  /// (`_____을 샀다`). 답한 뒤에는 예문의 빈칸이 채워지는데 해석만 빈칸으로
+  /// 남아 있었다(손님 눈 목록 10 '투', 12-24 에뮬레이터). 채운 해석을 싣는다.
+  final String hintReveal;
 
   /// 보기.
   final List<String> choices;
@@ -107,6 +117,7 @@ class WordGameQuestion {
       choices: [for (final i in order) choices[i]],
       answerIndex: order.indexOf(answerIndex),
       hint: hint,
+      hintReveal: hintReveal,
       reveal: reveal,
       speak: speak,
       wrongNote: wrongNote,
@@ -471,7 +482,7 @@ String? _blankOut(
 
   if (canGuessBaseForm(language)) {
     // 예문의 낱말은 악센트 없이 적혔을 수 있다(jalapeño를 묻는데 jalapenos).
-    final lower = _foldAccents(target.toLowerCase());
+    final lower = foldAccents(target.toLowerCase());
     result = result.replaceAllMapped(RegExp(r"[A-Za-z]+"), (m) {
       final token = m.group(0)!;
       if (guessBaseForms(token).contains(lower) ||
@@ -1107,7 +1118,7 @@ RegExp _wordPattern(String word) {
   final wordChar = RegExp('[$_wordChars]');
   // 경계는 악센트를 뗀 글로 본다: 'café'의 끝은 낱말 글자다. 그러지 않으면
   // café가 cafeteria 안에서 걸린다.
-  final plain = _foldAccents(word.toLowerCase());
+  final plain = foldAccents(word.toLowerCase());
   final head = plain.isNotEmpty && wordChar.hasMatch(plain[0])
       ? '(?<![$_wordChars])'
       : '';
@@ -1137,16 +1148,16 @@ RegExp _wordPattern(String word) {
       // 영문자·숫자·부호는 전각과 반각을 가리지 않는다(Tシャツ와 Ｔシャツ).
       // 적은 답을 견줄 때([_foldWidth])와 같게 본다.
       // 라틴 글자는 악센트도 가리지 않는다(café와 cafe, 한 글자 é와 e+표).
-      final half = _foldAccents(_foldWidth(char).toLowerCase());
+      final half = foldAccents(_foldWidth(char).toLowerCase());
       final code = half.codeUnitAt(0);
       if (half.length == 1 && code > 0x20 && code < 0x7F) {
         final full = String.fromCharCode(code + _fullWidthGap);
-        final variants = _accentVariants[half];
+        final variants = accentVariants[half];
         body.write(variants == null
             ? '(?:${RegExp.escape(half)}|$full)'
             : '(?:[$half$variants]|$full)');
         // 영문자 뒤에는 따로 붙인 악센트 표가 올 수 있다.
-        if (code >= 0x61 && code <= 0x7A) body.write('[$_accentMarks]*');
+        if (code >= 0x61 && code <= 0x7A) body.write('[$accentMarks]*');
       } else {
         body.write(RegExp.escape(char));
       }
@@ -1286,7 +1297,7 @@ final RegExp _trailingMarks = RegExp(r'[\s.!?~…]+$');
 /// 끝([_modifierEndings], '~적인', '~다')만 보고, 흔한 예외([_kindLookalikes])는
 /// 따로 둔다. 모르겠으면 [WordMeaningKind.other]다.
 WordMeaningKind wordMeaningKind(String meaning) {
-  final part = meaning
+  final part = tidyMeaningList(meaning)
       .replaceAll(_meaningNote, '')
       .split(_meaningSeparators)
       .map((part) => part.replaceFirst(_trailingMarks, '').trim())
@@ -1414,13 +1425,16 @@ String _plainChoice(String text) {
   return (alike: alike, unlike: unlike);
 }
 
-/// 뜻 글에서 낱뜻을 가르는 자리: 쉼표·세미콜론·빗금·가운뎃점(전각 포함).
-final RegExp _meaningSeparators = RegExp('[,;/·、，；／]');
+/// 뜻 글에서 낱뜻을 가르는 자리([meaningSeparators]).
+final RegExp _meaningSeparators = meaningSeparators;
 
 /// 뜻 글 [meaning]에 든 낱뜻들. '잘 부러지는, 깨지기 쉬운'은 둘이다. 견주기
-/// 쉽게 소문자로 바꾸고 띄어쓰기와 부호를 뺀다.
+/// 쉽게 소문자로 바꾸고 띄어쓰기와 부호를 뺀다. 번호로 나눈 것('1. 떠나다
+/// 2. 출발하다')도 둘이다([tidyMeaningList]).
 Set<String> meaningParts(String meaning) => {
-      for (final part in meaning.split(_meaningSeparators).map(_normalizeTyped))
+      for (final part in tidyMeaningList(meaning)
+          .split(_meaningSeparators)
+          .map(_normalizeTyped))
         if (part.isNotEmpty) part,
     };
 
@@ -1464,7 +1478,9 @@ final RegExp _mayHaveNoteOrMark = RegExp('[(\\[（【〔~～〜]');
 ///
 /// '(값이) 비싼'과 '비싼', '~을 기대하다'와 '기대하다'는 같은 뜻이다. 적은 답을
 /// 받을 때([typedAnswerFits])와 틀린 보기를 뺄 때([meaningRoots]) 같이 쓴다.
-List<String> _meaningForms(String meaning) {
+List<String> _meaningForms(String written) {
+  // 번호와 품사를 먼저 고른다 - 덧말을 빼면 '(1) 가다 (2) 떠나다'가 붙는다.
+  final meaning = tidyMeaningList(written);
   if (!_mayHaveNoteOrMark.hasMatch(meaning) &&
       !_englishPlaceholder.hasMatch(meaning) &&
       !_trailingSomeone.hasMatch(meaning)) {
@@ -1505,10 +1521,65 @@ final RegExp _trailingSomeone =
 /// '값이비싸'이기도 하고 '비싸'이기도 하다.
 ///
 /// 불규칙하게 바뀌는 말은 뗀 꼴이 하나로 모이지 않아([koreanMeaningRoots]),
-/// 될 수 있는 뿌리를 모두 넣는다.
+/// 될 수 있는 뿌리를 모두 넣는다. '시작하다'에는 '시작'도 넣는다
+/// ([_meaningNouns]).
 Set<String> meaningRoots(String meaning) => {
       for (final form in _meaningForms(meaning))
-        for (final part in meaningParts(form)) ...koreanMeaningRoots(part),
+        for (final part in meaningParts(form)) ...[
+          ...koreanMeaningRoots(part),
+          ..._meaningNouns(part),
+        ],
+    };
+
+/// 한글 낱뜻 [part]가 이름에 '~하다'·'~되다'를 붙인 말이거나 '~기'로 끝나면 그
+/// 앞부분(손님 눈 목록 25 '저2', 12-25). '시작하다'·'시작되다'는 '시작',
+/// '고치기'는 '고치'다.
+///
+/// start를 '시작', begin을 '시작하다'로 모으면 서로의 뜻이 틀린 보기로 나왔다 -
+/// 단어가 적은 사람은 문제 스무 개에 하나꼴로 맞는 답이 둘이었다. 꾸미는 꼴
+/// ('행복한')은 '행복'과 묶지 않는다 - happy와 happiness를 가리는 문제다.
+///
+/// [koreanMeaningRoots]처럼 틀린 보기를 **빼는** 데만 쓴다. 적은 뜻을 맞다고
+/// 하는 데([typedMeaningPartFits])는 쓰지 않는다.
+Iterable<String> _meaningNouns(String part) sync* {
+  var root = part;
+  for (final ending in const ['다', '기']) {
+    if (part.length > 2 && part.endsWith(ending)) {
+      root = part.substring(0, part.length - 1);
+      if (ending == '기') yield root;
+    }
+  }
+  if (root != part && (root.endsWith('하') || root.endsWith('되'))) {
+    yield root.substring(0, root.length - 1);
+  }
+}
+
+/// 두 뜻이 끝만 다른 같은 말인지('큰'과 '크다', '시작'과 '시작하다').
+/// [meaningsNearlyOverlap]과 달리 꼴이 우연히 같은 이름('산'과 '사다')은 거른다 -
+/// '비슷한 뜻'이라고 말로 알릴 때 쓴다.
+bool _meaningsSoundAlike(
+  Map<String, WordMeaningKind> a,
+  Map<String, WordMeaningKind> b,
+) {
+  bool inflected(WordMeaningKind kind) => kind != WordMeaningKind.other;
+  bool fromNoun(String part, String other, WordMeaningKind kindOfOther) =>
+      _meaningNouns(part).any((noun) =>
+          noun == other ||
+          inflected(kindOfOther) && koreanMeaningRoots(other).contains(noun));
+  return a.entries.any((one) => b.entries.any((other) =>
+      one.key == other.key ||
+      fromNoun(one.key, other.key, other.value) ||
+      fromNoun(other.key, one.key, one.value) ||
+      inflected(one.value) &&
+          inflected(other.value) &&
+          koreanMeaningRoots(one.key)
+              .any(koreanMeaningRoots(other.key).contains)));
+}
+
+/// 뜻 글 [meaning]의 낱뜻들과 저마다의 꼴([_meaningsSoundAlike]이 받는다).
+Map<String, WordMeaningKind> _partKinds(String meaning) => {
+      for (final form in _meaningForms(meaning))
+        for (final part in meaningParts(form)) part: wordMeaningKind(part),
     };
 
 const int _hangulFirst = 0xAC00;
@@ -1931,6 +2002,7 @@ List<WordGameQuestion> buildClozeQuestions({
         wordId: word.id,
         prompt: blanked,
         hint: hint,
+        hintReveal: _hintToReveal(example.translation, hint),
         choices: _choicesInBlankCase(
             picked.choices, picked.answerIndex, example.text, blanked),
         answerIndex: picked.answerIndex,
@@ -2000,6 +2072,14 @@ String _hintWithoutWord(String translation, MyWord word, String language) {
           () => wordMeaningKind(word.meaning) == WordMeaningKind.modifier) ??
       hint;
   return _nothingButBlanks(hidden) ? '' : hidden;
+}
+
+/// 답한 뒤에 보일 해석. [hint]가 [translation]에서 단어를 비운 글일 때만 채운
+/// 해석을 돌려준다. 비운 것이 없거나 [hint]가 아예 없으면(빈칸뿐이라 줄을
+/// 두지 않은 것) 빈 글이다 - 답한 뒤에 없던 줄이 생기면 화면이 밀린다.
+String _hintToReveal(String translation, String hint) {
+  final full = translation.trim();
+  return hint.isEmpty || hint == full ? '' : full;
 }
 
 /// 빈칸 둘이 띄어쓰기만 두고 붙은 것.
@@ -2126,7 +2206,7 @@ String wordGameShownMeaning(MyWord word) {
   if (hasWord(shown)) {
     // 낱뜻으로 나눈다. 나눈 부호는 남은 것 사이에 처음 것을 다시 쓴다.
     final separator = _meaningSeparators.firstMatch(shown)?.group(0) ?? ',';
-    final parts = shown.split(_meaningSeparators);
+    final parts = tidyMeaningList(shown).split(_meaningSeparators);
     final kept = [
       for (final part in parts)
         if (part.trim().isNotEmpty && !hasWord(part)) part.trim(),
@@ -2420,12 +2500,18 @@ class WordTypingQuestion {
     required this.answer,
     this.hint = '',
     this.alsoAccepted = const [],
+    this.alike = const [],
     this.say = '',
     this.anyMeaningPart = false,
+    this.letters = const [],
   });
 
   /// 묻는 단어의 id.
   final String wordId;
+
+  /// 자판 대신 눌러 적을 글자들([spellingLetters]). 영문 자판으로 적을 수 있는
+  /// 답이면 비어 있다.
+  final List<String> letters;
 
   /// 보여 주는 글(단어, 또는 뜻).
   final String prompt;
@@ -2440,6 +2526,11 @@ class WordTypingQuestion {
   /// 묻는지 가릴 수 없는 답이다 - 스펠링 쓰기에서 뜻이 겹치는 다른 단어,
   /// 뜻 그대로 쓰기에서 글이 같은 단어의 다른 뜻.
   final List<String> alsoAccepted;
+
+  /// 묻는 단어는 아니지만 뜻이 비슷한 다른 단어들(손님 눈 목록 25 '저2', 12-25):
+  /// 끝만 다른 뜻으로 모은 것('큰'을 묻는데 large를 '크다'로)과 유의어로 적어 둔
+  /// 것. 적으면 틀렸다고 하지 않고 다른 단어라고 알린다([isAlike]).
+  final List<String> alike;
 
   /// 답을 매긴 뒤에 듣기 단추로 들려줄 글(그 단어). 없으면 단추를 두지 않는다.
   final String say;
@@ -2457,6 +2548,16 @@ class WordTypingQuestion {
           [answer, ...alsoAccepted]
               .any((right) => typedMeaningPartFits(typed, right)));
 
+  /// 맞았지만 적어 둔 뜻을 다 적은 것은 아닌지(여러 뜻 가운데 하나만, 또는 끝만
+  /// 다른 꼴로). 그때는 맞았다는 말에 적어 둔 뜻을 붙인다 - 안 적은 뜻도 한 번
+  /// 더 본다(손님 눈 목록 27 '오2', 12-26).
+  bool leavesOutMeaning(String typed) =>
+      anyMeaningPart && accepts(typed) && !typedAnswerFits(typed, answer);
+
+  /// 맞는 답은 아니지만 뜻이 비슷한 다른 단어([alike])인지.
+  bool isAlike(String typed) =>
+      !accepts(typed) && alike.any((other) => typedAnswerFits(typed, other));
+
   /// 틀렸지만 글자 하나 차이인지. 틀렸다고 알릴 때 '거의 맞았어요'를 붙인다.
   /// 안 적어도 되는 글자([optionalAnswerLetters])를 뺀 것과도, 낱뜻의 차례를
   /// 바꾼 것과도 견준다 - 그렇게 적어도 맞는 답이기 때문이다.
@@ -2468,27 +2569,31 @@ class WordTypingQuestion {
           // 낱뜻 하나만 적어도 맞는 문제는 낱뜻 하나와도 견준다('미루다,
           // 연기하다'에 '미류다', 2026-12-14).
           (anyMeaningPart &&
-              _meaningSpans(answer)
-                  .any((span) => typedAnswerIsClose(typed, span.text))));
+              _meaningSpans(answer).any((span) =>
+                  typedAnswerIsClose(typed, _requiredText(span.text)))));
 
   /// 정답에서 짚을 글자([missedAnswerLetters]). 낱뜻 하나만 적어도 맞는 문제는
   /// 적은 것과 가장 가까운 낱뜻 안에서 짚는다(2026-12-14) - 정답 전체와 견주면
   /// 다른 낱뜻을 통째로 빠뜨린 것으로 보아 아무것도 짚지 않았다.
   Set<int> missedLetters(String typed) {
-    final whole = missedAnswerLetters(typed, answer);
-    if (whole.isNotEmpty || !anyMeaningPart) return whole;
-    for (final span in _meaningSpans(answer)) {
-      if (!typedAnswerIsClose(typed, span.text)) continue;
+    // 낱뜻부터 본다 - 정답 전체와 먼저 견주면 안 적은 낱뜻까지 빠뜨렸다고 짚는다
+    // ('가다, 지나가다'에 '지나거다').
+    for (final span in anyMeaningPart
+        ? _meaningSpans(answer)
+        : const <({String text, int start})>[]) {
+      if (!typedAnswerIsClose(typed, _requiredText(span.text))) continue;
       final inPart = missedAnswerLetters(typed, span.text);
       if (inPart.isNotEmpty) return {for (final at in inPart) at + span.start};
     }
-    return whole;
+    return missedAnswerLetters(typed, answer);
   }
 }
 
 /// 뜻 글 [meaning]을 쉼표 따위로 나눈 낱뜻들과 그 시작 자리(rune 차례).
 List<({String text, int start})> _meaningSpans(String meaning) {
   final runes = meaning.runes.toList();
+  // 덧말 안의 쉼표('(시간, 세월이) 지나다')에서는 나누지 않는다.
+  final optional = optionalAnswerLetters(meaning);
   final spans = <({String text, int start})>[];
   var start = 0;
   // 낱뜻 앞뒤의 빈칸은 그대로 둔다 - 견줄 때 빈칸은 안 보고, 짚는 자리는
@@ -2503,7 +2608,8 @@ List<({String text, int start})> _meaningSpans(String meaning) {
   }
 
   for (var i = 0; i < runes.length; i++) {
-    if (_meaningSeparators.hasMatch(String.fromCharCode(runes[i]))) {
+    if (!optional.contains(i) &&
+        _meaningSeparators.hasMatch(String.fromCharCode(runes[i]))) {
       close(i);
       start = i + 1;
     }
@@ -2513,7 +2619,7 @@ List<({String text, int start})> _meaningSpans(String meaning) {
 }
 
 /// 견줄 때 보지 않는 것: 띄어쓰기와 문장 부호·기호, 글자 뒤에 따로 붙인 악센트
-/// 표(그 글자의 악센트는 [_foldAccents]가 뗀다).
+/// 표(그 글자의 악센트는 [foldAccents]가 뗀다).
 final RegExp _ignoredInTyped =
     RegExp(r'[\s\p{P}\p{S}\u0300-\u036F]', unicode: true);
 
@@ -2550,63 +2656,8 @@ final RegExp _notOnLatinKeys = RegExp(
 bool typedWithLatinKeys(String answer) =>
     !_notOnLatinKeys.hasMatch(_foldWidth(answer));
 
-/// 악센트가 붙은 라틴 글자와, 글자 뒤에 따로 붙이는 악센트 표.
-final RegExp _accented = RegExp('[\u00C0-\u024F\u0300-\u036F]');
-
-/// 글자 뒤에 따로 붙이는 악센트 표(e 뒤의 U+0301 같은 것).
-const String _accentMarks = r'\u0300-\u036F';
-
-/// 악센트가 붙은 라틴 글자(소문자) → 바탕 글자. 영어에 들어온 말(café,
-/// résumé, naïve, jalapeño)과 병음(nǐ hǎo)에 나오는 것들이다. æ·œ·ß처럼 글자
-/// 둘로 풀리는 것은 넣지 않았다.
-const Map<String, String> _accentBases = {
-  'à': 'a', 'á': 'a', 'â': 'a', 'ã': 'a', 'ä': 'a', 'å': 'a', 'ā': 'a', //
-  'ă': 'a', 'ą': 'a', 'ǎ': 'a',
-  'ç': 'c', 'ć': 'c', 'č': 'c',
-  'ď': 'd',
-  'è': 'e', 'é': 'e', 'ê': 'e', 'ë': 'e', 'ē': 'e', 'ě': 'e', 'ę': 'e',
-  'ğ': 'g',
-  'ì': 'i', 'í': 'i', 'î': 'i', 'ï': 'i', 'ī': 'i', 'ǐ': 'i',
-  'ł': 'l',
-  'ñ': 'n', 'ń': 'n', 'ň': 'n',
-  'ò': 'o', 'ó': 'o', 'ô': 'o', 'õ': 'o', 'ö': 'o', 'ø': 'o', 'ō': 'o', //
-  'ő': 'o', 'ǒ': 'o',
-  'ř': 'r',
-  'ś': 's', 'š': 's', 'ş': 's',
-  'ť': 't',
-  'ù': 'u', 'ú': 'u', 'û': 'u', 'ü': 'u', 'ū': 'u', 'ů': 'u', 'ű': 'u', //
-  'ǔ': 'u', 'ǖ': 'u', 'ǘ': 'u', 'ǚ': 'u', 'ǜ': 'u',
-  'ý': 'y', 'ÿ': 'y',
-  'ź': 'z', 'ż': 'z', 'ž': 'z',
-};
-
-/// 바탕 글자 → 그 글자에 악센트가 붙은 꼴들([_accentBases]를 뒤집은 것).
-final Map<String, String> _accentVariants = () {
-  final variants = <String, StringBuffer>{};
-  _accentBases.forEach((accented, base) {
-    (variants[base] ??= StringBuffer()).write(accented);
-  });
-  return {for (final entry in variants.entries) entry.key: '${entry.value}'};
-}();
-
-/// 소문자 글 [lower]에서 라틴 글자의 악센트를 뗀 글(2026-12-12): café → cafe,
-/// naïve → naive, nǐ hǎo → ni hao. 글자 뒤에 따로 붙인 악센트 표도 뗀다 - 같은
-/// é를 한 글자로도, e와 표 둘로도 적을 수 있다.
-///
-/// 스펠링 쓰기는 자판의 자동 고침을 꺼서 é를 적으려면 e를 길게 눌러야 한다.
-/// cafe로 적으면 틀렸다고 했다. 가나의 탁점과 한글 자모는 건드리지 않는다.
-String _foldAccents(String lower) {
-  if (!_accented.hasMatch(lower)) return lower;
-  return lower.replaceAllMapped(_accented, (match) {
-    final char = match.group(0)!;
-    final code = char.codeUnitAt(0);
-    if (code >= 0x0300 && code <= 0x036F) return '';
-    return _accentBases[char] ?? char;
-  });
-}
-
 String _normalizeTyped(String text) =>
-    _americanSpelling(_foldAccents(_foldWidth(text).toLowerCase()))
+    _americanSpelling(foldAccents(_foldWidth(text).toLowerCase()))
         .replaceAll(_ignoredInTyped, '');
 
 /// 영국 철자의 앞부분 → 미국 철자(2026-12-13). 낱말이 이것으로 시작하면 그
@@ -2932,7 +2983,7 @@ Set<int> missedAnswerLetters(String typed, String answer) {
     } else if (_meaningSeparators.hasMatch(letter)) {
       if (parts.last.isNotEmpty) parts.add([]);
     } else if (!_ignoredInTyped.hasMatch(letter)) {
-      parts.last.add((at, _foldAccents(_foldWidth(letter).toLowerCase())));
+      parts.last.add((at, foldAccents(_foldWidth(letter).toLowerCase())));
     }
     at++;
   }
@@ -2940,7 +2991,7 @@ Set<int> missedAnswerLetters(String typed, String answer) {
   final got = [
     for (final rune in typed.runes)
       if (!_ignoredInTyped.hasMatch(String.fromCharCode(rune)))
-        _foldAccents(_foldWidth(String.fromCharCode(rune)).toLowerCase()),
+        foldAccents(_foldWidth(String.fromCharCode(rune)).toLowerCase()),
   ];
   final n = parts.fold(0, (sum, part) => sum + part.length);
   if (n > typedDiffMaxLength || got.length > typedDiffMaxLength) {
@@ -3105,6 +3156,41 @@ Iterable<MyWord> _wordsWithMeaning(
     _askOrder(words, dueIds, random, plays)
         .where((w) => w.word.trim().isNotEmpty && w.meaning.trim().isNotEmpty);
 
+/// [answer]를 눌러 적을 글자판: 답에 든 글자와, 다른 단어에서 가져온 글자를 섞은
+/// 것(손님 눈 목록 45 '구3', 12-27). 일본어·중국어 자판이 없는 폰은 스펠링 쓰기에서
+/// '모르겠어요'밖에 누를 수 없었다. 영문 자판으로 적을 수 있으면 빈 목록이다.
+///
+/// 같은 글자는 한 번만 나온다. 섞는 글자는 넷 이상, 모두 합쳐 여덟 이상으로 맞춘다.
+List<String> spellingLetters(
+  String answer,
+  List<String> others,
+  Random random,
+) {
+  if (typedWithLatinKeys(answer)) return const [];
+  Iterable<String> lettersOf(String text) => text.runes
+      .map(String.fromCharCode)
+      .where((letter) => !_ignoredInTyped.hasMatch(letter));
+  final own = {...lettersOf(answer)};
+  final all = {...own};
+  final want = max(8, own.length + 4);
+  // 모은 단어가 수천 개여도 몇 개만 뽑아 본다.
+  for (var i = 0; i < 60 && all.length < want && others.isNotEmpty; i++) {
+    final other = lettersOf(others[random.nextInt(others.length)])
+        .where((letter) => !typedWithLatinKeys(letter))
+        .toList();
+    if (other.isNotEmpty) all.add(other[random.nextInt(other.length)]);
+  }
+  // 모은 단어가 적으면 흔한 글자로 채운다.
+  final common = _kana.hasMatch(answer) ? 'かしたいのとりん' : '人大一日上下学生';
+  for (final letter in lettersOf(common)) {
+    if (all.length >= want) break;
+    all.add(letter);
+  }
+  return all.toList()..shuffle(random);
+}
+
+final RegExp _kana = RegExp('[\u3041-\u30FF]');
+
 /// 스펠링 쓰기 문제들: 뜻을 보여 주고 단어를 철자대로 적게 한다.
 ///
 /// 뜻이 겹치는 다른 단어를 적어도 맞다 - '깨지기 쉬운'을 보고 fragile을
@@ -3124,6 +3210,10 @@ List<WordTypingQuestion> buildSpellingQuestions({
   late final partsOfOthers = [
     for (final other in others) meaningParts(other.meaning),
   ];
+  late final kindsOfOthers = [
+    for (final other in others) _partKinds(other.meaning),
+  ];
+  final textsOfOthers = [for (final other in others) other.word];
   return [
     for (final word
         in _wordsWithMeaning(words, dueIds, random ?? Random(), plays)
@@ -3134,6 +3224,8 @@ List<WordTypingQuestion> buildSpellingQuestions({
         answer: word.word.trim(),
         say: wordGameSpokenText(word.word),
         alsoAccepted: _othersSharingMeaning(word, others, partsOfOthers),
+        alike: _othersAlike(word, others, kindsOfOthers),
+        letters: spellingLetters(word.word, textsOfOthers, Random()),
       ),
   ];
 }
@@ -3198,6 +3290,27 @@ List<String> _othersSharingMeaning(
   ];
 }
 
+/// [word]와 뜻이 비슷한 다른 단어들의 글: 끝만 다른 뜻으로 모은 것
+/// ([_meaningsSoundAlike])과 유의어로 적어 둔 것(어느 쪽에 적었든).
+/// [kindsOfOthers]는 [others]와 같은 차례로 미리 나눠 둔 [_partKinds]다.
+List<String> _othersAlike(
+  MyWord word,
+  List<MyWord> others,
+  List<Map<String, WordMeaningKind>> kindsOfOthers,
+) {
+  final mine = _partKinds(word.meaning);
+  return [
+    for (final one in word.synonyms)
+      if (one.trim().isNotEmpty) one.trim(),
+    for (var i = 0; i < others.length; i++)
+      if (others[i].id != word.id &&
+          others[i].word.trim().isNotEmpty &&
+          (_listsAsSynonym(others[i], word.word) ||
+              _meaningsSoundAlike(mine, kindsOfOthers[i])))
+        others[i].word.trim(),
+  ];
+}
+
 /// 뜻 그대로 쓰기 문제들: 단어를 보여 주고 적어 둔 뜻을 그대로 적게 한다.
 ///
 /// 글이 같은 단어를 뜻만 달리 두 번 모았으면 어느 쪽 뜻을 적어도 맞다.
@@ -3223,7 +3336,7 @@ List<WordTypingQuestion> buildMeaningTypingQuestions({
       WordTypingQuestion(
         wordId: word.id,
         prompt: word.word.trim(),
-        answer: word.meaning.trim(),
+        answer: tidyMeaningList(word.meaning.trim()),
         hint: wordGamePronunciationHint(word),
         say: wordGameSpokenText(word.word),
         alsoAccepted: _otherMeaningsOf(word, others, keysOfOthers),
@@ -3235,7 +3348,8 @@ List<WordTypingQuestion> buildMeaningTypingQuestions({
 /// 적은 뜻 [typed]가 뜻 글 [meaning]의 낱뜻 몇 개로만 되어 있는지(2026-12-14).
 /// 쉼표 따위로 나눠 적은 조각마다 [meaning]의 낱뜻(덧말·틀 표시를 뺀 꼴도)과
 /// 같거나, 끝만 다른 꼴([koreanMeaningRoots] - '크다'와 '큰')이어야 한다.
-/// 낱뜻 하나만 적어도 맞다. 적은 것이 없으면 아니다. 끝만 다른 꼴은 거친
+/// 낱뜻 하나만 적어도 맞고, 쉼표 없이 이어 적어도('가다 떠나다') 맞다. 적은
+/// 것이 없으면 아니다. 끝만 다른 꼴은 거친
 /// 규칙이라 앞부분이 같은 다른 말('사다'에 '산')도 받는다.
 bool typedMeaningPartFits(String typed, String meaning) {
   final pieces = meaningParts(typed);
@@ -3247,11 +3361,18 @@ bool typedMeaningPartFits(String typed, String meaning) {
   final roots = {for (final part in parts) ...koreanMeaningRoots(part)};
   return pieces.every((piece) =>
       parts.contains(piece) ||
+      _madeOfSome(piece, parts) ||
       (_hangulSyllable.hasMatch(piece) &&
           // 끝을 떼지 않은 앞부분만 적은 것('하다'에 '하')은 아니다.
           !koreanMeaningRoots(piece).contains(piece) &&
           koreanMeaningRoots(piece).any(roots.contains)));
 }
+
+/// [text]가 [parts] 가운데 몇 개를 한 번씩만 이어 붙인 글인지.
+bool _madeOfSome(String text, Set<String> parts) => parts.any((part) =>
+    text.startsWith(part) &&
+    (text.length == part.length ||
+        _madeOfSome(text.substring(part.length), {...parts}..remove(part))));
 
 final RegExp _hangulSyllable = RegExp('[가-힣]');
 

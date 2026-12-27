@@ -5,6 +5,7 @@ import 'package:parrokit/data/models/comment.dart';
 import 'package:parrokit/features/community/board/presentation/widgets/board_comment_item.dart';
 import 'package:parrokit/features/community/board/presentation/widgets/board_comments_empty_state.dart';
 import 'package:parrokit/features/community/shared/presentation/comment_threads.dart';
+import 'package:parrokit/features/community/shared/presentation/widgets/comments_load_failed.dart';
 import 'package:parrokit/features/community/shell/presentation/providers/community_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
@@ -31,6 +32,8 @@ class BoardCommentsSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final failed = context
+        .select<CommunityProvider, bool>((p) => p.commentsFailedIn(postId));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -40,12 +43,14 @@ class BoardCommentsSection extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(18, 18, 28, 0),
           child: Text(
-            '댓글 ${comments.length}',
+            failed ? '댓글' : '댓글 ${comments.length}',
             style: context.texts.titleLarge
                 .copyWith(color: context.tokens.textTertiary),
           ),
         ),
-        if (comments.isEmpty) ...[
+        if (failed) ...[
+          CommentsLoadFailed(postId: postId),
+        ] else if (comments.isEmpty) ...[
           BoardCommentsEmptyState(onTap: onFocusCommentInput),
         ] else ...[
           const SizedBox(height: 8),
@@ -93,7 +98,7 @@ class BoardCommentsSection extends StatelessWidget {
             .toggleCommentLike(postId, comment.id, user.id);
       },
       onReply: () {
-        context.read<CommunityProvider>().setReplyingTo(comment);
+        context.read<CommunityProvider>().setReplyingTo(postId, comment);
         onFocusCommentInput();
       },
       onMore: () => onCommentMore(comment),

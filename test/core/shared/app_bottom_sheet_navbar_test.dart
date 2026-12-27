@@ -31,6 +31,37 @@ void main() {
     expect(openAppSheetCount.value, 0);
   });
 
+  // Flutter 기본값은 시트를 화면의 9/16에서 자른다. 폭 360·높이 640 폰에서
+  // 연습 알림의 '닫기'가 화면 밖으로 나갔다(안드로이드 점검 193번).
+  testWidgets('낮은 화면에서도 fullHeight: false 시트가 내용 높이만큼 뜬다', (tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    late BuildContext ctx;
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(builder: (context) {
+        ctx = context;
+        return const Scaffold(body: SizedBox());
+      }),
+    ));
+    showAppSheet<void>(
+      context: ctx,
+      fullHeight: false,
+      builder: (_) => const Column(mainAxisSize: MainAxisSize.min, children: [
+        SizedBox(height: 400),
+        SizedBox(height: 50, child: Text('닫기')),
+      ]),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(tester.getRect(find.text('닫기')).bottom, lessThanOrEqualTo(640));
+    // 내용보다 크게 뜨지도 않는다.
+    expect(tester.getSize(find.byType(BottomSheet)).height, lessThan(520));
+
+    Navigator.of(ctx).pop();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('공통 시트를 안 쓰는 곳도 withNavBarHiddenForSheet로 같이 숨긴다',
       (tester) async {
     late BuildContext ctx;

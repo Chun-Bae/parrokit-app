@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:parrokit/features/community/shared/presentation/widgets/community_avatar.dart';
+import 'package:parrokit/core/shared/utils/nickname_rule.dart';
 import 'package:parrokit/core/shared/theme/app_spacing.dart';
 import 'package:parrokit/core/shared/widgets/app_empty_state.dart';
+import 'package:parrokit/core/shared/widgets/load_failed_state.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/features/community/block/presentation/providers/block_provider.dart';
@@ -147,12 +150,19 @@ class _BlockedUsersScreenState extends State<BlockedUsersScreen> {
                       blockProvider.blockedUsers.isEmpty
                   ? const Center(child: CircularProgressIndicator())
                   : blockProvider.blockedUsers.isEmpty
-                      // 다른 목록 화면과 같은 빈 화면 모양을 쓴다.
-                      ? const AppEmptyState(
-                          icon: Icons.block_rounded,
-                          title: '아직 차단한 사용자가 없어요.',
-                          description: '차단하면 그 사람의 글과 댓글이 보이지 않아요.',
-                        )
+                      ? (blockProvider.loadFailed
+                          ? LoadFailedState(
+                              offline: blockProvider.loadFailedOffline,
+                              onRetry: () => context
+                                  .read<BlockProvider>()
+                                  .loadBlockedUsers(),
+                            )
+                          // 다른 목록 화면과 같은 빈 화면 모양을 쓴다.
+                          : const AppEmptyState(
+                              icon: Icons.block_rounded,
+                              title: '아직 차단한 사용자가 없어요.',
+                              description: '차단하면 그 사람의 $blockHidesText',
+                            ))
                       : RefreshIndicator(
                           onRefresh: () =>
                               context.read<BlockProvider>().loadBlockedUsers(),
@@ -165,20 +175,16 @@ class _BlockedUsersScreenState extends State<BlockedUsersScreen> {
                               final user = blockProvider.blockedUsers[index];
                               return ListTile(
                                 contentPadding: EdgeInsets.zero,
-                                leading: CircleAvatar(
+                                leading: CommunityAvatar(
+                                  photoUrl: user.photoUrl,
                                   backgroundColor:
                                       colorScheme.surfaceContainerHighest,
-                                  backgroundImage: user.photoUrl != null &&
-                                          user.photoUrl!.isNotEmpty
-                                      ? NetworkImage(user.photoUrl!)
-                                      : null,
-                                  child: user.photoUrl == null ||
-                                          user.photoUrl!.isEmpty
-                                      ? const Icon(Icons.person)
-                                      : null,
                                 ),
                                 title: Text(
-                                    user.displayName ?? commentUnknownNickname),
+                                    shownName(user.displayName,
+                                        commentUnknownNickname),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis),
                                 trailing: TextButton(
                                   onPressed: blockProvider.isLoading
                                       ? null

@@ -18,6 +18,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
+import 'package:parrokit/core/shared/widgets/keyboard_focus_ring.dart';
 
 /// 편집 가능한 사용자 아바타.
 class EditableAvatar extends StatelessWidget {
@@ -41,89 +42,110 @@ class EditableAvatar extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
 
-    return GestureDetector(
-      onTap: () async {
-        if (onSelected == null) return;
-
-        final hasPhoto = photoUrl != null && photoUrl!.isNotEmpty;
-
-        final choice = await showAppSheet<int>(
-          context: context,
-          builder: (context) => SafeArea(
-            child: Wrap(
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.photo_library),
-                  title: const Text('사진에서 고르기'),
-                  onTap: () => Navigator.pop(context, 1),
-                ),
-                if (hasPhoto)
-                  ListTile(
-                    leading: Icon(Icons.delete_outline,
-                        color: context.tokens.danger),
-                    title: Text('지금 사진 지우기',
-                        style: TextStyle(color: context.tokens.danger)),
-                    onTap: () => Navigator.pop(context, 2),
-                  ),
-              ],
-            ),
-          ),
-        );
-
-        if (choice == 1) {
-          final picker = ImagePicker();
-          final pickedFile = await picker.pickImage(
-              source: ImageSource.gallery, imageQuality: 80);
-          if (pickedFile != null) {
-            onSelected!(pickedFile.path); // 로컬 파일 경로 리턴
-          }
-        } else if (choice == 2) {
-          onSelected!(''); // 삭제(초기화)를 의미하는 빈 문자열 리턴
-        }
-      },
-      child: Stack(
-        children: [
-          Container(
-            width: size,
-            height: size,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: cs.surfaceContainerHighest,
-              border: Border.all(
-                color: cs.outlineVariant,
-                width: 1,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: ClipOval(
-              child: _buildAvatar(photoUrl, cs),
-            ),
-          ),
-          Positioned(
-            right: 0,
-            bottom: 0,
-            child: Container(
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: cs.primary,
-                shape: BoxShape.circle,
-                border: Border.all(color: cs.surface, width: 2),
-              ),
-              child: Icon(
-                Icons.edit_rounded,
-                size: 12,
-                color: cs.onPrimary,
-              ),
-            ),
-          ),
-        ],
+    // 전에는 이름 없는 `GestureDetector`였다. 자판 초점을 받지 못해 Tab이 뒤로와
+    // 완료 사이만 오갔고(사진을 바꿀 수 없었다), 화면 읽기로는 이름이 없는
+    // 단추였다(손님 눈 목록 17 '제', 12-25 에뮬레이터). 손가락으로 누를 때의
+    // 모습은 그대로다.
+    return Semantics(
+      button: true,
+      label: '프로필 사진 바꾸기',
+      child: KeyboardFocusRing(
+        borderRadius: BorderRadius.circular(size),
+        outset: 4,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          splashFactory: NoSplash.splashFactory,
+          overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+          onTap: onSelected == null ? null : () => _choose(context),
+          child: _avatar(context, cs),
+        ),
       ),
+    );
+  }
+
+  Future<void> _choose(BuildContext context) async {
+    final hasPhoto = photoUrl != null && photoUrl!.isNotEmpty;
+
+    final choice = await showAppSheet<int>(
+      context: context,
+      scrolls: true,
+      builder: (context) => SafeArea(
+        child: Wrap(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_library),
+              title: const Text('사진에서 고르기'),
+              onTap: () => Navigator.pop(context, 1),
+            ),
+            if (hasPhoto)
+              ListTile(
+                leading:
+                    Icon(Icons.delete_outline, color: context.tokens.danger),
+                title: Text('지금 사진 지우기',
+                    style: TextStyle(color: context.tokens.danger)),
+                onTap: () => Navigator.pop(context, 2),
+              ),
+          ],
+        ),
+      ),
+    );
+
+    if (choice == 1) {
+      final picker = ImagePicker();
+      // 원 하나에 들어갈 사진이다. 원본 크기로 올리면 목록마다 큰 사진을 받는다.
+      final pickedFile = await picker.pickImage(
+          source: ImageSource.gallery, maxWidth: 1024, imageQuality: 80);
+      if (pickedFile != null) {
+        onSelected!(pickedFile.path); // 로컬 파일 경로 리턴
+      }
+    } else if (choice == 2) {
+      onSelected!(''); // 삭제(초기화)를 의미하는 빈 문자열 리턴
+    }
+  }
+
+  Widget _avatar(BuildContext context, ColorScheme cs) {
+    return Stack(
+      children: [
+        Container(
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: cs.surfaceContainerHighest,
+            border: Border.all(
+              color: cs.outlineVariant,
+              width: 1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.05),
+                blurRadius: 10,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: ClipOval(
+            child: _buildAvatar(photoUrl, cs),
+          ),
+        ),
+        Positioned(
+          right: 0,
+          bottom: 0,
+          child: Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: cs.primary,
+              shape: BoxShape.circle,
+              border: Border.all(color: cs.surface, width: 2),
+            ),
+            child: Icon(
+              Icons.edit_rounded,
+              size: 12,
+              color: cs.onPrimary,
+            ),
+          ),
+        ),
+      ],
     );
   }
 

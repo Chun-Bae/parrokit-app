@@ -16,7 +16,9 @@ import 'package:parrokit/core/state/provider/clip_provider.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/features/community/shell/presentation/providers/community_provider.dart';
 import 'package:parrokit/features/settings/more/presentation/sections/logout_section.dart';
+import 'package:parrokit/features/auth/sign_in_way.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// 부른 차례를 한 줄에 적는다.
 final _calls = <String>[];
@@ -66,8 +68,10 @@ class _User extends ChangeNotifier implements UserProvider {
 
 void main() {
   late _User user;
+  String? way;
 
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     _calls.clear();
     user = _User();
   });
@@ -78,8 +82,8 @@ void main() {
       routes: [
         GoRoute(
           path: '/more',
-          builder: (_, __) =>
-              const Scaffold(body: Center(child: LogoutSection())),
+          builder: (_, __) => Scaffold(
+              body: Center(child: LogoutSection(socialName: () => way))),
         ),
         GoRoute(
           path: AppRoutes.signInFullPath,
@@ -138,6 +142,18 @@ void main() {
     ]);
     expect(find.text('로그아웃했어요.'), findsOneWidget);
     expect(find.text('로그인 화면'), findsOneWidget);
+    expect(await loadLastSignInWay(), '이메일');
+  });
+
+  testWidgets('카카오로 들어온 사람이면 그 이름을 남긴다', (tester) async {
+    way = '카카오';
+    await pump(tester);
+    await tapLogout(tester);
+    await tester.tap(find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.widgetWithText(TextButton, '로그아웃')));
+    await tester.pumpAndSettle();
+    expect(await loadLastSignInWay(), '카카오');
   });
 
   testWidgets('로그아웃이 안 되면 그 자리에 두고 다시 하라고 알린다', (tester) async {

@@ -51,4 +51,16 @@ void main() {
     // 남은 시간이 끝나기 전에 화면을 내려 둔다(1초 알림을 멈춘다).
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  // 시계가 하루 빠를 때 광고를 보고 시계를 바로잡은 사람(손님 눈 목록 32 '즈2').
+  testWidgets('마지막으로 본 때가 앞날이면 하루를 기다리게 하지 않는다', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'ad_reward_last_time':
+          DateTime.now().add(const Duration(days: 1)).millisecondsSinceEpoch,
+    });
+    await show(tester);
+
+    expect(find.textContaining('후 가능'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

@@ -28,8 +28,8 @@ void main() {
 
   test('목소리 미리듣기', () {
     expectClaimBeforePlay(
-      'lib/features/content-studio/tts/presentation/widgets/tts_voice_selection_sheet.dart',
-      'await _previewPlayer.play()',
+      'lib/features/content-studio/tts/presentation/voice_sample.dart',
+      'unawaited(player.play())',
     );
   });
 }

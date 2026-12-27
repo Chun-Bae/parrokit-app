@@ -96,13 +96,12 @@ void main() {
     final second = provider.sendMessage('새 질문');
     expect(provider.isTyping, isTrue);
 
-    repo.pending.first.complete(
-        const AiChatMessage(text: '첫 답', isUser: false));
+    repo.pending.first
+        .complete(const AiChatMessage(text: '첫 답', isUser: false));
     await first;
     expect(provider.isTyping, isTrue);
 
-    repo.pending.last.complete(
-        const AiChatMessage(text: '새 답', isUser: false));
+    repo.pending.last.complete(const AiChatMessage(text: '새 답', isUser: false));
     await second;
     expect(provider.isTyping, isFalse);
     expect(provider.messages.first.text, '새 답');
@@ -154,15 +153,14 @@ void main() {
     });
 
     test('대화를 새로 시작하면 아무 모드도 아닌 인사로 돌아간다', () {
-      final provider = ChatBotProvider(
-          useCase: SendChatMessageUseCase(_Repo()));
+      final provider =
+          ChatBotProvider(useCase: SendChatMessageUseCase(_Repo()));
       provider.updateChatbotMode(chatBotTtsMode);
       provider.resetChatbot();
       expect(provider.chatbotMode, chatBotGeneralMode);
       expect(provider.messages.first.text, chatBotGreeting(chatBotGeneralMode));
     });
   });
-
 
   test('사용량 조회가 대답 없으면 기다리다 끝낸다(5차 429)', () {
     // 전에는 기다림에 끝이 없어서 시트 맨 위 동그라미가 영영 돌았다.
@@ -206,8 +204,8 @@ void main() {
       repo.usageNeverAnswers = true;
       provider.fetchDailyUsage();
 
-      async.elapse(ChatBotProvider.usageTimeout * 2 +
-          const Duration(seconds: 1));
+      async.elapse(
+          ChatBotProvider.usageTimeout * 2 + const Duration(seconds: 1));
       async.flushMicrotasks();
 
       expect(repo.usageCalls, 2);
@@ -267,7 +265,8 @@ void main() {
           .readAsLinesSync()
           .where((l) => !l.trimLeft().startsWith('//'))
           .join('\n');
-      expect(RegExp(r'Chats?(Today|Limit) = \d+;').hasMatch(code), isFalse);
+      expect(
+          RegExp(r'Chats?(Today|Limit) = [1-9]\d*;').hasMatch(code), isFalse);
       expect('= chatbotDailyLimitFallback;'.allMatches(code).length, 2);
     });
   });

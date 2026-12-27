@@ -19,9 +19,12 @@ import 'package:video_player/video_player.dart';
 
 /// 멈춤·자리 옮기기만 적는 플레이어.
 class _Player implements VideoPlayerController {
-  _Player(Duration duration)
+  _Player(Duration duration, {Size size = Size.zero, this.playerId = 1})
       : value = VideoPlayerValue(
-            duration: duration, position: Duration.zero, isInitialized: true);
+            duration: duration,
+            position: Duration.zero,
+            size: size,
+            isInitialized: true);
 
   final calls = <String>[];
 
@@ -43,7 +46,7 @@ class _Player implements VideoPlayerController {
   @override
   void removeListener(VoidCallback listener) {}
   @override
-  int get playerId => 1;
+  final int playerId;
 
   @override
   dynamic noSuchMethod(Invocation i) =>
@@ -59,13 +62,19 @@ void main() {
       {Duration duration = const Duration(minutes: 1),
       List<SegmentFormData> segmentForms = const [],
       void Function(int index, int deltaMs)? onStartAdjusted,
-      void Function(int index, int deltaMs)? onEndAdjusted}) async {
+      void Function(int index, int deltaMs)? onEndAdjusted,
+      Size videoSize = Size.zero,
+      ValueNotifier<int?>? segmentToShow,
+      bool playing = false}) async {
     // 조작 줄이 소수 초('3.5초 전')면 좁은 폭에서 넘친다(테스트 글꼴 기준,
     // 반복 467). 그 넘침은 결정 거리로 적고 여기서는 넓게 띄운다.
     tester.view.physicalSize = const Size(600, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final player = _Player(duration);
+    // 아직 안 만든 번호면 VideoPlayer가 빈 칸만 그린다(가짜 플랫폼이 필요 없다).
+    final player = _Player(duration,
+        size: videoSize,
+        playerId: playing ? VideoPlayerController.kUninitializedPlayerId : 1);
     await tester.pumpWidget(MaterialApp(
       theme: AppTheme.light,
       scaffoldMessengerKey: scaffoldMessengerKey,
@@ -75,11 +84,13 @@ void main() {
           onReplace: () {},
           onPickFromPhotos: () {},
           onRemove: () => removed++,
-          isPlayingInline: false,
+          isPlayingInline: playing,
           playerController: player,
           onPlayInline: () {},
           onToggleInline: () {},
           onStopInline: () {},
+          segmentsWidget: const Text('줄 칸'),
+          segmentToShow: segmentToShow,
           segmentForms: segmentForms,
           onOverlayStartAdjusted: onStartAdjusted,
           onOverlayEndAdjusted: onEndAdjusted,
@@ -99,6 +110,26 @@ void main() {
         find.ancestor(of: find.text(text), matching: find.byType(Column)).first;
     await tester.tap(find.descendant(of: column, matching: find.byType(Icon)));
     await tester.pump(const Duration(milliseconds: 300));
+  }
+
+  // 재생을 누르면 영상 칸이 영상 비율로 바뀌어, 세로 영상이 화면을 다 차지하고
+  // 일시 정지·A·B 단추를 화면 밖으로 밀어냈다(손님 눈 목록 26 허2, 12-25).
+  for (final size in const [Size(720, 1280), Size(1280, 720), Size.zero]) {
+    testWidgets('$size 파일을 재생해도 조작 단추가 제자리에 있다', (tester) async {
+      await pump(tester, videoSize: size);
+      final before = tester.getTopLeft(find.text('확대'));
+      await pump(tester, videoSize: size, playing: true);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.text('확대')), before);
+
+      // 소리만 있는 파일은 그림 칸 대신 전과 같은 그림표를 둔다.
+      if (size.isEmpty) {
+        expect(find.byType(VideoPlayer), findsNothing);
+      } else {
+        expect(tester.getSize(find.byType(VideoPlayer)).aspectRatio,
+            closeTo(size.aspectRatio, .01));
+      }
+    });
   }
 
   group('파형 확대·축소', () {
@@ -356,5 +387,47 @@ void main() {
     await tester.tap(find.byIcon(Icons.tune_rounded));
     await tester.pumpAndSettle();
     expect(find.text('구간 목록'), findsOneWidget);
+  });
+
+  // 전에는 손잡이를 끌어야만 영상이 접히고 펴졌다(손님 눈 목록 32 '으2').
+  testWidgets('손잡이를 눌러도 영상이 접히고, 다시 누르면 펴진다', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await pump(tester);
+    final video = find.byIcon(Icons.video_file_rounded);
+    expect(video, findsOneWidget);
+
+    await tester.tap(find.bySemanticsLabel('영상 접기'));
+    await tester.pumpAndSettle();
+    expect(video, findsNothing);
+
+    await tester.tap(find.bySemanticsLabel('영상 펴기'));
+    await tester.pumpAndSettle();
+    expect(video, findsOneWidget);
+    semantics.dispose();
+  });
+
+  // 저장을 막은 구간을 눌렀는데 구간 목록이 접혀 있으면 아무 일도 없어 보인다
+  // (손님 눈 목록 29 '무2', 12-26).
+  testWidgets('구간을 보여 달라고 하면 접어 둔 구간 목록을 편다', (tester) async {
+    final asked = ValueNotifier<int?>(null);
+    addTearDown(asked.dispose);
+    await pump(tester, segmentToShow: asked);
+    Future<void> tap(Finder what) async {
+      await tester.tap(what);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('구간 목록'));
+    expect(find.text('줄 칸'), findsNothing);
+    asked.value = 3;
+    await tester.pumpAndSettle();
+    expect(find.text('줄 칸'), findsOneWidget);
+
+    asked.value = null;
+    await tap(find.byIcon(Icons.tune_rounded));
+    expect(find.text('줄 칸'), findsNothing);
+    asked.value = 3;
+    await tester.pumpAndSettle();
+    expect(find.text('줄 칸'), findsOneWidget);
   });
 }

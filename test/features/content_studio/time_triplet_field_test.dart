@@ -9,8 +9,7 @@ List<String> _fieldTexts(WidgetTester tester) => tester
     .toList();
 
 void main() {
-  testWidgets('시각 칸은 자리를 채워 보여서 0.05초가 0.5초로 읽히지 않는다',
-      (tester) async {
+  testWidgets('시각 칸은 자리를 채워 보여서 0.05초가 0.5초로 읽히지 않는다', (tester) async {
     final target = TextEditingController(text: '00:00.050');
     addTearDown(target.dispose);
     await tester.pumpWidget(MaterialApp(
@@ -44,6 +43,39 @@ void main() {
     await tester.pump();
     expect(target.text, '00:05.000');
     expect(_fieldTexts(tester)[1], '5');
+  });
+
+  testWidgets("자판의 '다음'은 분·초·밀리초로 가고, 끝에서 자판을 닫는다", (tester) async {
+    final target = TextEditingController(text: '00:00.000');
+    addTearDown(target.dispose);
+    var committed = 0;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: TimeTripletField(
+            label: 'B',
+            target: target,
+            showGuide: false,
+            onCommitted: () => committed++),
+      ),
+    ));
+    int focused() => tester
+        .widgetList<TextField>(find.byType(TextField))
+        .toList()
+        .indexWhere((f) => f.focusNode!.hasFocus);
+    await tester.tap(find.byType(TextField).first);
+    await tester.pump();
+    for (final next in [1, 2]) {
+      await tester.testTextInput.receiveAction(TextInputAction.next);
+      await tester.pump();
+      expect(focused(), next);
+    }
+    expect(committed, 0, reason: '치는 도중에는 앞뒤와 맞추지 않는다');
+    await tester.enterText(find.byType(TextField).last, '250');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(focused(), -1);
+    expect(target.text, '00:00.250');
+    expect(committed, 1);
   });
 
   test('자동 보정 안내는 고친 이유를 말한다', () {

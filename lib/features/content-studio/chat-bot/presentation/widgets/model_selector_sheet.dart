@@ -16,6 +16,7 @@ void showModelSelectorBottomSheet(
 
   showAppSheet(
     context: context,
+    scrolls: true,
     builder: (context) {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
@@ -132,103 +133,107 @@ class ModelOptionCard extends StatelessWidget {
 
     return Opacity(
       opacity: locked ? 0.5 : 1.0,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: cardBg,
+      child: Semantics(
+          button: true,
+          selected: isSelected,
+          child: InkWell(
+            onTap: onTap,
             borderRadius: BorderRadius.circular(AppRadius.lg),
-            border: Border.all(
-              color: borderColor,
-              width: isSelected ? 2.0 : 1.0,
-            ),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(AppRadius.lg),
+                border: Border.all(
+                  color: borderColor,
+                  width: isSelected ? 2.0 : 1.0,
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        Row(
+                          children: [
+                            Text(
+                              title,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w900,
+                                color: isSelected
+                                    ? (isDark
+                                        ? context.tokens.textPrimary
+                                        : accentColor)
+                                    : null,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            // 특성 칩
+                            if (locked)
+                              FeatureChip(label: '유료 플랜 전용', isDark: isDark)
+                            else ...[
+                              FeatureChip(label: speedText, isDark: isDark),
+                              const SizedBox(width: 4),
+                              FeatureChip(label: costText, isDark: isDark),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 8),
                         Text(
-                          title,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w900,
-                            color: isSelected
-                                ? (isDark
-                                    ? context.tokens.textPrimary
-                                    : accentColor)
-                                : null,
+                          description,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: context.tokens.textSecondary,
+                            height: 1.35,
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        // 특성 칩
-                        if (locked)
-                          FeatureChip(label: '유료 플랜 전용', isDark: isDark)
-                        else ...[
-                          FeatureChip(label: speedText, isDark: isDark),
-                          const SizedBox(width: 4),
-                          FeatureChip(label: costText, isDark: isDark),
+                        if (locked && lockedReason != null) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            lockedReason!,
+                            key: const ValueKey('model-locked-reason'),
+                            style: theme.textTheme.bodySmall
+                                ?.copyWith(color: theme.colorScheme.error),
+                          ),
                         ],
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      description,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: context.tokens.textSecondary,
-                        height: 1.35,
-                      ),
-                    ),
-                    if (locked && lockedReason != null) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        lockedReason!,
-                        key: const ValueKey('model-locked-reason'),
-                        style: theme.textTheme.bodySmall
-                            ?.copyWith(color: theme.colorScheme.error),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              locked
-                  ? Icon(
-                      Icons.lock_rounded,
-                      size: 20,
-                      color: context.tokens.textDisabled,
-                    )
-                  : Container(
-                      width: 20,
-                      height: 20,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: isSelected ? accentColor : Colors.transparent,
-                        border: Border.all(
-                          color: isSelected
-                              ? accentColor
-                              : (context.tokens.textDisabled),
-                          width: 2,
+                  ),
+                  const SizedBox(width: 12),
+                  locked
+                      ? Icon(
+                          Icons.lock_rounded,
+                          size: 20,
+                          color: context.tokens.textDisabled,
+                        )
+                      : Container(
+                          width: 20,
+                          height: 20,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color:
+                                isSelected ? accentColor : Colors.transparent,
+                            border: Border.all(
+                              color: isSelected
+                                  ? accentColor
+                                  : (context.tokens.textDisabled),
+                              width: 2,
+                            ),
+                          ),
+                          child: isSelected
+                              ? const Icon(
+                                  Icons.check,
+                                  color: Colors.white,
+                                  size: 12,
+                                )
+                              : null,
                         ),
-                      ),
-                      child: isSelected
-                          ? const Icon(
-                              Icons.check,
-                              color: Colors.white,
-                              size: 12,
-                            )
-                          : null,
-                    ),
-            ],
-          ),
-        ),
-      ),
+                ],
+              ),
+            ),
+          )),
     );
   }
 }

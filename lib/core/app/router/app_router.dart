@@ -28,6 +28,7 @@ import 'package:parrokit/features/home/dashboard/presentation/learning_hub_scree
 import 'package:parrokit/features/community/shell/presentation/community_shell_screen.dart';
 import 'package:parrokit/features/community/board/presentation/board_view_screen.dart';
 import 'package:parrokit/features/community/board/presentation/board_write_screen.dart';
+import 'package:parrokit/features/community/question/domain/question_about.dart';
 import 'package:parrokit/features/community/question/presentation/question_write_screen.dart';
 import 'package:parrokit/features/community/question/presentation/question_view_screen.dart';
 import 'package:parrokit/features/community/vote/presentation/vote_write_screen.dart';
@@ -44,6 +45,8 @@ import 'package:parrokit/features/settings/more/presentation/profile_edit_screen
 import 'package:parrokit/features/content-studio/captioning/presentation/screens/captioning_screen.dart';
 import 'package:parrokit/features/collection/clip/player/presentation/clip_player_screen.dart';
 import 'package:parrokit/features/content-studio/hub/presentation/content_studio_hub_screen.dart';
+
+import 'package:parrokit/core/shared/widgets/second_tap_guard.dart';
 
 // Router 관련
 import 'app_routes.dart';
@@ -69,6 +72,7 @@ GoRouter buildAppRouter({
 }) {
   return GoRouter(
     navigatorKey: rootNavigatorKey,
+    observers: [SecondTapObserver()],
     // 배포 빌드에서는 끈다. 켜 두면 이동할 때마다 경로를 기기 로그에 찍는데,
     // 글 id·클립 id 같은 값이 그대로 섞여 나간다.
     debugLogDiagnostics: !kReleaseMode,
@@ -94,7 +98,12 @@ GoRouter buildAppRouter({
       GoRoute(
         path: AppRoutes.communityQuestionWritePath,
         name: AppRoutes.communityQuestionWrite,
-        builder: (context, state) => const QuestionWriteScreen(),
+        builder: (context, state) => QuestionWriteScreen(
+          about: switch (state.extra) {
+            final QuestionAbout about => about,
+            _ => null,
+          },
+        ),
       ),
       GoRoute(
         path: AppRoutes.communityVoteWritePath,
@@ -304,7 +313,8 @@ GoRoute get _authRoute => GoRoute(
           name: AppRoutes.findPw,
           pageBuilder: (context, state) => NoTransitionPage(
             name: AppRoutes.findPw,
-            child: const FindPwScreen(),
+            // 이메일은 주소에 싣지 않고 따로 넘긴다.
+            child: FindPwScreen(initialEmail: state.extra as String? ?? ''),
           ),
         ),
       ],
@@ -315,6 +325,7 @@ GoRoute get _authRoute => GoRoute(
 // ─────────────────────────────────────────────────────────────────────────────
 
 ShellRoute get _shellRoute => ShellRoute(
+      observers: [SecondTapObserver()],
       builder: (context, state, child) => AppShell(child: child),
       routes: [
         // Dashboard
@@ -469,6 +480,8 @@ ShellRoute get _shellRoute => ShellRoute(
                   clipId: clipId,
                   initialCollectionName:
                       state.uri.queryParameters[AppRoutes.collectionNameQuery],
+                  initialSegment: int.tryParse(
+                      state.uri.queryParameters[AppRoutes.segmentQuery] ?? ''),
                 );
               },
             ),
@@ -482,7 +495,11 @@ ShellRoute get _shellRoute => ShellRoute(
                 if (clipId == null) {
                   return const BrokenLinkScreen();
                 }
-                return ClipPlayerScreen(clipId: clipId);
+                return ClipPlayerScreen(
+                  clipId: clipId,
+                  initialIndex: int.tryParse(
+                      state.uri.queryParameters[AppRoutes.segmentQuery] ?? ''),
+                );
               },
             ),
           ],

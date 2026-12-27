@@ -9,7 +9,7 @@
 //   `refreshThumb`나 `invalidateThumb`일 때만 다시 읽는다
 // - 랜덤 자막: 없으면 빈 목록, 10개까지 / 히어로: 자막이 있는 클립에서만, 없으면 null
 // - 읽는 중 다시 부르면 무시한다
-// - **지금 동작(결함 후보): 다른 계정의 서버 클립도 최근 목록·히어로에 나온다**(보관함과 달리 계정을 안 본다)
+// - 최근 본 클립은 지금 계정의 것만 나온다. 전체 보기(`fetchRecentClips`)는 쓰는 화면이 없어 가리지 않는다
 //
 // 실행: flutter test test/core/state/clip_activity_lists_test.dart
 import 'dart:typed_data';
@@ -24,6 +24,15 @@ import 'package:parrokit/data/local/app_database.dart';
 
 class _Repo implements ClipRepository {
   final thumbReads = <int>[];
+
+  /// 지금 로그인한 계정.
+  String? uid;
+
+  @override
+  Future<bool> isClipVisible(Clip clip) async =>
+      clip.ownerScope == ClipStorageConstants.ownerScopeDevice ||
+      (uid != null && clip.ownerKey == uid);
+
   @override
   Future<Uint8List?> loadThumbnailBytes(Clip clip) async {
     thumbReads.add(clip.id);
@@ -70,15 +79,6 @@ void main() {
             ownerKey: Value(ownerKey),
           ));
 
-  Future<void> addSegment(int clipId, String text) =>
-      db.into(db.segments).insert(SegmentsCompanion.insert(
-          clipId: clipId,
-          startMs: 0,
-          endMs: 100,
-          original: text,
-          pron: '',
-          trans: ''));
-
   group('저절로 따라오는 숫자·폴더', () {
     test('클립 수와 폴더(이름 차례, 클립 수, 저장 위치)', () async {
       final tree = await addCollection('나무', mode: 'server');
@@ -103,6 +103,56 @@ void main() {
       p.markHeaderIntroShown();
       expect(p.headerIntroShown, isTrue);
       expect(n, 1);
+    });
+  });
+
+  // 한 폰을 가족이 같이 쓰면 앞사람이 서버에 둔 클립의 그림과 제목이 뒷사람의
+  // 보관함 '최근 본 클립'에 그대로 보였다(손님 눈 목록 29 '두2', 12-26).
+  group('최근 본 클립은 지금 계정의 것만', () {
+    Future<void> settle() async {
+      for (var i = 0; i < 5; i++) {
+        await pumpEventQueue();
+      }
+    }
+
+    List<String?> titles() => [for (final r in p.recent6) r.$3];
+
+    test('다른 계정의 서버 클립은 빠지고, 그 계정으로 돌아오면 다시 보인다', () async {
+      final mine = await addClip('이 기기 클립');
+      final theirs = await addClip('엄마 클립',
+          mode: ClipStorageConstants.storageModeServer,
+          ownerScope: ClipStorageConstants.ownerScopeAppAccount,
+          ownerKey: 'mom');
+      repo.uid = 'mom';
+      await p.logRecent(mine);
+      await p.logRecent(theirs);
+      await settle();
+      expect(titles(), ['엄마 클립', '이 기기 클립']);
+
+      repo.uid = 'kid';
+      await p.refreshRecents();
+      expect(titles(), ['이 기기 클립']);
+
+      repo.uid = 'mom';
+      await p.refreshRecents();
+      expect(titles(), ['엄마 클립', '이 기기 클립']);
+    });
+
+    test('안 보이는 것이 앞에 많아도 내 것으로 여섯을 채운다', () async {
+      final ids = [for (var i = 0; i < 7; i++) await addClip('내 $i')];
+      for (final id in ids) {
+        await p.logRecent(id);
+      }
+      for (var i = 0; i < 6; i++) {
+        await p.logRecent(await addClip('엄마 $i',
+            mode: ClipStorageConstants.storageModeServer,
+            ownerScope: ClipStorageConstants.ownerScopeAppAccount,
+            ownerKey: 'mom'));
+      }
+      repo.uid = 'kid';
+      await settle();
+      await p.refreshRecents();
+      expect(titles(), ['내 6', '내 5', '내 4', '내 3', '내 2', '내 1']);
     });
   });
 
@@ -143,21 +193,6 @@ void main() {
 
     test('본 적 없으면 빈 목록', () async {
       expect(await p.fetchRecentClips(), isEmpty);
-    });
-  });
-
-  group('계정', () {
-    test('지금 동작(결함 후보): 다른 계정의 서버 클립도 최근 목록에 나온다', () async {
-      final other = await addClip('남의 것',
-          mode: ClipStorageConstants.storageModeServer,
-          ownerScope: ClipStorageConstants.ownerScopeAppAccount,
-          ownerKey: 'someone-else');
-      await addSegment(other, 'hi');
-      await p.logRecent(other);
-      await pumpEventQueue();
-      expect([for (final r in p.recent6) r.$3], ['남의 것']);
-      expect([for (final r in await p.fetchRecentClips()) r.$3], ['남의 것']);
-      expect(p.clipCount, 1);
     });
   });
 }

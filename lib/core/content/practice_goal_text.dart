@@ -42,7 +42,7 @@ const String dailyGoalDialogTitle = '오늘의 연습 목표';
 const String dailyGoalDialogQuestion = '하루에 몇 번 따라 말할까요?';
 
 /// 캘린더에서 날짜를 아직 안 눌렀을 때.
-const String practiceCalendarHint = '날짜를 누르면 그날 연습한 횟수를 볼 수 있어요.';
+const String practiceCalendarHint = '날짜를 누르면 그날 연습한 횟수와 문장을 볼 수 있어요.';
 
 /// 단어 복습이 세는 단위(사용자 요청). 따라 말하기의 '번'과 가른다.
 const String wordReviewCountUnit = '개';

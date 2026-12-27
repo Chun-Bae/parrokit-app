@@ -1,9 +1,16 @@
+import 'dart:async';
+
+import '../../data/services/subtitle_file_reader.dart';
+import '../../domain/utils/subtitle_file.dart';
+import '../../domain/utils/timecode_service.dart';
 import '../providers/mixins/edit_segment_mixin.dart';
 import 'package:flutter/material.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:video_player/video_player.dart';
 
+import '../models/edit_state.dart';
+import '../screens/subtitle_sync_screen.dart';
 import '../widgets/segment_card.dart';
 
 import '../providers/captioning_provider.dart';
@@ -24,13 +31,65 @@ class _SegmentsSectionState extends State<SegmentsSection> {
   final ScrollController _scrollCtrl = ScrollController();
   int _currentPage = 0;
 
+  /// 영상이 아직 준비되지 않아 그 줄로 못 옮겼는지.
+  bool _seekLater = false;
+
   @override
   void initState() {
     super.initState();
+    widget.vm.segmentToShow.addListener(_onAskedToShow);
+    final asked = _takeAsked();
+    if (asked == null) return;
+    _currentPage = asked;
+    _scrollToSelectedSegment(asked);
+    _seekTo(asked);
+  }
+
+  @override
+  void didUpdateWidget(SegmentsSection old) {
+    super.didUpdateWidget(old);
+    if (old.vm != widget.vm) {
+      old.vm.segmentToShow.removeListener(_onAskedToShow);
+      widget.vm.segmentToShow.addListener(_onAskedToShow);
+    }
+    if (_seekLater) _seekTo(_currentPage);
+  }
+
+  /// 보여 달라고 한 구간. 받았으면 비워서 다음에 같은 것을 또 청할 수 있게 한다.
+  int? _takeAsked() {
+    final asked = widget.vm.segmentToShow.value;
+    if (asked == null) return null;
+    widget.vm.segmentToShow.value = null;
+    return asked >= 0 && asked < widget.vm.segmentForms.length ? asked : null;
+  }
+
+  void _onAskedToShow() {
+    final asked = _takeAsked();
+    if (asked == null || !mounted) return;
+    _handleSelectSegment(asked);
+    _seekTo(asked);
+    unawaited(Scrollable.ensureVisible(context,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic));
+  }
+
+  /// 미리보기도 그 줄의 처음으로 옮긴다. 재생을 누르면 고칠 줄이 바로 들린다.
+  ///
+  /// 칩을 손으로 누를 때는 옮기지 않는다. 멈춘 자리를 그 구간의 A·B로 넣으려고
+  /// 누르는 때라, 옮기면 그 자리를 잃는다.
+  void _seekTo(int index) {
+    final player = widget.playerController;
+    _seekLater = player == null || !player.value.isInitialized;
+    if (_seekLater || index >= widget.vm.segmentForms.length) return;
+    final startMs = TimecodeService.tryParseToMs(
+        widget.vm.segmentForms[index].startCtl.text);
+    if (startMs == null) return;
+    unawaited(player!.seekTo(Duration(milliseconds: startMs)));
   }
 
   @override
   void dispose() {
+    widget.vm.segmentToShow.removeListener(_onAskedToShow);
     _scrollCtrl.dispose();
     super.dispose();
   }
@@ -42,6 +101,46 @@ class _SegmentsSectionState extends State<SegmentsSection> {
     // 페이지 번호를 즉시 업데이트하여 UI 반응성 개선
     setState(() => _currentPage = newIndex);
     _scrollToEnd();
+  }
+
+  /// 가지고 있던 자막 파일로 구간을 채운다.
+  Future<void> _importSubtitle() async {
+    final vm = widget.vm;
+    String message;
+    try {
+      final text = await pickSubtitleText();
+      if (text == null || !mounted || vm.isSttProcessing) return;
+      final where = vm.askWhere(text);
+      int? toClipMs;
+      if (where != null && _playerReady) {
+        toClipMs = await _sync(where);
+        if (toClipMs == null || !mounted) return;
+      }
+      message = vm.placeSubtitle(text, toClipMs: toClipMs);
+    } catch (_) {
+      message = subtitleUnreadableMessage;
+    }
+    if (mounted) showToast(message);
+  }
+
+  bool get _playerReady =>
+      widget.playerController?.value.isInitialized ?? false;
+
+  Future<int?> _sync(List<SubtitleLine> lines) => openSubtitleSync(
+        context,
+        player: widget.playerController!,
+        lines: lines,
+        toClipMs: widget.vm.fileToClipMs,
+        lengthMs: widget.vm.clipLengthMs,
+      );
+
+  /// 적어 둔 구간을 통째로 민다.
+  Future<void> _syncWritten() async {
+    final vm = widget.vm;
+    final toClipMs = await _sync(vm.linesInFile);
+    if (toClipMs == null || !mounted || vm.isSttProcessing) return;
+    final said = vm.shiftLines(toClipMs);
+    if (said != null) showToast(said);
   }
 
   void _deleteCurrentAndAdjust() {
@@ -59,6 +158,34 @@ class _SegmentsSectionState extends State<SegmentsSection> {
 
     // 즉시 업데이트하여 "구간 X / Y" 텍스트 동기화
     setState(() => _currentPage = targetPage);
+  }
+
+  void _undo() {
+    final at = widget.vm.undoSegments();
+    if (at != null) _handleSelectSegment(at);
+  }
+
+  /// 시각을 다 넣은 구간을 앞뒤와 맞춘다. 새 구간이면 제 차례로 옮긴다.
+  ///
+  /// 자리 번호가 아니라 구간으로 받는다. 시각을 치다가 다른 구간을 누르면
+  /// 이미 다른 구간을 보고 있을 때 불린다.
+  void _commitTime(SegmentFormData form) {
+    final vm = widget.vm;
+    final index = vm.segmentForms.indexOf(form);
+    if (!mounted || index < 0) return;
+    vm.fillNewSegmentStart(index);
+    final under = vm.segmentUnderNew(index);
+    if (under != null) {
+      showToast('구간 #${under + 1} 시각과 겹쳐요. 그 구간을 나누거나 줄여 주세요.');
+      return;
+    }
+    final shown = vm.segmentForms[_currentPage];
+    final at = vm.placeNewSegment(index);
+    if (at != index) {
+      _handleSelectSegment(vm.segmentForms.indexOf(shown));
+      showToast('시각 차례에 맞춰 구간 #${at + 1} 자리로 옮겼어요.');
+    }
+    vm.validateSegmentAt(at);
   }
 
   void _handleSelectSegment(int index) {
@@ -105,32 +232,56 @@ class _SegmentsSectionState extends State<SegmentsSection> {
     // 아예 안 떠서 칩을 눌러야 돌아왔다(정리 잡 반복 379에서 찾음). 남은 마지막
     // 구간을 보여 준다.
     if (total > 0 && _currentPage >= total) _currentPage = total - 1;
+    final form = total > 0 ? vm.segmentForms[_currentPage] : null;
+    final page = _currentPage;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (total > 0) ...[
-          _SegmentSwitchBar(
-            total: total,
-            currentPage: _currentPage,
-            isProcessing: vm.isSttProcessing,
-            onSelect: _handleSelectSegment,
-            onAdd: vm.isSttProcessing ? null : _addAndJump,
-            colorScheme: cs,
-            scrollController: _scrollCtrl,
+        if (form != null) ...[
+          Row(
+            children: [
+              Expanded(
+                child: _SegmentSwitchBar(
+                  total: total,
+                  currentPage: _currentPage,
+                  isProcessing: vm.isSttProcessing,
+                  onSelect: _handleSelectSegment,
+                  onAdd: vm.isSttProcessing ? null : _addAndJump,
+                  colorScheme: cs,
+                  scrollController: _scrollCtrl,
+                ),
+              ),
+              // 구간이 많아도 밀지 않고 누르게 줄 밖에 둔다. 해석 파일은 원문이
+              // 들어간 뒤에 고른다.
+              _SubtitleFileButton(
+                onTap: vm.isSttProcessing ? null : _importSubtitle,
+              ),
+            ],
           ),
           SegmentCard(
             playerController: widget.playerController,
-            startCtl: vm.segmentForms[_currentPage].startCtl,
-            endCtl: vm.segmentForms[_currentPage].endCtl,
-            originalCtl: vm.segmentForms[_currentPage].originalCtl,
-            pronCtl: vm.segmentForms[_currentPage].pronCtl,
-            koCtl: vm.segmentForms[_currentPage].koCtl,
-            onStartCommitted: () => vm.validateSegmentAt(_currentPage),
-            onEndCommitted: () => vm.validateSegmentAt(_currentPage),
-            onRangeUpdated: () => vm.validateSegmentAt(_currentPage),
+            startCtl: form.startCtl,
+            endCtl: form.endCtl,
+            originalCtl: form.originalCtl,
+            pronCtl: form.pronCtl,
+            koCtl: form.koCtl,
+            onStartCommitted: () => _commitTime(form),
+            onEndCommitted: () => _commitTime(form),
+            onRangeUpdated: () => _commitTime(form),
             enabled: !vm.isSttProcessing,
             onDelete: vm.isSttProcessing ? null : _deleteCurrentAndAdjust,
+            onSplit: vm.isSttProcessing || !form.placed
+                ? null
+                : (ms) => vm.splitSegment(page, ms),
+            onMergeNext: vm.isSttProcessing || page + 1 >= total
+                ? null
+                : () => vm.mergeWithNext(page),
+            onSync: vm.isSttProcessing || !_playerReady || !vm.canShiftLines
+                ? null
+                : _syncWritten,
+            canUndo: () => vm.canUndoSegments,
+            onUndo: vm.isSttProcessing ? null : _undo,
           ),
         ],
       ],
@@ -219,7 +370,7 @@ class _SegmentSwitchBar extends StatelessWidget {
                     label: '+ 추가',
                     onTap: onAdd,
                     isEnabled: !isProcessing,
-                    textColor: colorScheme.primary,
+                    textColor: context.tokens.primary,
                     backgroundColor: addBg,
                   ),
                 ),
@@ -249,17 +400,22 @@ class _SegmentSquareButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: backgroundColor,
-      child: InkWell(
-        onTap: onTap,
-        child: SizedBox.expand(
-          child: Center(
-            child: AnimatedDefaultTextStyle(
-              duration: const Duration(milliseconds: 180),
-              curve: Curves.easeOutCubic,
-              style: context.texts.bodySmall.copyWith(color: textColor),
-              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      child: Material(
+        color: backgroundColor,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox.expand(
+            child: Center(
+              child: AnimatedDefaultTextStyle(
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+                style: context.texts.bodySmall.copyWith(color: textColor),
+                child:
+                    Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
             ),
           ),
         ),
@@ -289,19 +445,55 @@ class _AddSegmentButton extends StatelessWidget {
         ? textColor
         : Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.5);
 
-    return Material(
-      color: backgroundColor,
+    return Semantics(
+      button: true,
+      child: Material(
+        color: backgroundColor,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox.expand(
+            child: Center(
+              child: AnimatedDefaultTextStyle(
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+                style:
+                    context.texts.bodySmall.copyWith(color: effectiveTextColor),
+                child:
+                    Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SubtitleFileButton extends StatelessWidget {
+  const _SubtitleFileButton({required this.onTap});
+
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final color =
+        onTap == null ? cs.onSurfaceVariant.withValues(alpha: 0.5) : cs.primary;
+    return Semantics(
+      button: true,
       child: InkWell(
         onTap: onTap,
-        child: SizedBox.expand(
-          child: Center(
-            child: AnimatedDefaultTextStyle(
-              duration: const Duration(milliseconds: 180),
-              curve: Curves.easeOutCubic,
-              style:
-                  context.texts.bodySmall.copyWith(color: effectiveTextColor),
-              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-            ),
+        child: Container(
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.subtitles_outlined, size: 16, color: color),
+              const SizedBox(width: 4),
+              Text('자막 파일',
+                  style: context.texts.bodySmall.copyWith(color: color)),
+            ],
           ),
         ),
       ),

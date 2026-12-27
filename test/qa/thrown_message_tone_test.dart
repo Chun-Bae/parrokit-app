@@ -58,8 +58,7 @@ List<({String path, int line, String text})> _userVisibleThrows() {
 void main() {
   // 규칙을 말로만 적지 않고 실제로 지나가게 해 본다.
   test('던진 한국어 짧은 말은 그대로 사람에게 간다', () {
-    expect(
-        userErrorMessage(StateError('클립을 찾을 수 없습니다.'), fallback: '대신 쓰는 말'),
+    expect(userErrorMessage(StateError('클립을 찾을 수 없습니다.'), fallback: '대신 쓰는 말'),
         '클립을 찾을 수 없습니다.');
     // 영어·경로·긴 글은 대신 쓰는 말로 바뀐다.
     expect(userErrorMessage(StateError('clip not found'), fallback: '대신 쓰는 말'),
@@ -76,19 +75,24 @@ void main() {
     // 고친다. 줄어드는 것은 좋은 일이니 그때도 고친다.
     // 49 → 48: 차단 usecase의 '자기 자신은 차단할 수 없습니다.'가 두 갈래에
     // 따로 있던 것을 한 곳으로 모았다(정리 잡 반복 294). 격식체 수도 하나 준다.
-    expect(visible.length, 48,
+    // 48 → 47: '로컬 파일을 찾을 수 없습니다.'가 '이 기기에 영상 파일이 없어요.'를
+    // 든 `MissingClipFileError`로 바뀌었다(손님 눈 목록 29 '부2').
+    // 47 → 43: 알림 저장소가 오류를 다른 말로 바꿔 던지던 넷을 없앴다. 화면은
+    // `notificationErrorText`의 말을 쓴다(손님 눈 목록 31 '후2').
+    // 43 → 42: '파일을 저장하지 못했어요.'를 없앴다. 저장 공간이 모자라면 그
+    // 까닭을 말한다(손님 눈 목록 39 '마3').
+    expect(visible.length, 42,
         reason: '던진 말이 늘거나 줄었다. 새로 적는 말은 화면 글귀와 같은 말투로:\n'
             '${visible.map((e) => '${e.path}:${e.line} ${e.text}').join('\n')}');
   });
 
   test('그중 격식체가 몇 개인지 못 박아 둔다', () {
-    final formal = _userVisibleThrows()
-        .where((e) => _formal.hasMatch(e.text))
-        .toList();
-    // 39개가 '~습니다/~합니다'다. **고치는 것은 글귀를 바꾸는 일이라 사용자
+    final formal =
+        _userVisibleThrows().where((e) => _formal.hasMatch(e.text)).toList();
+    // 38개가 '~습니다/~합니다'다. **고치는 것은 글귀를 바꾸는 일이라 사용자
     // 몫**이고(refactor-notes.md 반복 130에 목록이 있다), 이 수가 **늘면**
     // 새로 적은 말이 앱 말투와 어긋난 것이다.
-    expect(formal.length, lessThanOrEqualTo(39),
+    expect(formal.length, lessThanOrEqualTo(38),
         reason: '격식체로 적은 던진 말이 늘었다. 앱 말투는 ~어요다:\n'
             '${formal.map((e) => '${e.path}:${e.line} ${e.text}').join('\n')}');
   });

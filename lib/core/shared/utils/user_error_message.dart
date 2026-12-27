@@ -9,6 +9,7 @@ import 'package:firebase_core/firebase_core.dart';
 /// 토스트에 띄웠다(5차). 앱이 직접 한국어로 적은 이유는 살리고, 나머지는
 /// [fallback]으로 대신한다. 원문은 부르는 쪽에서 로그로 남긴다.
 String userErrorMessage(Object error, {required String fallback}) {
+  if (isDiskFullError(error)) return diskFullMessage;
   if (error is SocketException || error is TimeoutException) {
     return _network;
   }
@@ -33,10 +34,37 @@ String userErrorMessage(Object error, {required String fallback}) {
       .replaceFirst(
           RegExp(r'^(Exception|Bad state|Invalid argument\(s\)): ?'), '')
       .trim();
-  // 한국어로 적힌 짧은 이유만 쓴다. 경로·영어 원문이 섞이면 대신 말을 쓴다.
+  return koreanReason(text) ?? fallback;
+}
+
+/// 한국어로 적힌 짧은 이유만 돌려준다. 경로·주소·영어 원문이 섞이면 null.
+///
+/// 서버 함수가 보낸 말도 이것을 거친다. 챗봇과 자동 자막은 받은 말을 그대로
+/// 적어서, 서버 주소와 프로젝트 이름이 든 영어 오류가 화면에 떴다(12-26).
+String? koreanReason(String? message) {
+  final text = message?.trim() ?? '';
   final hasHangul = RegExp(r'[가-힣]').hasMatch(text);
-  if (!hasHangul || text.contains('/') || text.length > 80) return fallback;
+  if (!hasHangul || text.contains('/') || text.length > 80) return null;
   return text;
 }
 
 const _network = '인터넷 연결을 확인하고 다시 시도해 주세요.';
+
+/// 폰 저장 공간이 꽉 차서 파일을 못 썼을 때 하는 말(손님 눈 목록 4 '어',
+/// 2026-12-24). 전에는 '저장하지 못했어요. 다시 시도해 주세요.' 같은 말이라,
+/// 다시 해도 똑같이 실패하는데 까닭을 알 수 없었다.
+const diskFullMessage = '폰 저장 공간이 모자라요. 공간을 비우고 다시 시도해 주세요.';
+
+/// 저장 공간이 없어서 난 실패인지. 운영체제가 28번(ENOSPC)으로 알린다.
+/// 플러그인을 거친 오류는 번호 없이 글만 오므로 글도 본다. SQLite는 제 말로
+/// 알리고, 앞에서 이미 [diskFullMessage]로 바꿔 던진 것도 알아본다.
+bool isDiskFullError(Object error) {
+  if (error is FileSystemException && error.osError?.errorCode == 28) {
+    return true;
+  }
+  final text = error.toString();
+  return text.contains('ENOSPC') ||
+      text.contains('No space left on device') ||
+      text.contains('database or disk is full') ||
+      text.contains(diskFullMessage);
+}

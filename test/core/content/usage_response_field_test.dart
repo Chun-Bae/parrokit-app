@@ -54,6 +54,7 @@ void main() {
       'maxExamplesPerWord',
       'exampleCredits',
       'assistCredits',
+      'maxTextLength',
     };
     final read = _reads(_code(_assistApp), 'map');
     expect(read, containsAll(usageKeys), reason: '앱이 이 칸들을 읽는다');

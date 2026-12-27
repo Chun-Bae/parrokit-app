@@ -66,13 +66,17 @@ void main() {
           ['https://img/a.jpg', 'https://img/b.jpg', 'https://img/c.jpg']);
     });
 
-    // 못 올린 사진 때문에 글 전체를 버리지 않는다. 빈 주소를 넣지도 않는다.
-    test('못 올린 사진은 빼고 나머지로 이어 간다', () async {
+    // 전에는 못 올린 사진을 말없이 빼고 글을 올렸다. 쓴 사람은 사진이 빠진 줄
+    // 몰랐다(손님 눈 목록 30 '푸2').
+    test('하나라도 못 올리면 올린 것을 치우고 알린다', () async {
       images.failing.add('b.jpg');
-      final urls =
-          await uploadPostImages(images, photos, userId: 'u1', postId: 'p1');
-      expect(urls, ['https://img/a.jpg', 'https://img/c.jpg']);
-      expect(images.uploads, hasLength(3), reason: '실패한 뒤의 사진도 올린다');
+      await expectLater(
+          uploadPostImages(images, photos, userId: 'u1', postId: 'p1'),
+          throwsA(isA<PhotoUploadFailed>()));
+      expect(images.uploads, hasLength(2), reason: '더 올리지 않는다');
+      expect(images.deleted, [
+        ['https://img/a.jpg']
+      ]);
     });
 
     test('진행 표시는 1부터 세는 몇 번째·전체 장수·그 사진의 비율이다', () async {
@@ -124,18 +128,14 @@ void main() {
       expect(images.deleted, isEmpty);
     });
 
-    test('한 장도 못 올렸으면 사진 없는 글로 올린다', () async {
+    test('사진을 못 올렸으면 글도 올리지 않는다', () async {
       images.failing.addAll(['a.jpg', 'b.jpg']);
       when(repository.generatePostId()).thenReturn('p-new');
-      when(repository.addPost(any)).thenAnswer(
-          (invocation) async => invocation.positionalArguments.single as Post);
 
-      await write(AddPostUseCase(repository, images));
+      await expectLater(write(AddPostUseCase(repository, images)),
+          throwsA(isA<PhotoUploadFailed>()));
 
-      final saved =
-          verify(repository.addPost(captureAny)).captured.single as Post;
-      expect(saved.imageUrls, isEmpty);
-      expect(saved.hasImage, isFalse);
+      verifyNever(repository.addPost(any));
     });
 
     // 글 저장이 엎어지면 방금 올린 사진은 아무도 가리키지 않는다.

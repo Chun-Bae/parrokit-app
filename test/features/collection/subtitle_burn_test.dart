@@ -3,6 +3,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/core/content/word_test_sheet.dart';
 import 'package:parrokit/data/local/app_database.dart';
 import 'package:parrokit/features/collection/clip/export/domain/subtitle_burn.dart';
 
@@ -37,11 +38,11 @@ void main() {
   });
 
   test('빈 줄은 넣지 않는다', () {
-    expect(subtitleTextOf(seg(trans: '  '), const SubtitleBurnOptions()),
-        'Hello');
     expect(
-        subtitleTextOf(seg(original: '', trans: '안녕'),
-            const SubtitleBurnOptions()),
+        subtitleTextOf(seg(trans: '  '), const SubtitleBurnOptions()), 'Hello');
+    expect(
+        subtitleTextOf(
+            seg(original: '', trans: '안녕'), const SubtitleBurnOptions()),
         '안녕');
   });
 
@@ -149,8 +150,7 @@ Second
   test('글꼴 이름이 실제 글꼴 파일에 적힌 이름과 같다', () {
     // 이름이 한 글자라도 다르면 libass가 못 찾고 다른 글꼴로 떨어진다.
     // 그 글꼴에 한글이 없으면 자막이 깨져 나온다(5차, 사용자 신고).
-    final bytes = File(
-            'assets/fonts/IBMPlexSansKR/IBMPlexSansKR-SemiBold.ttf')
+    final bytes = File('assets/fonts/IBMPlexSansKR/IBMPlexSansKR-SemiBold.ttf')
         .readAsBytesSync();
     // 글꼴 이름표는 UTF-16(BE)로 들어 있다.
     final wanted = <int>[];
@@ -177,5 +177,41 @@ Second
     );
     final filter = args[args.indexOf('-vf') + 1];
     expect(filter, contains('FontName=$burnFontFamily'));
+  });
+
+  group('앱 글꼴에 없는 글자에 글꼴 입히기', () {
+    // 앱 글꼴에 있는 것: 기본 라틴, 한글, 둥근 마침표.
+    bool has(int rune) =>
+        rune < 0x80 || (rune >= 0xAC00 && rune <= 0xD7A3) || rune == 0x3002;
+
+    test('한자만 있으면 중국어, 가나가 섞이면 일본어 글꼴이다', () {
+      Set<WordTestExtraFont> need(List<String> lines) =>
+          burnExtraFonts(lines, hasGlyph: has);
+      expect(need(['请给我。']), {WordTestExtraFont.chinese});
+      expect(need(['本日', 'は休み']), {WordTestExtraFont.japanese});
+      // 두 언어가 섞인 클립은 줄마다 다르다.
+      expect(need(['请给我', 'は休み']),
+          {WordTestExtraFont.chinese, WordTestExtraFont.japanese});
+      expect(
+          japaneseLines(['请给我', '本日', 'は休み', '오늘 本日']), {'本日', 'は休み', '오늘 本日'});
+      expect(need(['café', 'Привет']), {WordTestExtraFont.latin});
+      expect(need(['Hello', '안녕하세요', '😀']), isEmpty);
+    });
+
+    test('한글이 없는 줄은 줄째로, 있으면 그 글자에만 입힌다', () {
+      const names = {
+        WordTestExtraFont.chinese: 'SC',
+        WordTestExtraFont.latin: 'LT',
+      };
+      String wear(String line) =>
+          withBurnFonts(line, hasGlyph: has, names: names);
+      expect(wear('我 like 咖啡。'), '<font face="SC">我 like 咖啡。</font>');
+      expect(wear('The café'), '<font face="LT">The café</font>');
+      expect(wear('카페 café요'), '카페 caf<font face="LT">é</font>요');
+      expect(wear('我爱café'),
+          '<font face="SC">我爱</font>caf<font face="LT">é</font>');
+      expect(wear('안녕 Hello'), '안녕 Hello');
+      expect(wear('Hi 😀'), 'Hi 😀');
+    });
   });
 }

@@ -10,19 +10,32 @@
 //
 // ============================================================================
 
+import 'dart:async';
 import 'dart:io' show File;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:video_player/video_player.dart';
 
+import 'package:parrokit/core/shared/widgets/paused_video.dart';
 import 'package:parrokit/data/local/app_database.dart'; // Segment 타입 사용
 import 'package:parrokit/core/state/provider/clip_provider.dart';
 import 'package:parrokit/features/collection/clip/shorts/presentation/widgets/video_layer_placeholder.dart';
 import 'package:parrokit/features/collection/clip/shorts/presentation/widgets/action_rail.dart';
 import 'package:parrokit/features/collection/clip/shorts/presentation/sections/shorts_page_subtitle_section.dart';
 import 'package:parrokit/features/collection/clip/shorts/presentation/sections/shorts_page_control_section.dart';
+import 'package:parrokit/core/shared/utils/app_audio_session.dart';
+import 'package:parrokit/core/shared/utils/call_state.dart';
+import 'package:parrokit/core/shared/utils/earphone_buttons.dart';
 import 'package:parrokit/core/shared/utils/file_has_content.dart';
+import 'package:parrokit/core/shared/utils/keep_screen_on.dart';
+
+/// 못 트는 클립을 보여 주다가 넘어가기까지.
+const shortsFailedWait = Duration(seconds: 3);
+
+/// 영상이 열리기를 기다리는 가장 긴 시간. 폰의 영상 재생기가 답이 없으면 끝없이
+/// 돌기만 하고, 넘길 때마다 재생기가 쌓여 다음 클립도 안 열렸다(12-26 에뮬레이터).
+const shortsOpenWait = Duration(seconds: 15);
 
 /// [역할]
 /// 쇼츠 리스트의 개별 아이템(비디오)을 표시하는 위젯.
@@ -47,7 +60,13 @@ class ShortsPage extends StatefulWidget {
     required this.isActive, // 현재 화면 노출 여부
     required this.pauseSignal, // 외부 일시정지 신호
     required this.showSubtilte, // 자막 표시 여부
+    this.onFailed, // 못 튼 채로 잠깐 지났을 때 콜백
+    this.line, // 지금 보고 있는 자막 줄 번호를 적을 곳
   });
+
+  /// 보고 있는 동안 지금 자막 줄 번호를 여기에 적는다. 줄 사이의 빈 때는 바로 앞
+  /// 줄이다. '연습'이 이 줄에서 열린다.
+  final ValueNotifier<int>? line;
 
   /// 자동 넘김 활성화 여부. true일 경우 영상 종료 시 [onEnded] 호출.
   final bool autoNextEnabled;
@@ -71,6 +90,9 @@ class ShortsPage extends StatefulWidget {
   /// 영상 종료 시 호출되는 콜백. (주로 다음 페이지로 이동)
   final VoidCallback onEnded;
 
+  /// 자동 넘김인데 이 클립을 못 튼 채로 [shortsFailedWait]이 지났을 때.
+  final VoidCallback? onFailed;
+
   /// 광고 등 외부 요인에 의한 일시정지 신호.
   final ValueListenable<bool> pauseSignal;
 
@@ -82,7 +104,8 @@ class ShortsPage extends StatefulWidget {
 }
 
 class _ShortsPageState extends State<ShortsPage>
-    with AutomaticKeepAliveClientMixin {
+    with AutomaticKeepAliveClientMixin
+    implements EarphoneTarget {
   // ─────────────────────────────────────────────────────────────────
   // State
   // ─────────────────────────────────────────────────────────────────
@@ -96,6 +119,11 @@ class _ShortsPageState extends State<ShortsPage>
   int _loadGen = 0;
   bool _isDragging = false;
   bool _wasPlayingBeforeDrag = false;
+  Timer? _failed;
+
+  /// 전화가 와서 멈췄다. 끝나면 그 자리부터 잇는다.
+  bool _heldByCall = false;
+  late final AppLifecycleListener _lifecycle;
 
   @override
   bool get wantKeepAlive => true;
@@ -108,10 +136,39 @@ class _ShortsPageState extends State<ShortsPage>
     super.initState();
     _active = widget.isActive;
     widget.pauseSignal.addListener(_onPauseSignalChanged);
+    CallState.start();
+    CallState.busy.addListener(_onCall);
+    _lifecycle = AppLifecycleListener(onResume: _onCall);
 
     if (_active) {
       _initVideo();
     }
+  }
+
+  /// 음악과 겹쳐 나려고 소리 차례를 안 잡으니(안드로이드) 전화가 와도 시스템이
+  /// 멈춰 주지 않는다. 벨이 울리면 멈추고, 끝나면 그 자리부터 잇는다. 통화 화면에
+  /// 가 있는 동안 끝났으면 돌아왔을 때 잇는다.
+  void _onCall() {
+    final c = _controller;
+    if (CallState.busy.value) {
+      if (c == null || !c.value.isPlaying) return;
+      _heldByCall = true;
+      unawaited(c.pause());
+    } else if (_heldByCall && !EarphoneButtons.appAway) {
+      _heldByCall = false;
+      if (c != null && _active && !widget.pauseSignal.value) {
+        unawaited(c.play());
+      }
+    }
+  }
+
+  /// 통화 중이면 끝난 뒤에 튼다.
+  Future<void> _playUnlessCall(VideoPlayerController c) async {
+    if (CallState.busy.value) {
+      _heldByCall = true;
+      return;
+    }
+    await c.play();
   }
 
   void _onPauseSignalChanged() {
@@ -129,7 +186,7 @@ class _ShortsPageState extends State<ShortsPage>
         // 된다. 전에는 그때 광고 뒤에서 틀기 시작했고, 안드로이드에선 광고가
         // 소리를 가져가 멈춘 채로 남아 광고를 닫아도 재생 단추만 보였다
         // (안드로이드 점검 45번, 12-21). 이제 만들어만 두었다가 여기서 튼다.
-        _controller!.play();
+        unawaited(_playUnlessCall(_controller!));
       }
     }
   }
@@ -147,8 +204,12 @@ class _ShortsPageState extends State<ShortsPage>
       // 보이지 않으면 완전 해제 (한 번에 하나만 살아 있도록)
       final c = _controller;
       _controller = null;
+      EarphoneButtons.remove(this);
       _init = false;
       _loadGen++; // 이후 콜백 무효화
+      _failed?.cancel();
+      _heldByCall = false;
+      KeepScreenOn.set(this, false);
       await c?.pause();
       await c?.dispose();
       if (mounted) setState(() {});
@@ -174,6 +235,9 @@ class _ShortsPageState extends State<ShortsPage>
         _controller != null) {
       _controller!.setLooping(!widget.autoNextEnabled);
     }
+    if (!oldWidget.autoNextEnabled && widget.autoNextEnabled) {
+      if (_error != null) _skipFailedLater();
+    }
   }
 
   /// 비디오 컨트롤러를 생성하고 초기화합니다.
@@ -185,12 +249,14 @@ class _ShortsPageState extends State<ShortsPage>
   /// 5. 리스너 등록 (재생 위치 모니터링, 자동 넘김 감지)
   Future<void> _initVideo() async {
     final myGen = ++_loadGen;
+    VideoPlayerController? opening;
     try {
       final sourcePath = await _resolveSourcePath();
       if (myGen != _loadGen) return;
 
-      final c = VideoPlayerController.file(File(sourcePath));
-      await c.initialize();
+      final c = opening = VideoPlayerController.file(File(sourcePath),
+          videoPlayerOptions: AppAudioSession.videoOptions(mixed: true));
+      await c.initialize().timeout(shortsOpenWait);
 
       if (myGen != _loadGen) {
         await c.dispose();
@@ -200,11 +266,19 @@ class _ShortsPageState extends State<ShortsPage>
       await c.setLooping(!widget.autoNextEnabled);
       // 멈춤 신호(전면 광고 등) 중에 활성이 된 페이지는 만들어만 두고 틀지
       // 않는다. 신호가 풀리면 _onPauseSignalChanged가 튼다.
-      if (_active && !widget.pauseSignal.value) await c.play();
+      if (_active && !widget.pauseSignal.value) await _playUnlessCall(c);
 
       c.addListener(() {
         if (!mounted) return;
         final v = c.value;
+        // 놓은 뒤에 늦게 온 알림은 세지 않는다.
+        if (identical(c, _controller)) KeepScreenOn.set(this, v.isPlaying);
+        if (v.isPlaying) CallState.glance();
+        if (_active) {
+          final at = v.position.inMilliseconds;
+          widget.line?.value =
+              widget.segments.lastIndexWhere((s) => s.startMs <= at);
+        }
 
         // ✅ 드래그 중에는 onEnded 방지
         if (_active && widget.autoNextEnabled && !_isDragging) {
@@ -227,10 +301,34 @@ class _ShortsPageState extends State<ShortsPage>
         _init = true;
         _error = null;
       });
+      KeepScreenOn.set(this, c.value.isPlaying);
+      EarphoneButtons.add(this);
     } catch (e) {
-      if (!mounted) return;
+      if (opening != null && !identical(opening, _controller)) {
+        unawaited(opening.dispose());
+      }
+      // 이미 넘어갔거나 다시 여는 중이면 이 실패는 지난 것이다.
+      if (!mounted || myGen != _loadGen) return;
       setState(() => _error = '영상을 다시 불러오지 못했어요.');
+      _skipFailedLater();
     }
+  }
+
+  /// 못 트는 클립이 하나 섞여 있으면 자동 넘김이 거기서 멈춰 섰다. 보고 있지 않은
+  /// 사람은 왜 조용해졌는지 모른다. 잠깐 보여 주고 넘어간다(손님 눈 목록 29 '수2').
+  void _skipFailedLater() {
+    _failed?.cancel();
+    if (!_active || !widget.autoNextEnabled) return;
+    _failed = Timer(shortsFailedWait, () {
+      if (!mounted || !_active || _error == null) return;
+      // 화면이 꺼졌거나 광고가 떠 있으면 기다린다.
+      final away = WidgetsBinding.instance.lifecycleState;
+      if (widget.pauseSignal.value ||
+          (away != null && away != AppLifecycleState.resumed)) {
+        return _skipFailedLater();
+      }
+      if (widget.autoNextEnabled) widget.onFailed?.call();
+    });
   }
 
   Future<String> _resolveSourcePath() async {
@@ -262,6 +360,11 @@ class _ShortsPageState extends State<ShortsPage>
   @override
   void dispose() {
     widget.pauseSignal.removeListener(_onPauseSignalChanged);
+    CallState.busy.removeListener(_onCall);
+    _lifecycle.dispose();
+    EarphoneButtons.remove(this);
+    KeepScreenOn.set(this, false);
+    _failed?.cancel();
     _loadGen++;
     _controller?.dispose();
     super.dispose();
@@ -274,8 +377,28 @@ class _ShortsPageState extends State<ShortsPage>
   void _togglePlay() {
     final c = _controller;
     if (c == null) return;
+    // 사람이 누른 것이 먼저다. 통화가 끝나도 저절로 바꾸지 않는다.
+    _heldByCall = false;
     c.value.isPlaying ? c.pause() : c.play();
     setState(() {});
+  }
+
+  @override
+  bool get earphonePlaying => _controller?.value.isPlaying ?? false;
+
+  @override
+  void earphoneToggle() {
+    if (!mounted) return;
+    // 쇼츠는 앱을 내리면 멈춘다. 밖에서 다시 틀지 않는다.
+    if (!earphonePlaying && EarphoneButtons.appAway) return;
+    _togglePlay();
+  }
+
+  /// 다음은 다 봤을 때처럼 다음 영상으로 넘긴다. 이전은 이 영상 처음부터.
+  @override
+  void earphoneSkip(int step) {
+    if (!mounted || EarphoneButtons.appAway) return;
+    step > 0 ? widget.onEnded() : unawaited(_seekToFraction(0));
   }
 
   Future<void> _seekToFraction(double f) async {
@@ -320,6 +443,7 @@ class _ShortsPageState extends State<ShortsPage>
               OutlinedButton(
                 key: const ValueKey('shorts-retry'),
                 onPressed: () {
+                  _failed?.cancel();
                   setState(() {
                     _error = null;
                     _init = false;
@@ -345,7 +469,7 @@ class _ShortsPageState extends State<ShortsPage>
         alignment: Alignment.center,
         child: AspectRatio(
           aspectRatio: aspect,
-          child: VideoPlayer(c),
+          child: PausedVideo(c),
         ),
       );
     }
@@ -355,15 +479,26 @@ class _ShortsPageState extends State<ShortsPage>
     // 아래 떠 있는 탭 바가 덮는 높이. 예전엔 탐색 줄을 bottom: 0에 두어 탭 바
     // 뒤에 깔려 거의 안 보이고 잡을 수도 없었다(5차).
     final navInset = MediaQuery.paddingOf(context).bottom;
+    final railLiesDown = shortsRailLiesDown(context);
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
       onTap: _togglePlay,
       child: Stack(
         fit: StackFit.expand,
         children: [
           // --- Video ---
-          videoLayer(),
+          // 재생 중에는 화면을 눌러 멈춘다. 화면 읽기에는 이름 없는 칸으로만
+          // 있어 멈출 길을 알 수 없었다(고3, 12-27 아이폰). 멈춰 있을 때는
+          // 가운데 '재생' 단추가 있어 또 두지 않는다.
+          Semantics(
+            container: true,
+            button: c?.value.isPlaying ?? false,
+            label: (c?.value.isPlaying ?? false) ? '일시정지' : null,
+            onTap: (c?.value.isPlaying ?? false) ? _togglePlay : null,
+            child: videoLayer(),
+          ),
 
           // --- Subtitles Section ---
           if (currentSeg != null)
@@ -371,7 +506,7 @@ class _ShortsPageState extends State<ShortsPage>
               left: 16,
               // 오른쪽은 액션 레일 자리를 비운다. 전에는 가로를 다 써서
               // 긴 자막의 첫 줄이 '연습' 단추 글자를 가로질렀다(5차 492).
-              right: shortsSubtitleRightInset,
+              right: railLiesDown ? 16 : shortsSubtitleRightInset,
               bottom: navInset + 56,
               child: IgnorePointer(
                 child: ShortsPageSubtitleSection(
@@ -382,24 +517,32 @@ class _ShortsPageState extends State<ShortsPage>
             ),
 
           // --- Center Play 버튼 ---
+          // 낮은 화면에서는 한가운데가 자막 자리라 탭 바를 뺀 자리의 가운데에 둔다.
           if (c != null && !c.value.isPlaying)
-            Center(
-              child: InkWell(
-                customBorder: const CircleBorder(),
-                onTap: _togglePlay,
-                child: Container(
-                  width: 64,
-                  height: 64,
-                  decoration: const BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Colors.white,
-                  ),
-                  child: const Icon(
-                    Icons.play_arrow_rounded,
-                    size: 36,
-                    color: Colors.black,
-                  ),
-                ),
+            Padding(
+              padding: EdgeInsets.only(bottom: railLiesDown ? navInset : 0),
+              child: Center(
+                child: Semantics(
+                    container: true,
+                    button: true,
+                    label: '재생',
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: _togglePlay,
+                      child: Container(
+                        width: 64,
+                        height: 64,
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Colors.white,
+                        ),
+                        child: const Icon(
+                          Icons.play_arrow_rounded,
+                          size: 36,
+                          color: Colors.black,
+                        ),
+                      ),
+                    )),
               ),
             ),
 

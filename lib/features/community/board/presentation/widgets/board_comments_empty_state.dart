@@ -23,30 +23,33 @@ class BoardCommentsEmptyState extends StatelessWidget {
         ),
         const SizedBox(height: 24),
         Center(
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(AppRadius.md),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-              decoration: BoxDecoration(
-                color: colorScheme.surfaceContainerHigh,
+          child: Semantics(
+              button: true,
+              child: InkWell(
+                onTap: onTap,
                 borderRadius: BorderRadius.circular(AppRadius.md),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.edit_outlined,
-                      size: 24, color: colorScheme.onSurfaceVariant),
-                  const SizedBox(width: 10),
-                  Text(
-                    '댓글 쓰기',
-                    style: context.texts.titleMedium
-                        .copyWith(color: colorScheme.onSurface),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: colorScheme.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(AppRadius.md),
                   ),
-                ],
-              ),
-            ),
-          ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.edit_outlined,
+                          size: 24, color: colorScheme.onSurfaceVariant),
+                      const SizedBox(width: 10),
+                      Text(
+                        '댓글 쓰기',
+                        style: context.texts.titleMedium
+                            .copyWith(color: colorScheme.onSurface),
+                      ),
+                    ],
+                  ),
+                ),
+              )),
         ),
       ],
     );

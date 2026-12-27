@@ -26,7 +26,8 @@ void main() {
   }
 
   test('보이는 클립의 자막만 읽어 클립 제목과 함께 돌려준다', () async {
-    final mine = await clip('여행 브이로그', [(65000, 'Hello there!'), (1000, 'Bye')]);
+    final mine =
+        await clip('여행 브이로그', [(65000, 'Hello there!'), (1000, 'Bye')]);
     await clip('다른 계정 클립', [(0, 'Hello there!')]);
 
     final source = DbClipSegmentSource(db, () async => [mine]);
@@ -35,6 +36,7 @@ void main() {
     expect(segments.map((s) => s.original), ['Bye', 'Hello there!']);
     expect(segments.every((s) => s.clipTitle == '여행 브이로그'), isTrue);
     expect(segments.last.startMs, 65000);
+    expect(segments.map((s) => s.line), [0, 1], reason: '플레이어의 줄 번호');
     expect(segments.last.translation, '뜻');
   });
 
@@ -44,8 +46,10 @@ void main() {
   });
 
   test('찾기와 이어 쓰면 내 문장이 나오는 자막을 찾는다', () async {
-    final mine = await clip('여행 브이로그', [(65000, 'Hello there!'), (0, 'Good morning')]);
-    final finder = ClipSentenceFinder(DbClipSegmentSource(db, () async => [mine]));
+    final mine =
+        await clip('여행 브이로그', [(65000, 'Hello there!'), (0, 'Good morning')]);
+    final finder =
+        ClipSentenceFinder(DbClipSegmentSource(db, () async => [mine]));
     final found = await finder.find('hello there');
     expect(found, hasLength(1));
     expect(found.single.kind, ClipMatchKind.exact);

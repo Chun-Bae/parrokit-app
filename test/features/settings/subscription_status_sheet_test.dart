@@ -93,7 +93,7 @@ void main() {
     expect(subscriptionStatusNotice(SubscriptionStatus.canceled, end),
         '12월 15일에 끝나요. 그때까지는 그대로 쓸 수 있어요.');
     expect(subscriptionStatusNotice(SubscriptionStatus.expired, end),
-        contains('기기에 남아 있어요'));
+        contains('그대로 볼 수 있어요'));
   });
 
   testWidgets('라이트는 단계·다음 결제일·남은 패롯·백업을 보여 준다', (tester) async {
@@ -159,6 +159,8 @@ void main() {
 
     expect(find.byKey(const ValueKey('status-notice')), findsOneWidget);
     expect(find.textContaining('12월 15일에 끝나요'), findsOneWidget);
+    // 해지했는데 '다음 결제일'이 보이면 해지가 안 된 줄 안다.
+    expect(find.byKey(const ValueKey('status-renewal')), findsNothing);
   });
 
   testWidgets('심사가 요구하는 안내와 관리·복원 버튼이 있다', (tester) async {

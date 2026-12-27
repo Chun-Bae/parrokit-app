@@ -1,15 +1,22 @@
+import 'package:parrokit/core/content/typed_tags.dart';
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
 import 'package:flutter/material.dart';
 import 'package:parrokit/core/shared/utils/korean_josa.dart';
+import 'package:parrokit/core/shared/utils/short_screen.dart';
+import 'package:parrokit/core/shared/widgets/sheet_search_layout.dart';
 import 'package:provider/provider.dart';
 
 import 'package:parrokit/core/content/clip_sentence_match.dart';
 import 'package:parrokit/core/content/db_clip_segment_source.dart';
 import 'package:parrokit/core/content/default_conversation_sentences.dart';
+import 'package:parrokit/core/content/loose_match.dart';
 import 'package:parrokit/core/content/my_sentence_store.dart';
 import 'package:parrokit/core/content/my_word_store.dart';
+import 'package:parrokit/core/content/sentence_activity_store.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
+import 'package:parrokit/core/domain/collection_clip/data/utils/clip_tagging.dart';
 import 'package:parrokit/core/state/provider/clip_provider.dart';
+import 'package:parrokit/features/collection/library/presentation/folder_tree.dart';
 import 'package:parrokit/data/local/app_database.dart';
 
 import 'widgets/sentence_collection_preview.dart';
@@ -20,7 +27,7 @@ import 'widgets/word_collection_preview.dart';
 /// 빈 칸일 때만 적고 있었다. 결과가 하나도 없을 때는 '검색 결과가 없어요.'
 /// 한 줄뿐이라, 무엇을 더 해 볼지도 어디까지 찾은 것인지도 알 수 없었다.
 /// 커뮤니티 글은 여기서 찾지 않는데 그것도 알 길이 없었다.
-const String librarySearchScopeHint = '내 문장·단어와 클립 제목·자막에서 찾아요.';
+const String librarySearchScopeHint = '내 문장·메모·단어와 클립의 제목·폴더·태그·자막에서 찾아요.';
 
 /// 결과가 하나도 없을 때 아래에 덧붙이는 줄.
 const String librarySearchNoResultHint = '다른 말로 찾아보세요. $librarySearchScopeHint';
@@ -33,23 +40,54 @@ class LibrarySearchData {
     this.words = const [],
     this.clips = const [],
     this.segments = const [],
+    this.folders = const {},
+    this.tags = const {},
+    this.memos = const {},
   });
 
   final List<DefaultConversationSentence> sentences;
+
+  /// 문장 id → 상세에 적어 둔 메모.
+  final Map<String, String> memos;
   final List<MyWord> words;
 
   /// (클립 id, 제목)
   final List<(int, String)> clips;
+
+  /// 클립 id → 들어 있는 폴더('여행/일본').
+  final Map<int, String> folders;
+
+  /// 클립 id → 붙인 태그.
+  final Map<int, List<String>> tags;
   final List<ClipSegmentRef> segments;
+
+  LibrarySearchData withMemos(Map<String, String> memos) => LibrarySearchData(
+        sentences: sentences,
+        words: words,
+        clips: clips,
+        segments: segments,
+        folders: folders,
+        tags: tags,
+        memos: memos,
+      );
 }
 
-/// 찾은 클립 하나. 제목이 맞으면 [line]은 비어 있고, 자막이 맞으면 그 줄.
+/// 찾은 클립 하나. 제목이 맞으면 [line]은 비어 있고, 폴더·태그·자막이 맞으면
+/// 맞은 그것.
 class LibraryClipHit {
-  const LibraryClipHit({required this.clipId, required this.title, this.line});
+  const LibraryClipHit({
+    required this.clipId,
+    required this.title,
+    this.line,
+    this.segment,
+  });
 
   final int clipId;
   final String title;
   final String? line;
+
+  /// 자막이 맞았으면 그 줄(0부터). 플레이어를 이 줄에서 연다.
+  final int? segment;
 }
 
 class LibrarySearchResults {
@@ -57,6 +95,7 @@ class LibrarySearchResults {
     this.sentences = const [],
     this.words = const [],
     this.clips = const [],
+    this.memoLines = const {},
     this.moreSentences = false,
     this.moreWords = false,
     this.moreClips = false,
@@ -66,6 +105,9 @@ class LibrarySearchResults {
   final List<MyWord> words;
   final List<LibraryClipHit> clips;
 
+  /// 메모만 맞은 문장의 id → 보여 줄 메모.
+  final Map<String, String> memoLines;
+
   /// [limit]보다 많이 맞아서 잘랐는지. 화면에 '20+'로 보인다.
   final bool moreSentences;
   final bool moreWords;
@@ -74,33 +116,77 @@ class LibrarySearchResults {
   bool get isEmpty => sentences.isEmpty && words.isEmpty && clips.isEmpty;
 }
 
-/// 대소문자와 띄어쓰기를 무시하고 비교한다('안녕 하세요'로 '안녕하세요'를 찾는다).
-String _norm(String value) =>
-    value.toLowerCase().replaceAll(RegExp(r'\s+'), '');
+/// 찾은 말이 든 줄. 길면 찾은 말 가까이에서 시작한다. 앞에서부터 보이면 줄이
+/// 잘려, 왜 나왔는지 알 수 없다.
+String? _memoHit(String memo, bool Function(String text) has) {
+  final line = memo.split('\n').where(has).firstOrNull ??
+      (has(memo) ? memo.replaceAll(RegExp(r'\s+'), ' ') : null);
+  if (line == null || line.length <= 40) return line?.trim();
+  final words = line.trim().split(RegExp(r'\s+'));
+  var start = 0;
+  while (start + 1 < words.length && has(words.sublist(start + 1).join(' '))) {
+    start++;
+  }
+  start = start < 3 ? 0 : start - 2;
+  return '${start == 0 ? '' : '…'}${words.sublist(start).join(' ')}';
+}
 
-/// [query]가 들어 있는 내 문장(문장·뜻·발음), 내 단어(단어·뜻·예문),
-/// 클립(제목·자막 원문·해석)을 종류마다 [limit]개까지 찾는다.
+/// [query]가 들어 있는 내 문장(문장·뜻·발음·메모), 내 단어(단어·뜻·예문),
+/// 클립(제목·폴더·태그·자막 원문·해석)을 종류마다 [limit]개까지 찾는다. 대소문자,
+/// 띄어쓰기, 문장 부호는 안 본다([searchMatcher]). 치는 중인 한글도 찾는다
+/// ([searchTyping]).
 LibrarySearchResults searchLibrary(
   String query,
   LibrarySearchData data, {
   int limit = 20,
-}) {
-  final q = _norm(query);
-  if (q.isEmpty) return const LibrarySearchResults();
-  bool has(String value) => _norm(value).contains(q);
+}) =>
+    searchTyping(query, (has) => _searchLibrary(has, data, limit),
+        isEmpty: (r) => r.isEmpty) ??
+    const LibrarySearchResults();
 
-  final sentences = data.sentences
-      .where((s) => has(s.text) || has(s.translation) || has(s.pronunciation))
-      .take(limit + 1)
-      .toList();
-  final words = data.words
-      .where((w) =>
-          has(w.word) ||
-          has(w.meaning) ||
-          // 예문은 여러 개일 수 있다(5차). 첫 예문만 보면 뒤 예문으로 못 찾는다.
-          w.examples.any((e) => has(e.text) || has(e.translation)))
-      .take(limit + 1)
-      .toList();
+LibrarySearchResults _searchLibrary(
+  bool Function(String text) has,
+  LibrarySearchData data,
+  int limit,
+) {
+  bool inSentence(DefaultConversationSentence s) =>
+      has(s.text) || has(s.translation) || has(s.pronunciation);
+  final sentences = data.sentences.where(inSentence).take(limit + 1).toList();
+  // 메모만 맞은 것은 뒤에 둔다. 찾는 문장이 메모에 밀리지 않는다.
+  final memoLines = <String, String>{};
+  for (final s in data.memos.isEmpty
+      ? const <DefaultConversationSentence>[]
+      : data.sentences) {
+    if (sentences.length > limit) break;
+    final memo = data.memos[s.id];
+    if (memo == null || inSentence(s)) continue;
+    final line = _memoHit(memo, has);
+    if (line == null) continue;
+    sentences.add(s);
+    memoLines[s.id] = line;
+  }
+  // 단어가 맞은 것, 뜻이 맞은 것, 예문이 맞은 것 차례다. 섞어 두면 찾는 단어가
+  // 예문에만 그 말이 든 단어들 뒤로 밀렸다(손님 눈 목록 41 '거3', 12-27). 단어가
+  // 맞은 것끼리는 짧은 것(찾은 말에 가까운 것)이 먼저다 - go가 good·ago보다 앞.
+  final named = [
+    for (final (index, w) in data.words.indexed)
+      if (has(w.word)) (index, w),
+  ]..sort((a, b) {
+      final byLength = a.$2.word.length.compareTo(b.$2.word.length);
+      return byLength != 0 ? byLength : a.$1.compareTo(b.$1);
+    });
+  final words = [
+    for (final (_, w) in named) w,
+    for (final part in [
+      (MyWord w) => !has(w.word) && has(w.meaning),
+      // 예문은 여러 개일 수 있다(5차). 첫 예문만 보면 뒤 예문으로 못 찾는다.
+      (MyWord w) =>
+          !has(w.word) &&
+          !has(w.meaning) &&
+          w.examples.any((e) => has(e.text) || has(e.translation)),
+    ])
+      ...data.words.where(part).take(limit + 1),
+  ].take(limit + 1).toList();
 
   final clips = <LibraryClipHit>[];
   final seen = <int>{};
@@ -111,12 +197,34 @@ LibrarySearchResults searchLibrary(
       seen.add(id);
     }
   }
+  // 폴더 이름으로 찾아도 그 안의 클립이 하나도 안 나왔다(손님 눈 목록 38
+  // '헤2', 12-26 에뮬레이터).
+  for (final (id, title) in data.clips) {
+    if (clips.length > limit) break;
+    if (seen.contains(id)) continue;
+    final folder = data.folders[id];
+    // 태그는 화면에 '#여행'으로 나오니 그렇게 적어도 찾는다.
+    final tag = (data.tags[id] ?? const <String>[])
+        .where((tag) => has(tagLabel(tag)))
+        .firstOrNull;
+    final line = folder != null && folder.split('/').any(has)
+        ? '폴더 · ${folder.replaceAll('/', ' › ')}'
+        : tag == null
+            ? null
+            : '태그 · $tag';
+    if (line == null) continue;
+    clips.add(LibraryClipHit(clipId: id, title: title, line: line));
+    seen.add(id);
+  }
   for (final s in data.segments) {
     if (clips.length > limit) break;
     if (seen.contains(s.clipId)) continue;
     if (has(s.original) || has(s.translation)) {
       clips.add(LibraryClipHit(
-          clipId: s.clipId, title: s.clipTitle, line: s.original));
+          clipId: s.clipId,
+          title: s.clipTitle,
+          line: s.original,
+          segment: s.line));
       seen.add(s.clipId);
     }
   }
@@ -126,11 +234,16 @@ LibrarySearchResults searchLibrary(
     sentences: cut(sentences),
     words: cut(words),
     clips: cut(clips),
+    memoLines: memoLines,
     moreSentences: sentences.length > limit,
     moreWords: words.length > limit,
     moreClips: clips.length > limit,
   );
 }
+
+/// 자르지 않고 다 찾을 때 넘기는 수. 칩의 수와, 한 종류만 골랐을 때의 목록에
+/// 쓴다.
+const int librarySearchNoLimit = 1 << 20;
 
 /// 보관함 머리의 검색 창. 예전에는 입력칸만 있고 아무것도 찾지 않았다(5차).
 /// 검색 결과에서 볼 종류(5차). 문장이 많으면 단어·클립이 한참 아래로
@@ -153,7 +266,9 @@ LibrarySearchResults filterByKind(
       return results;
     case LibrarySearchKind.sentences:
       return LibrarySearchResults(
-          sentences: results.sentences, moreSentences: results.moreSentences);
+          sentences: results.sentences,
+          memoLines: results.memoLines,
+          moreSentences: results.moreSentences);
     case LibrarySearchKind.words:
       return LibrarySearchResults(
           words: results.words, moreWords: results.moreWords);
@@ -195,13 +310,17 @@ class LibrarySearchSheet extends StatefulWidget {
     super.key,
     required this.accountId,
     required this.onOpenClip,
+    this.head,
     this.load,
   });
 
   final String accountId;
 
-  /// 검색 창을 닫은 뒤 클립 플레이어를 연다.
-  final void Function(int clipId) onOpenClip;
+  /// 검색 칸 위에 놓는 제목. 가로로 눕힌 폰에서는 검색 칸과 함께 왼쪽으로 간다.
+  final Widget? head;
+
+  /// 검색 창을 닫은 뒤 클립 플레이어를 연다. 자막으로 찾았으면 그 줄에서.
+  final void Function(int clipId, {int? segment}) onOpenClip;
 
   /// 테스트에서 데이터를 넣을 때 쓴다. 없으면 기기·계정 저장소와 클립 DB에서 읽는다.
   final Future<LibrarySearchData> Function()? load;
@@ -219,13 +338,34 @@ class _LibrarySearchSheetState extends State<LibrarySearchSheet> {
   @override
   void initState() {
     super.initState();
+    SentenceActivityStore.activityRevision.addListener(_reloadMemos);
     _reload();
   }
 
   @override
   void dispose() {
+    SentenceActivityStore.activityRevision.removeListener(_reloadMemos);
     _controller.dispose();
     super.dispose();
+  }
+
+  Future<Map<String, String>> _loadMemos() async {
+    try {
+      return {
+        for (final MapEntry(:key, :value)
+            in (await SentenceActivityStore.loadAll(widget.accountId)).entries)
+          if (value.memo.isNotEmpty) key: value.memo,
+      };
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  /// 여기서 연 문장 상세의 메모는 창이 닫힌 뒤에 저장되기도 한다.
+  Future<void> _reloadMemos() async {
+    if (widget.load != null) return;
+    final memos = await _loadMemos();
+    if (mounted) setState(() => _data = _data?.withMemos(memos));
   }
 
   Future<LibrarySearchData> _defaultLoad() async {
@@ -233,23 +373,41 @@ class _LibrarySearchSheetState extends State<LibrarySearchSheet> {
     final clipProvider = context.read<ClipProvider?>();
     final accountId = widget.accountId;
     final results = await Future.wait([
-      MySentenceStore.load(accountId)
+      MySentenceStore.loadSoon(accountId)
           .catchError((_) => <DefaultConversationSentence>[]),
-      MyWordStore.load(accountId).catchError((_) => <MyWord>[]),
+      MyWordStore.loadSoon(accountId).catchError((_) => <MyWord>[]),
     ]);
     var clips = const <(int, String)>[];
     var segments = const <ClipSegmentRef>[];
+    var folders = const <int, String>{};
+    var tags = const <int, List<String>>{};
     if (db != null && clipProvider != null) {
       final visible = await clipProvider.service.getAllVisibleClips();
       clips = [for (final c in visible) (c.id, c.title)];
       segments =
           await DbClipSegmentSource(db, () async => visible).loadSegments();
+      final names = {
+        for (final c in await db.collectionsDao.fetchAll())
+          c.id: normalizeFolderPath(c.name),
+      };
+      folders = {
+        for (final c in visible)
+          if (names[c.collectionId] case final name?) c.id: name,
+      };
+      tags = {
+        for (final MapEntry(:key, :value)
+            in (await tagsByClipId(db, visible.map((c) => c.id))).entries)
+          key: [for (final tag in value) tag.name],
+      };
     }
     return LibrarySearchData(
       sentences: results[0] as List<DefaultConversationSentence>,
       words: results[1] as List<MyWord>,
       clips: clips,
       segments: segments,
+      folders: folders,
+      tags: tags,
+      memos: await _loadMemos(),
     );
   }
 
@@ -278,9 +436,9 @@ class _LibrarySearchSheetState extends State<LibrarySearchSheet> {
     if (mounted) await _reload();
   }
 
-  void _openClip(int clipId) {
+  void _openClip(LibraryClipHit clip) {
     Navigator.pop(context);
-    widget.onOpenClip(clipId);
+    widget.onOpenClip(clip.clipId, segment: clip.segment);
   }
 
   @override
@@ -290,10 +448,18 @@ class _LibrarySearchSheetState extends State<LibrarySearchSheet> {
         context.texts.bodyMedium.copyWith(color: colors.onSurfaceVariant);
     final query = _controller.text;
     final data = _data;
+    // 많이 모은 사람은 흔한 말을 찾으면 20개에서 잘리고 그 뒤를 볼 길이
+    // 없었다(손님 눈 목록 5 '커', 12-24: 문장 346개에서 'coffees'). '전체'에서는
+    // 종류마다 20개만 보여 주고, 종류 칩을 고르면 그 종류는 다 보여 준다.
+    // 칩에는 자르기 전의 수를 적는다.
+    final full = data == null
+        ? const LibrarySearchResults()
+        : searchLibrary(query, data, limit: librarySearchNoLimit);
     final all = data == null
         ? const LibrarySearchResults()
         : searchLibrary(query, data);
-    final results = filterByKind(all, _kind);
+    final results =
+        _kind == LibrarySearchKind.all ? all : filterByKind(full, _kind);
 
     Widget body;
     if (_failed) {
@@ -355,7 +521,11 @@ class _LibrarySearchSheetState extends State<LibrarySearchSheet> {
               _ResultTile(
                 icon: Icons.format_quote_rounded,
                 title: s.text,
-                subtitle: s.translation,
+                subtitle: switch (results.memoLines[s.id]) {
+                  final memo? => '메모 · $memo',
+                  null => s.translation,
+                },
+                subtitleLines: results.memoLines.containsKey(s.id) ? 2 : 1,
                 onTap: () => _openSentence(s),
               ),
           ],
@@ -378,66 +548,73 @@ class _LibrarySearchSheetState extends State<LibrarySearchSheet> {
                 icon: Icons.play_circle_outline_rounded,
                 title: c.title,
                 subtitle: c.line ?? '',
-                onTap: () => _openClip(c.clipId),
+                // 폴더 안의 폴더는 길이 길어 한 줄이면 찾은 이름이 잘린다.
+                subtitleLines: 2,
+                onTap: () => _openClip(c),
               ),
           ],
         ],
       );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        TextField(
-          key: const ValueKey('library-search-field'),
-          controller: _controller,
-          autofocus: true,
-          textInputAction: TextInputAction.search,
-          onChanged: (_) => setState(() {}),
-          decoration: InputDecoration(
-            hintText: '문장, 단어, 클립 검색',
-            prefixIcon: const Icon(Icons.search_rounded),
-            suffixIcon: query.isEmpty
-                ? null
-                : IconButton(
-                    tooltip: '지우기',
-                    onPressed: () => setState(_controller.clear),
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-            border: const OutlineInputBorder(),
-          ),
-        ),
-        // 하나도 못 찾았으면 거르기 칩을 숨긴다. 전에는 '문장 0개 · 단어
-        // 0개 · 클립 0개'만 남아 고를 것이 없는 칩이 자리를 차지했다(5차).
-        if (query.trim().isNotEmpty &&
-            data != null &&
-            !_failed &&
-            kindCount(all, LibrarySearchKind.all) > 0) ...[
-          const SizedBox(height: 10),
-          SizedBox(
-            height: 36,
-            child: ListView(
-              key: const ValueKey('library-search-kinds'),
-              scrollDirection: Axis.horizontal,
-              children: [
-                for (final kind in LibrarySearchKind.values)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                      key: ValueKey('library-search-kind-${kind.name}'),
-                      // 섹션 머리('문장 3')와 헷갈리지 않게 '개'를 붙인다.
-                      label: Text('${kind.label} ${kindCountText(all, kind)}개'),
-                      selected: _kind == kind,
-                      onSelected: (_) => setState(() => _kind = kind),
+    return SheetSearchLayout(
+      head: widget.head,
+      headGap: isShortScreen(context) ? 8 : 14,
+      field: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            key: const ValueKey('library-search-field'),
+            controller: _controller,
+            autofocus: true,
+            textInputAction: TextInputAction.search,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              hintText: '문장, 단어, 클립 검색',
+              prefixIcon: const Icon(Icons.search_rounded),
+              suffixIcon: query.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: '지우기',
+                      onPressed: () => setState(_controller.clear),
+                      icon: const Icon(Icons.close_rounded),
                     ),
-                  ),
-              ],
+              border: const OutlineInputBorder(),
             ),
           ),
+          // 하나도 못 찾았으면 거르기 칩을 숨긴다. 전에는 '문장 0개 · 단어
+          // 0개 · 클립 0개'만 남아 고를 것이 없는 칩이 자리를 차지했다(5차).
+          if (query.trim().isNotEmpty &&
+              data != null &&
+              !_failed &&
+              kindCount(all, LibrarySearchKind.all) > 0) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 36,
+              child: ListView(
+                key: const ValueKey('library-search-kinds'),
+                scrollDirection: Axis.horizontal,
+                children: [
+                  for (final kind in LibrarySearchKind.values)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        key: ValueKey('library-search-kind-${kind.name}'),
+                        // 섹션 머리('문장 3')와 헷갈리지 않게 '개'를 붙인다.
+                        label:
+                            Text('${kind.label} ${kindCountText(full, kind)}개'),
+                        selected: _kind == kind,
+                        onSelected: (_) => setState(() => _kind = kind),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
         ],
-        const SizedBox(height: 12),
-        Expanded(child: body),
-      ],
+      ),
+      results: body,
     );
   }
 }
@@ -464,11 +641,13 @@ class _ResultTile extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.onTap,
+    this.subtitleLines = 1,
   });
 
   final IconData icon;
   final String title;
   final String subtitle;
+  final int subtitleLines;
   final VoidCallback onTap;
 
   @override
@@ -478,7 +657,8 @@ class _ResultTile extends StatelessWidget {
         title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: subtitle.isEmpty
             ? null
-            : Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+            : Text(subtitle,
+                maxLines: subtitleLines, overflow: TextOverflow.ellipsis),
         onTap: onTap,
       );
 }

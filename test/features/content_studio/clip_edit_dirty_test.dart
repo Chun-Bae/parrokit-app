@@ -32,6 +32,11 @@ void main() {
     expect(clipFormFingerprint(_base), clipFormFingerprint(_base));
   });
 
+  test('미리 보기가 다시 잰 영상 길이는 바뀐 것이 아니다', () {
+    expect(clipFormFingerprint(_base.copyWith(durationMs: 8012)),
+        clipFormFingerprint(_base));
+  });
+
   test('제목을 고치면 줄이 달라진다', () {
     final changed = _base.copyWith(clipTitle: 'Shorts test clip v4');
     expect(clipFormFingerprint(changed) == clipFormFingerprint(_base), isFalse);
@@ -53,7 +58,11 @@ void main() {
     final changed = _base.copyWith(segments: [
       ..._base.segments,
       const SegmentInput(
-          start: '00:08.000', end: '00:10.000', original: 'Again.', pron: '', ko: ''),
+          start: '00:08.000',
+          end: '00:10.000',
+          original: 'Again.',
+          pron: '',
+          ko: ''),
     ]);
     expect(clipFormFingerprint(changed) == clipFormFingerprint(_base), isFalse);
   });

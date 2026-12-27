@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 안드로이드 12+ 자동 백업에 넣을 것(안드로이드 점검 190번).
+
+     규칙이 없으면 앱 폴더를 통째로 올리는데, 광고 웹뷰 캐시(app_webview)만 57MB라
+     한도 25MB를 넘어 문장·단어까지 하나도 백업되지 않았다("Size quota exceeded").
+     그래서 넣을 것만 적는다. 로그인 기록(Firebase·네이버의 암호 파일)은 그 폰의
+     열쇠로만 풀려서 다른 폰으로 옮기면 안 된다. 여기 적지 않았으니 빠진다.
+
+     12 미만은 full_backup_content.xml. 둘을 같이 고친다. -->
+<data-extraction-rules>
+    <!-- 구글 드라이브 백업(앱 하나에 25MB). 영상은 크기 때문에 뺀다. -->
+    <cloud-backup>
+        <!-- 문장·단어·복습·연습 기록·설정(shared_preferences) -->
+        <include domain="sharedpref" path="FlutterSharedPreferences.xml" />
+        <!-- 클립·자막·폴더(drift) -->
+        <include domain="root" path="app_flutter/app.db" />
+        <include domain="root" path="app_flutter/app.db-journal" />
+        <include domain="root" path="app_flutter/media/thumbnails" />
+    </cloud-backup>
+    <!-- 새 폰으로 바로 옮기기(케이블·와이파이). 한도가 넉넉해 영상도 옮긴다. -->
+    <device-transfer>
+        <include domain="sharedpref" path="FlutterSharedPreferences.xml" />
+        <include domain="root" path="app_flutter" />
+    </device-transfer>
+</data-extraction-rules>

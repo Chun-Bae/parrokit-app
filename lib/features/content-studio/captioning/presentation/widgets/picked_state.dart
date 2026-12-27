@@ -7,6 +7,7 @@ import 'package:parrokit/core/shared/utils/speed_label.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:video_player/video_player.dart';
+import 'package:parrokit/core/shared/widgets/paused_video.dart';
 
 import 'audio_waveform_bar.dart';
 import 'video_controls_bar.dart';
@@ -34,9 +35,12 @@ class PickedState extends StatefulWidget {
     required this.onToggleInline,
     required this.onStopInline,
     this.onSttRequest,
+    this.onPickPart,
+    this.usedPart,
     this.waveformData,
     this.waveformLoading = false,
     this.segmentsWidget,
+    this.segmentToShow,
     this.segmentForms = const [],
     this.onOverlayRangeChanged,
     this.onOverlayStartAdjusted,
@@ -56,10 +60,19 @@ class PickedState extends StatefulWidget {
   final VoidCallback onStopInline;
   final VoidCallback? onSttRequest;
 
+  /// 고른 영상에서 쓸 부분을 다시 고른다. 고를 수 없는 영상이면 null.
+  final VoidCallback? onPickPart;
+
+  /// 지금 쓰는 부분('12:30 – 17:30'). 통째로 쓰면 null.
+  final String? usedPart;
+
   /// 실제 오디오 파형 데이터 (null이면 로딩 or 미추출)
   final List<double>? waveformData;
   final bool waveformLoading;
   final Widget? segmentsWidget;
+
+  /// 보여 달라고 한 구간. 값이 오면 접어 둔 구간 목록을 편다.
+  final ValueListenable<int?>? segmentToShow;
   final List<SegmentFormData> segmentForms;
   final ValueChanged<WaveformOverlayRange>? onOverlayRangeChanged;
   final void Function(int index, int deltaMs)? onOverlayStartAdjusted;
@@ -79,7 +92,19 @@ class _PickedStateState extends State<PickedState> {
   final ChangeNotifier _overlayFallbackListenable = ChangeNotifier();
 
   @override
+  void initState() {
+    super.initState();
+    widget.segmentToShow?.addListener(_openSettings);
+  }
+
+  void _openSettings() {
+    if (widget.segmentToShow?.value == null || _isSettingsExpanded) return;
+    setState(() => _isSettingsExpanded = true);
+  }
+
+  @override
   void dispose() {
+    widget.segmentToShow?.removeListener(_openSettings);
     _overlayFallbackListenable.dispose();
     super.dispose();
   }
@@ -122,8 +147,9 @@ class _PickedStateState extends State<PickedState> {
     final bool showPlayer = widget.isPlayingInline &&
         widget.playerController != null &&
         widget.playerController!.value.isInitialized;
-    final double aspect =
-        showPlayer ? widget.playerController!.value.aspectRatio : 16 / 9;
+    // 소리만 있는 파일은 그릴 그림이 없다(크기 0).
+    final bool showVideo =
+        showPlayer && !widget.playerController!.value.size.isEmpty;
     final overlayRebuildListenable = _overlayRebuildListenable();
     final waveformListenable =
         overlayRebuildListenable ?? _overlayFallbackListenable;
@@ -136,8 +162,11 @@ class _PickedStateState extends State<PickedState> {
           curve: Curves.easeInOutCubic,
           child: _isVideoCollapsed
               ? const SizedBox.shrink()
+              // 칸 높이는 늘 16:9로 둔다. 전에는 재생을 누르면 영상 비율로 바뀌어,
+              // 세로 영상(쇼츠·릴스)이 화면을 다 차지하고 일시 정지와 A·B 단추를
+              // 화면 밖으로 밀어냈다(손님 눈 목록 26 허2, 12-25).
               : AspectRatio(
-                  aspectRatio: aspect,
+                  aspectRatio: 16 / 9,
                   child: Stack(
                     children: [
                       Positioned.fill(
@@ -151,8 +180,18 @@ class _PickedStateState extends State<PickedState> {
                           },
                           child: ClipRRect(
                             borderRadius: BorderRadius.zero,
-                            child: showPlayer
-                                ? VideoPlayer(widget.playerController!)
+                            child: showVideo
+                                ? ColoredBox(
+                                    color: Colors.black,
+                                    child: Center(
+                                      child: AspectRatio(
+                                        aspectRatio: widget.playerController!
+                                            .value.aspectRatio,
+                                        child: PausedVideo(
+                                            widget.playerController!),
+                                      ),
+                                    ),
+                                  )
                                 : widget.thumb == null
                                     ? Container(
                                         color: cs.onSurface
@@ -166,8 +205,11 @@ class _PickedStateState extends State<PickedState> {
                                           ),
                                         ),
                                       )
-                                    : Image.memory(widget.thumb!,
-                                        fit: BoxFit.cover),
+                                    : ColoredBox(
+                                        color: Colors.black,
+                                        child: Image.memory(widget.thumb!,
+                                            fit: BoxFit.contain),
+                                      ),
                           ),
                         ),
                       ),
@@ -180,27 +222,35 @@ class _PickedStateState extends State<PickedState> {
         Column(
           children: [
             // 드래그 핸들 (Pill) - 이 부분만 제스처 인식하여 스크롤 충돌 방지
-            const SizedBox(height: 12),
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onVerticalDragUpdate: (details) {
-                if (details.primaryDelta! < -3 && !_isVideoCollapsed) {
-                  setState(() => _isVideoCollapsed = true);
-                } else if (details.primaryDelta! > 3 && _isVideoCollapsed) {
-                  setState(() => _isVideoCollapsed = false);
-                }
-              },
-              child: Container(
-                width: 60, // 터치 영역 확보를 위해 조금 더 넓게
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                color: Colors.transparent, // 터치 영역
-                child: Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: cs.onSurface.withValues(alpha: 0.2),
-                      borderRadius: BorderRadius.circular(AppRadius.track),
+            // 눌러도 접고 편다. 전에는 끌어서만 됐다(손님 눈 목록 32 '으2', 12-26).
+            // 누르기 쉽게 위아래 빈자리까지 단추로 쓴다(그림 자리는 그대로).
+            Semantics(
+              container: true,
+              button: true,
+              label: _isVideoCollapsed ? '영상 펴기' : '영상 접기',
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () =>
+                    setState(() => _isVideoCollapsed = !_isVideoCollapsed),
+                onVerticalDragUpdate: (details) {
+                  if (details.primaryDelta! < -3 && !_isVideoCollapsed) {
+                    setState(() => _isVideoCollapsed = true);
+                  } else if (details.primaryDelta! > 3 && _isVideoCollapsed) {
+                    setState(() => _isVideoCollapsed = false);
+                  }
+                },
+                child: Container(
+                  width: 120, // 터치 영역 확보를 위해 넓게
+                  padding: const EdgeInsets.fromLTRB(0, 20, 0, 16),
+                  color: Colors.transparent, // 터치 영역
+                  child: Center(
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: cs.onSurface.withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(AppRadius.track),
+                      ),
                     ),
                   ),
                 ),
@@ -209,7 +259,7 @@ class _PickedStateState extends State<PickedState> {
 
             // ── 2. 음성 파형 그래프 ────────────────────────────────────────────
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
               child: AnimatedBuilder(
                 animation: waveformListenable,
                 builder: (context, _) => _buildWaveform(context),
@@ -260,7 +310,10 @@ class _PickedStateState extends State<PickedState> {
                       onReplace: widget.onReplace,
                       onPickFromPhotos: widget.onPickFromPhotos,
                       onRemove: widget.onRemove,
+                      onPickPart: widget.onPickPart,
+                      usedPart: widget.usedPart,
                       segmentsWidget: widget.segmentsWidget,
+                      segmentToShow: widget.segmentToShow,
                       skipSeconds: _skipSeconds,
                       onSkipSecondsChanged: (val) {
                         setState(() {
@@ -406,7 +459,7 @@ class _PickedStateState extends State<PickedState> {
                     child: Text(
                       'A',
                       style: TextStyle(
-                        color: cs.primary,
+                        color: context.tokens.primary,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -431,7 +484,7 @@ class _PickedStateState extends State<PickedState> {
                     child: Text(
                       'B',
                       style: TextStyle(
-                        color: cs.primary,
+                        color: context.tokens.primary,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -471,7 +524,10 @@ class _VideoSettingsBar extends StatefulWidget {
     required this.onReplace,
     required this.onPickFromPhotos,
     required this.onRemove,
+    this.onPickPart,
+    this.usedPart,
     this.segmentsWidget,
+    this.segmentToShow,
     required this.skipSeconds,
     this.onSkipSecondsChanged,
   });
@@ -481,7 +537,10 @@ class _VideoSettingsBar extends StatefulWidget {
   final VoidCallback onReplace;
   final VoidCallback onPickFromPhotos;
   final VoidCallback onRemove;
+  final VoidCallback? onPickPart;
+  final String? usedPart;
   final Widget? segmentsWidget;
+  final ValueListenable<int?>? segmentToShow;
   final double skipSeconds;
   final ValueChanged<double>? onSkipSecondsChanged;
   final VoidCallback? onSttRequest;
@@ -508,6 +567,13 @@ class _VideoSettingsBarState extends State<_VideoSettingsBar> {
   void initState() {
     super.initState();
     widget.controller?.addListener(_onUpdate);
+    widget.segmentToShow?.addListener(_openSegments);
+  }
+
+  /// '구간 4: …'를 눌렀는데 구간 목록이 접혀 있으면 아무 일도 없어 보였다.
+  void _openSegments() {
+    if (widget.segmentToShow?.value == null || _isExpanded[1]) return;
+    setState(() => _isExpanded[1] = true);
   }
 
   @override
@@ -522,6 +588,7 @@ class _VideoSettingsBarState extends State<_VideoSettingsBar> {
   @override
   void dispose() {
     widget.controller?.removeListener(_onUpdate);
+    widget.segmentToShow?.removeListener(_openSegments);
     super.dispose();
   }
 
@@ -543,6 +610,7 @@ class _VideoSettingsBarState extends State<_VideoSettingsBar> {
 
     showAppSheet(
       context: context,
+      scrolls: true,
       builder: (context) {
         final cs = Theme.of(context).colorScheme;
         return SafeArea(
@@ -601,6 +669,7 @@ class _VideoSettingsBarState extends State<_VideoSettingsBar> {
 
     showAppSheet(
       context: context,
+      scrolls: true,
       builder: (context) {
         final cs = Theme.of(context).colorScheme;
         return SafeArea(
@@ -877,6 +946,15 @@ class _VideoSettingsBarState extends State<_VideoSettingsBar> {
                             ),
                           ],
                         ),
+                        if (widget.onPickPart != null) ...[
+                          const SizedBox(height: AppSpacing.sm),
+                          _OptionCard(
+                            icon: Icons.content_cut_rounded,
+                            title: '쓸 부분 고르기',
+                            value: widget.usedPart,
+                            onTap: widget.onPickPart,
+                          ),
+                        ],
                         const SizedBox(height: AppSpacing.sm),
                         Row(
                           children: [
@@ -942,7 +1020,7 @@ class _TabButton extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final color = isGradient
         ? Colors.white
-        : (isActive ? cs.primary : cs.onSurfaceVariant);
+        : (isActive ? context.tokens.primary : cs.onSurfaceVariant);
 
     Widget child = Column(
       children: [
@@ -978,12 +1056,18 @@ class _TabButton extends StatelessWidget {
       );
     }
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AppRadius.md),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
-        child: child,
+    // 아이폰의 화면 읽기는 단추라고 적어 줘야 단추로 읽는다. 그림이 칠해진 것이
+    // 켜 둔 칸이라 그것도 함께 알린다(손님 눈 목록 43 '처3', 12-27).
+    return Semantics(
+      button: true,
+      selected: isGradient ? null : isActive,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
+          child: child,
+        ),
       ),
     );
   }
@@ -1010,46 +1094,48 @@ class _OptionCard extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     final primaryColor = accentColor ?? theme.colorScheme.primary;
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AppRadius.sm),
-      child: Container(
-        height: 48,
-        padding: const EdgeInsets.all(AppSpacing.md),
-        decoration: BoxDecoration(
-          color: isDark
-              ? context.tokens.surfaceContainerHigh
-              : context.tokens.surfaceContainer,
+    return Semantics(
+        button: onTap != null,
+        child: InkWell(
+          onTap: onTap,
           borderRadius: BorderRadius.circular(AppRadius.sm),
-        ),
-        child: Row(
-          children: [
-            Icon(icon, size: 20, color: primaryColor),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(
-                title,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
+          child: Container(
+            height: 48,
+            padding: const EdgeInsets.all(AppSpacing.md),
+            decoration: BoxDecoration(
+              color: isDark
+                  ? context.tokens.surfaceContainerHigh
+                  : context.tokens.surfaceContainer,
+              borderRadius: BorderRadius.circular(AppRadius.sm),
             ),
-            if (value != null) ...[
-              const SizedBox(width: 4),
-              Text(
-                value!,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
+            child: Row(
+              children: [
+                Icon(icon, size: 20, color: primaryColor),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-              ),
-              const Icon(Icons.keyboard_arrow_down_rounded, size: 16),
-            ],
-          ],
-        ),
-      ),
-    );
+                if (value != null) ...[
+                  const SizedBox(width: 4),
+                  Text(
+                    value!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const Icon(Icons.keyboard_arrow_down_rounded, size: 16),
+                ],
+              ],
+            ),
+          ),
+        ));
   }
 }

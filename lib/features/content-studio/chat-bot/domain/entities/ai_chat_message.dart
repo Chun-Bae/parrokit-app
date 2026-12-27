@@ -38,6 +38,14 @@ class AiChatMessage {
   final int? remainingToday;
   final int? dailyLimit;
 
+  /// 답을 못 받아 대신 적은 말인지. 다시 보낼 수 있고, 서버에 지난 대화로
+  /// 보내지 않는다.
+  final bool failed;
+
+  /// AI가 답한 말이면 무엇을 물었는지. 인사말이나 앱이 적은 안내에는 없다.
+  /// 이 답을 신고할 때 함께 보낸다.
+  final String? question;
+
   const AiChatMessage({
     required this.text,
     required this.isUser,
@@ -47,6 +55,8 @@ class AiChatMessage {
     this.chatbotMode,
     this.remainingToday,
     this.dailyLimit,
+    this.failed = false,
+    this.question,
   });
 
   AiChatMessage copyWith({
@@ -58,6 +68,7 @@ class AiChatMessage {
     String? chatbotMode,
     int? remainingToday,
     int? dailyLimit,
+    String? question,
   }) {
     return AiChatMessage(
       text: text ?? this.text,
@@ -68,6 +79,25 @@ class AiChatMessage {
       chatbotMode: chatbotMode ?? this.chatbotMode,
       remainingToday: remainingToday ?? this.remainingToday,
       dailyLimit: dailyLimit ?? this.dailyLimit,
+      failed: failed,
+      question: question ?? this.question,
     );
+  }
+
+  /// 화면에 보인 답 전부(말풍선 글과 추천 글).
+  String get answer =>
+      [text, ...scripts.where((s) => !text.contains(s))].join('\n');
+
+  /// 답에 실려 온 읽을 글. 없으면 빈 목록.
+  List<String> get scripts {
+    if (actionType != chatActionScriptRecommendation) return const [];
+    final many = actionData?['scripts'];
+    final one = actionData?['text'];
+    return [
+      if (many is List)
+        ...many.map((e) => e.toString().trim())
+      else if (one != null)
+        one.toString().trim(),
+    ].where((e) => e.isNotEmpty).toList();
   }
 }

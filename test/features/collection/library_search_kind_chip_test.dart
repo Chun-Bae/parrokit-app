@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:parrokit/core/content/clip_sentence_match.dart';
+import 'package:parrokit/core/content/default_conversation_sentences.dart';
 import 'package:parrokit/core/content/my_word_store.dart';
 import 'package:parrokit/features/collection/shell/presentation/library_search.dart';
 
@@ -37,7 +38,7 @@ Future<void> openAndSearch(WidgetTester tester, String query) async {
         height: 500,
         child: LibrarySearchSheet(
           accountId: 'guest',
-          onOpenClip: (_) {},
+          onOpenClip: (_, {segment}) {},
           load: () async => _data,
         ),
       ),
@@ -53,7 +54,67 @@ bool chipSelected(WidgetTester tester, String name) => tester
     .widget<ChoiceChip>(find.byKey(ValueKey('library-search-kind-$name')))
     .selected;
 
+/// 많이 모은 사람: 같은 말이 든 문장이 [count]개.
+LibrarySearchData _many(int count) => LibrarySearchData(
+      sentences: [
+        for (var i = 1; i <= count; i++)
+          DefaultConversationSentence(
+            id: 's$i',
+            language: '영어',
+            text: 'Two coffees number $i',
+            translation: '커피 $i',
+            pronunciation: '',
+            topic: '일상',
+          ),
+      ],
+      words: [MyWord(id: 'w1', language: '영어', word: 'coffee', meaning: '커피')],
+      clips: const [],
+      segments: const [],
+    );
+
 void main() {
+  // 손님 눈 목록 5 '커'(12-24 에뮬레이터): 문장 346개에서 흔한 말을 찾으면
+  // 20개에서 잘리고 그 뒤를 볼 길이 없었다. 칩에도 '20+개'라고만 적혔다.
+  testWidgets('전체에서는 20개만, 종류 칩을 고르면 다 보여 준다', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SizedBox(
+          height: 500,
+          child: LibrarySearchSheet(
+            accountId: 'guest',
+            onOpenClip: (_, {segment}) {},
+            load: () async => _many(35),
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.byKey(const ValueKey('library-search-field')), 'coffee');
+    await tester.pump();
+
+    // 칩에는 자르기 전의 수가 적힌다.
+    expect(find.text('문장 35개'), findsOneWidget);
+    expect(find.text('전체 36개'), findsOneWidget);
+    // 전체에서는 구역 머리가 더 있다고 알린다.
+    expect(find.text('문장 20+'), findsOneWidget);
+
+    await tester
+        .tap(find.byKey(const ValueKey('library-search-kind-sentences')));
+    await tester.pump();
+    expect(find.text('문장 35'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Two coffees number 35'),
+      300,
+      scrollable: find
+          .descendant(
+              of: find.byKey(const ValueKey('library-search-results')),
+              matching: find.byType(Scrollable))
+          .first,
+    );
+    expect(find.text('Two coffees number 35'), findsOneWidget);
+  });
+
   testWidgets('처음엔 전체 칩만 켜지고, 누른 칩으로 옮겨 간다', (tester) async {
     await openAndSearch(tester, '역이');
 
@@ -125,7 +186,7 @@ void main() {
             height: 900,
             child: LibrarySearchSheet(
               accountId: 'guest',
-              onOpenClip: (_) {},
+              onOpenClip: (_, {segment}) {},
               load: () async {
                 loads++;
                 return _data;

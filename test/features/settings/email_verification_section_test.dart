@@ -25,6 +25,7 @@ void main() {
         body: Padding(
           padding: const EdgeInsets.all(16),
           child: EmailVerificationSection(
+            email: 'someone.with.a.very.long.address@example.com',
             isLoading: false,
             onCheckVerification: () {},
             onResendEmail: () {},

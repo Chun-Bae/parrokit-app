@@ -31,7 +31,12 @@ void main() {
   test('게시판 단추가 올리는 중에는 꺼진다', () {
     final source = live(
         'lib/features/community/board/presentation/board_write_screen.dart');
-    final at = source.indexOf('onPressed: context.watch<CommunityProvider>().isLoading');
+    expect(
+        source,
+        contains('final busy = _isChecking || '
+            'context.watch<CommunityProvider>().isLoading;'),
+        reason: '단추가 올리는 중을 보지 않는다');
+    final at = source.indexOf('onPressed: busy');
     expect(at, greaterThan(0), reason: '단추가 올리는 중을 보지 않는다');
     // 그 바로 뒤가 null이어야 한다. 돌림표만 바꾸고 끝내면 안 된다.
     expect(source.substring(at, at + 120), contains('? null'));
@@ -43,7 +48,10 @@ void main() {
     final at = source.indexOf('Future<void> _submitPost() async {');
     expect(at, greaterThan(0));
     final head = source.substring(at, at + 200);
-    expect(head, contains('if (context.read<CommunityProvider>().isLoading) return;'),
+    expect(
+        head,
+        contains('if (_isChecking || '
+            'context.read<CommunityProvider>().isLoading) return;'),
         reason: '단추만 막으면, 눌린 뒤 올라온 두 번째 탭이 그대로 들어온다');
   });
 
@@ -57,7 +65,7 @@ void main() {
         'lib/features/community/question/presentation/question_write_screen.dart');
 
     // 게시판·투표는 provider의 isLoading을, 질문은 제 플래그를 본다.
-    expect(board, contains('isLoading ? null'));
+    expect(board, contains('busy ? null'));
     expect(vote, contains('isLoading ? null'));
     expect(question, contains('_isSubmitting'));
 

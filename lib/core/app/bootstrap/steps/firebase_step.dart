@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:firebase_app_check/firebase_app_check.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:flutter/foundation.dart' show kReleaseMode;
@@ -23,6 +24,7 @@ Future<void> initFirebase() async {
       options: DefaultFirebaseOptions.currentPlatform,
     );
     await _activateAppCheck();
+    await _setAuthMailLanguage();
     // 로그인한 사용자의 내 문장은 Firestore에 보관한다.
     MySentenceStore.cloud = SentenceCloudStore();
     // 내 단어도 같은 방식. words 규칙이 배포되기 전에는 저장이 실패하고
@@ -71,6 +73,19 @@ Future<void> _activateAppCheck() async {
     AppLogger.i('[Bootstrap][AppCheck] success');
   } catch (e) {
     AppLogger.w('[Bootstrap][AppCheck] failed(넘어간다): $e');
+  }
+}
+
+/// 가입 인증·비밀번호 재설정 메일과 그 링크가 여는 화면을 한국어로 받는다.
+///
+/// 언어를 안 알려 주면 Firebase가 콘솔의 기본 틀(영어)로 보낸다. 인증 메일이
+/// 제목은 한국어인데 본문은 'Follow this link to verify…'였다(점검 12-23).
+/// 앱은 한국어로만 나온다. 실패해도 메일이 영어로 갈 뿐이라 넘어간다.
+Future<void> _setAuthMailLanguage() async {
+  try {
+    await FirebaseAuth.instance.setLanguageCode('ko');
+  } catch (e) {
+    AppLogger.w('[Bootstrap][Auth] language failed(넘어간다): $e');
   }
 }
 

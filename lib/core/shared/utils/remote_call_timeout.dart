@@ -12,6 +12,12 @@
 /// 조금 늘려도 멀쩡한 호출이 느려지지는 않는다.
 const Duration shortCallTimeout = Duration(seconds: 15);
 
+/// 서버가 남의 서버에 다시 묻는 조회(ElevenLabs 목소리 목록).
+///
+/// 쉬던 서버가 켜지고 그쪽 답까지 기다리면 첫 호출이 15초를 넘겼다. 처음 열어 본
+/// 사람은 늘 '불러오지 못했어요'부터 봤다(12-26, 서버 기록으로 확인).
+const Duration relayedCallTimeout = Duration(seconds: 30);
+
 /// 서버가 무언가를 만들어 주는 일(챗봇 답, 음성·자막 만들기).
 /// 짧게 끊으면 멀쩡히 되던 것도 실패로 보인다.
 const Duration generateCallTimeout = Duration(seconds: 60);

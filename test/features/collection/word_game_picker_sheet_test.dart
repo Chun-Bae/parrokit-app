@@ -79,6 +79,25 @@ void main() {
     }
   });
 
+  // 화면 읽기(12-25). 게임 줄이 글로만 들리고 누를 수 있는 버튼이라는 말이
+  // 없었다.
+  testWidgets('화면 읽기에는 게임 줄이 버튼으로 들린다', (tester) async {
+    final handle = tester.ensureSemantics();
+    await openPicker(tester);
+    for (final game in WordGame.values) {
+      expect(
+        tester.getSemantics(find.byKey(ValueKey('word-game-${game.name}'))),
+        containsSemantics(
+            isButton: true,
+            isEnabled: true,
+            hasEnabledState: true,
+            hasTapAction: true),
+        reason: game.name,
+      );
+    }
+    handle.dispose();
+  });
+
   testWidgets('준비 중인 게임은 눌러도 닫히지 않고 준비 중이라고 알린다', (tester) async {
     final notReady = WordGame.values.where((g) => !g.isReady).toList();
     if (notReady.isEmpty) return; // 다 만들었으면 볼 것이 없다.
@@ -723,7 +742,7 @@ void main() {
       final picked = await openPicker(tester, reviews: reviews);
       await tap(tester, gear);
       await tap(tester, dueSwitch);
-      expect((tester.widget(count) as Text).data, '2개');
+      expect((tester.widget(count) as Text).data, '2 / 10개');
 
       await tapGame(tester, WordGame.meaningChoice);
       await tester.pumpAndSettle();
@@ -736,7 +755,7 @@ void main() {
       final picked = await openPicker(tester, reviews: reviews);
       await tap(tester, gear);
       await tap(tester, levelChip(3));
-      expect((tester.widget(count) as Text).data, '2개');
+      expect((tester.widget(count) as Text).data, '2 / 10개');
 
       await tester.ensureVisible(
           find.byKey(ValueKey('word-game-${WordGame.typeSpelling.name}')));
@@ -761,7 +780,7 @@ void main() {
       await tap(tester, gear);
       await tap(tester, dueSwitch);
       await tap(tester, levelChip(3)); // 복습할 단어 가운데 Lv.3은 없다
-      expect((tester.widget(count) as Text).data, '0개');
+      expect((tester.widget(count) as Text).data, '0 / 10개');
 
       await tapGame(tester, WordGame.meaningChoice);
       expect(find.text(wordGameFilterEmptyMessage), findsOneWidget);
@@ -797,10 +816,56 @@ void main() {
       // 시트를 닫고 새로 열면 칸을 펼치지 않아도 조건이 걸려 있다.
       await tester.pumpWidget(const SizedBox());
       final picked = await openPicker(tester, reviews: reviews);
-      expect((tester.widget(count) as Text).data, '2개');
+      expect((tester.widget(count) as Text).data, '2 / 10개');
       await tapGame(tester, WordGame.meaningChoice);
       await tester.pumpAndSettle();
       expect({for (final q in picked.single!.questions) q.wordId}, {'a', 'b'});
+    });
+
+    // 저번에 조건을 걸어 둔 것을 잊고 다시 연 사람(손님 눈 목록 35 '티2', 12-26).
+    testWidgets('칸을 접어 두면 걸린 조건이 칩으로 보이고, ×로 바로 뺀다', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        WordGameFilterStore.key:
+            const WordGameFilter(dueOnly: true, levels: {6, 3}, count: 20)
+                .encode(),
+      });
+      final picked = await openPicker(tester, reviews: reviews);
+      final row = find.byKey(const ValueKey('word-game-active-conditions'));
+      Finder on(String id) => find.byKey(ValueKey('word-game-on-$id'));
+      expect(
+          tester
+              .widgetList<Text>(
+                  find.descendant(of: row, matching: find.byType(Text)))
+              .map((t) => t.data),
+          ['복습할 단어만', 'Lv.3', 'Lv.6']);
+
+      // 칩을 누르면 조건 칸이 펼쳐진다. 같은 것이 칸에 있으니 칩은 접는다.
+      await tap(tester, find.text('Lv.6'));
+      expect(panel, findsOneWidget);
+      expect(row, findsNothing);
+      await tap(tester, gear);
+
+      await tapGame(tester, WordGame.meaningChoice);
+      expect(find.text(wordGameFilterEmptyMessage), findsOneWidget);
+      for (final (id, left) in [('due', '2'), ('level-6', '2')]) {
+        await tap(
+            tester,
+            find.descendant(
+                of: on(id), matching: find.byTooltip(RegExp('조건 빼기'))));
+        expect(on(id), findsNothing);
+        expect((tester.widget(count) as Text).data, '$left / 10개');
+      }
+      await tap(tester, find.byTooltip('Lv.3 조건 빼기'));
+      expect(row, findsNothing);
+      expect(count, findsNothing);
+
+      // 문제 수는 조건이 아니라서 그대로 남는다. 뺀 것은 다음에도 빠져 있다.
+      final prefs = await tester.runAsync(SharedPreferences.getInstance);
+      expect(WordGameFilter.decode(prefs!.getString(WordGameFilterStore.key)),
+          const WordGameFilter(count: 20));
+      await tapGame(tester, WordGame.meaningChoice);
+      await tester.pumpAndSettle();
+      expect(picked.single!.questions, hasLength(10));
     });
 
     // ── 갈림길을 망가뜨려 보니 묶이지 않았던 자리들(2026-12-11) ───────────
@@ -933,7 +998,7 @@ void main() {
         WordGameFilterStore.key: const WordGameFilter(levels: {6}).encode(),
       });
       await openPicker(tester, reviews: reviews);
-      expect((tester.widget(count) as Text).data, '0개');
+      expect((tester.widget(count) as Text).data, '0 / 10개');
       await tap(tester, gear);
       await tap(tester, levelChip(6));
       expect(count, findsNothing, reason: '조건이 풀렸다');

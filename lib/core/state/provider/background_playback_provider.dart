@@ -10,9 +10,11 @@ import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
+import 'package:parrokit/core/content/clip_places.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
 import 'package:parrokit/core/shared/utils/audio_focus.dart';
 import 'package:parrokit/core/shared/utils/audio_bg.dart';
+import 'package:parrokit/core/shared/utils/clip_lines.dart';
 
 /// 지금 이어 듣고 있는 클립.
 class BackgroundPlayback {
@@ -48,6 +50,19 @@ class BackgroundPlaybackProvider extends ChangeNotifier {
   }
 
   final Future<AudioHandler> Function() _handlerOf;
+
+  /// 넘겨받은 소리가 제자리를 찾았는지. 그 전의 자리는 앞에 듣던 것의 것이다.
+  bool _placed = false;
+
+  /// 듣던 자리를 적는다. 멈추거나 닫고 나중에 클립을 다시 열면 거기서 잇는다.
+  void _rememberPlace(AudioHandler handler) {
+    final clipId = _current?.clipId;
+    if (clipId == null || !_placed) return;
+    try {
+      unawaited(ClipPlaces.save(
+          clipId, (handler as LocalSourceAudioHandler).position));
+    } catch (_) {/* 자리를 모르면 나갈 때 적은 것으로 둔다 */}
+  }
 
   BackgroundPlayback? _current;
   StreamSubscription<PlaybackState>? _stateSub;
@@ -119,8 +134,10 @@ class BackgroundPlaybackProvider extends ChangeNotifier {
     Duration? clipEnd,
     bool loop = false,
     Uri? artUri,
+    List<ClipLine> lines = const [],
   }) async {
     if (absolutePath.isEmpty) return;
+    _placed = false;
     final shown = title.isEmpty ? '클립' : title;
     // 이 함수는 플레이어의 dispose에서 불린다. 그 자리에서 바로 알리면
     // 화면을 그리는 중에 알리는 꼴이라 쉘이 다시 그려지지 않는다(줄이 영영
@@ -153,9 +170,11 @@ class BackgroundPlaybackProvider extends ChangeNotifier {
         title: shown,
         artUri: artUri,
         sourceReady: key == _readyKey,
+        lines: lines,
       );
       _readyKey = key;
-      await handler.seek(position);
+      await handler.seekInFile(position);
+      _placed = true;
       // play()는 기다리지 않는다. 소리 쪽 구현에 따라 '재생이 끝날 때'까지
       // 끝나지 않는 Future를 주어, 기다리면 아래 줄이 영영 안 돌았다
       // (첫 진입에서 '듣는 중' 줄이 안 떴다. 5차, 사용자 신고).
@@ -168,13 +187,21 @@ class BackgroundPlaybackProvider extends ChangeNotifier {
     }
   }
 
+  /// 방금 돌려준 소리가 한 줄만 틀던 것이면 그 줄이 시작하는 시각. 전체를 틀던
+  /// 것이면 null. 알림에서 다음 줄로 넘겼으면 넘어간 줄이다.
+  Duration? get heardFrom => _heardFrom;
+  Duration? _heardFrom;
+
   /// 플레이어로 돌아갈 때. 소리를 멈추고 어디까지 들었는지 돌려준다.
   Future<Duration> handBack() async {
     final handler = await _safeHandler();
     var position = Duration.zero;
+    _heardFrom = null;
     if (handler != null) {
+      _rememberPlace(handler);
       try {
         position = (handler as LocalSourceAudioHandler).position;
+        _heardFrom = handler.clipBegin;
       } catch (_) {/* 위치를 모르면 처음부터 */}
       try {
         await handler.stop();
@@ -231,7 +258,14 @@ class BackgroundPlaybackProvider extends ChangeNotifier {
         unawaited(stop());
         return;
       }
+      // 알림의 '끄기'로 껐으면 줄도 치운다. 남겨 두면 눌러도 안 나는 줄이 된다.
+      if (state.processingState == AudioProcessingState.idle) {
+        _readyKey = null;
+        _set(null);
+        return;
+      }
       if (now.playing != state.playing) {
+        if (!state.playing) _rememberPlace(handler);
         _set(now.copyWith(playing: state.playing));
       }
     });

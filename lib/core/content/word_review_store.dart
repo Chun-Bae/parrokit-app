@@ -14,6 +14,13 @@ enum ReviewRating {
   easy,
 }
 
+/// 복습에서 뺀 것을 적는 말. 목록 줄, 상세, 모아 보는 칩이 같이 쓴다.
+const String reviewRestingLabel = '복습 안 함';
+
+/// 자꾸 틀리는 단어를 모아 보는 말([WordReview.isMissed]). 단어 탭의 칩, 게임
+/// 설정, 시험지의 조건이 같이 쓴다.
+const String wordMissedLabel = '틀린 단어';
+
 /// 단어 하나의 복습 상태.
 class WordReview {
   const WordReview({
@@ -26,6 +33,9 @@ class WordReview {
     this.knownCount = 0,
     this.easyCount = 0,
     this.gamePlays = const {},
+    this.resting = false,
+    this.restChangedAt,
+    this.rightsSinceMiss,
   });
 
   /// 몇 번 연달아 맞췄는지. 0이면 새 단어거나 "다시"를 누른 단어.
@@ -55,8 +65,45 @@ class WordReview {
   /// 단어 상세가 보여 준다.
   final Map<String, int> gamePlays;
 
+  /// 오늘 복습에 안 나오게 뺐는지(손님 눈 목록 46 '무3', 12-27). 다 외운 단어를
+  /// 그만 보려면 지우는 수밖에 없었다. 기한과 단계는 그대로 두어, 다시 넣으면
+  /// 하던 데서 잇는다.
+  final bool resting;
+
+  /// [resting]을 마지막으로 바꾼 때. 두 기기의 기록을 합칠 때 나중 것을 따른다.
+  final DateTime? restChangedAt;
+
+  /// [now]에 다시 볼 것인지. 기한이 없으면(처음 보는 것) 바로 볼 것이다.
+  static bool isDue(WordReview? review, DateTime now) {
+    if (review?.resting ?? false) return false;
+    final due = review?.dueAt;
+    return due == null || !due.isAfter(now);
+  }
+
   /// [game]에서 이 단어를 푼 횟수.
   int gamePlayCount(String game) => gamePlays[game] ?? 0;
+
+  /// [gamePlays]에서 게임에서 틀린 횟수를 적는 이름. 푼 횟수와 한 칸에 두어 두
+  /// 기기의 기록을 합칠 때도 함께 모인다.
+  static const String gameMissKey = 'missed';
+
+  /// 게임에서 틀린 횟수. 전에는 게임에서 틀린 것이 아무 데도 남지 않았다(손님 눈
+  /// 목록 46 '수3', 12-27).
+  int get gameMissCount => gamePlays[gameMissKey] ?? 0;
+
+  /// 복습에서 '다시'를 고르거나 게임에서 틀린 횟수.
+  int get missCount => againCount + gameMissCount;
+
+  /// 마지막으로 틀린 뒤 복습과 게임에서 맞힌 횟수. 게임에서 맞히거나 틀린 적이
+  /// 없으면 null이고 [step]과 같다.
+  final int? rightsSinceMiss;
+
+  /// 틀린 뒤 이만큼 맞히면 이제 아는 것으로 보고 [isMissed]에서 빠진다.
+  static const int rightsToRecover = 3;
+
+  /// 틀렸고 아직 다시 익히지 못한 것인지.
+  bool get isMissed =>
+      missCount > 0 && (rightsSinceMiss ?? step) < rightsToRecover;
 
   double get easeOrDefault => ease ?? WordReviewStore.defaultEase;
 
@@ -184,7 +231,9 @@ class WordReviewStore {
 
   /// 단어 목록 줄에 적는 짧은 기한(2026-12-09, 사용자 요청). 'N일 뒤 다시'
   /// 대신 오늘이거나 지났으면 'D-day', 아니면 'D-N'.
-  static String dDayLabel(DateTime? dueAt, DateTime now) {
+  static String dDayLabel(DateTime? dueAt, DateTime now,
+      {bool resting = false}) {
+    if (resting) return reviewRestingLabel;
     if (dueAt == null) return 'D-day';
     final days = DateTime(dueAt.year, dueAt.month, dueAt.day)
         .difference(DateTime(now.year, now.month, now.day))
@@ -211,8 +260,10 @@ class WordReviewStore {
     required ReviewRating rating,
     DateTime? now,
     bool notify = true,
+    void Function(WordReview? before)? onBefore,
   }) =>
-      book.record(accountId, wordId, rating: rating, now: now, notify: notify);
+      book.record(accountId, wordId,
+          rating: rating, now: now, notify: notify, onBefore: onBefore);
 
   /// 아직 기한이 안 된 단어를 오늘 복습할 것으로 당긴다. 단어 게임에서 틀린
   /// 단어에 쓴다(2026-12-10, 사용자 결정). 기한만 바꾸고 등급은 그대로다.
@@ -235,9 +286,16 @@ class WordReviewStore {
     String accountId,
     String wordId, {
     required String game,
+    bool right = true,
     bool notify = true,
   }) =>
-      book.countGamePlay(accountId, wordId, game: game, notify: notify);
+      book.countGamePlay(accountId, wordId,
+          game: game, right: right, notify: notify);
+
+  /// 단어 게임에서 이 단어를 틀린 것으로 센다. 썼으면 true.
+  static Future<bool> countGameMiss(String accountId, String wordId,
+          {bool notify = true}) =>
+      book.countGameMiss(accountId, wordId, notify: notify);
 
   /// 알림 없이(`notify: false`) 쓴 것을 한 번에 알린다(2026-12-12).
   ///

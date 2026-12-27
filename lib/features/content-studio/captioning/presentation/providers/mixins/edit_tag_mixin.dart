@@ -11,6 +11,8 @@
 
 import 'package:flutter/foundation.dart';
 
+import 'package:parrokit/core/content/typed_tags.dart';
+
 /// 태그 관리 mixin.
 mixin EditTagMixin on ChangeNotifier {
   // ─────────────────────────────────────────────────────────────────
@@ -29,7 +31,7 @@ mixin EditTagMixin on ChangeNotifier {
   /// 비워지고 아무 일도 일어나지 않은 것처럼 보였다.
   bool addTag(String tag) {
     final trimmed = tag.trim();
-    if (trimmed.isEmpty || tags.contains(trimmed)) return false;
+    if (trimmed.isEmpty || hasTag(tags, trimmed)) return false;
     tags.add(trimmed);
     notifyListeners();
     return true;

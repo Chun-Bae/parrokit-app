@@ -7,6 +7,8 @@
 // 여기에는 파일을 건드리는 코드가 없다. 글자 만들기와 명령 조립만 두고
 // 테스트한다. 실제 실행은 SubtitleBurnService가 한다.
 
+import 'package:parrokit/core/content/text_language.dart';
+import 'package:parrokit/core/content/word_test_sheet.dart';
 import 'package:parrokit/data/local/app_database.dart';
 
 /// 자막에 무엇을 넣을지. 처음에는 원문과 해석 둘만 둔다(설정이 늘면 화면이 커진다).
@@ -45,7 +47,13 @@ String srtTimestamp(int milliseconds) {
 ///
 /// 번호는 1부터 다시 센다. 건너뛴 구간 때문에 번호가 비면 플레이어에 따라
 /// 자막을 통째로 버리는 것이 있다.
-String buildSrt(List<Segment> segments, SubtitleBurnOptions options) {
+///
+/// [styled]는 자막 한 줄에 글꼴을 입힌다([withBurnFonts]).
+String buildSrt(
+  List<Segment> segments,
+  SubtitleBurnOptions options, {
+  String Function(String line)? styled,
+}) {
   final sorted = [...segments]..sort((a, b) => a.startMs.compareTo(b.startMs));
   final blocks = <String>[];
   for (final segment in sorted) {
@@ -53,9 +61,98 @@ String buildSrt(List<Segment> segments, SubtitleBurnOptions options) {
     if (text.isEmpty || segment.endMs <= segment.startMs) continue;
     blocks.add('${blocks.length + 1}\n'
         '${srtTimestamp(segment.startMs)} --> ${srtTimestamp(segment.endMs)}\n'
-        '$text');
+        '${styled == null ? text : text.split('\n').map(styled).join('\n')}');
   }
   return blocks.isEmpty ? '' : '${blocks.join('\n\n')}\n';
+}
+
+final RegExp _kana = RegExp('[\u3041-\u30FF\u31F0-\u31FF\uFF66-\uFF9F]');
+final RegExp _hangul = RegExp('[\u1100-\u11FF\u3130-\u318F\uAC00-\uD7A3]');
+
+/// 앱 글꼴에 없는 글자 [rune]을 그릴 글꼴. 어느 글꼴에도 없는 것(이모지)은 null.
+WordTestExtraFont? _extraFontOf(int rune, {required bool japanese}) {
+  if (isCjkRune(rune)) {
+    return japanese ? WordTestExtraFont.japanese : WordTestExtraFont.chinese;
+  }
+  // 악센트 붙은 라틴 글자, 그리스·키릴 글자, 베트남어.
+  final latin =
+      (rune >= 0x80 && rune <= 0x052F) || (rune >= 0x1E00 && rune <= 0x1FFF);
+  return latin ? WordTestExtraFont.latin : null;
+}
+
+/// [lines] 가운데 한자를 일본어 모양으로 그릴 줄. 나머지는 중국어 모양이다.
+/// 한자만 있는 줄은 다른 줄들을 보고 정한다([guessLanguages]).
+Set<String> japaneseLines(List<String> lines) {
+  final usual = lines.any(_kana.hasMatch) ? '일본어' : '중국어';
+  final languages = guessLanguages(lines, language: usual);
+  return {
+    for (final (i, line) in lines.indexed)
+      if (languages[i] == '일본어' || (languages[i] != '중국어' && usual == '일본어'))
+        line,
+  };
+}
+
+/// [lines]를 자막으로 그리는 데 앱 글꼴 말고 더 있어야 하는 글꼴.
+///
+/// 앱 글꼴에는 가나와 한자, é가 없다. 화면에서는 폰 글꼴이 대신 그려 멀쩡한데,
+/// 자막을 넣은 영상에서는 모두 빈 네모로 나왔다(손님 눈 목록 48 '그3', 12-27).
+Set<WordTestExtraFont> burnExtraFonts(
+  List<String> lines, {
+  required bool Function(int rune) hasGlyph,
+}) {
+  final japanese = japaneseLines(lines);
+  return {
+    for (final line in lines)
+      for (final rune in line.runes)
+        if (rune > 0x20 && !hasGlyph(rune))
+          if (_extraFontOf(rune, japanese: japanese.contains(line))
+              case final font?)
+            font,
+  };
+}
+
+/// 자막 한 줄 [line]에서 앱 글꼴에 없는 글자에 [names]의 글꼴을 입힌다. 한글이
+/// 없는 줄은 글자 모양이 섞이지 않게 줄 전체에 입힌다.
+String withBurnFonts(
+  String line, {
+  required bool Function(int rune) hasGlyph,
+  required Map<WordTestExtraFont, String> names,
+  bool japanese = false,
+}) {
+  WordTestExtraFont? fontOf(int rune) {
+    if (rune <= 0x20 || hasGlyph(rune)) return null;
+    final font = _extraFontOf(rune, japanese: japanese);
+    return names.containsKey(font) ? font : null;
+  }
+
+  String wear(WordTestExtraFont? font, String text) =>
+      font == null ? text : '<font face="${names[font]}">$text</font>';
+
+  final needed = line.runes.map(fontOf).nonNulls.toSet();
+  if (needed.isEmpty) return line;
+  final font = needed.first;
+  final coversLine = needed.length == 1 &&
+      !_hangul.hasMatch(line) &&
+      line.runes.every((rune) =>
+          rune < 0x80 ||
+          fontOf(rune) == font ||
+          (font != WordTestExtraFont.latin && isCjkRune(rune)));
+  if (coversLine) return wear(font, line);
+
+  final out = StringBuffer();
+  final run = StringBuffer();
+  WordTestExtraFont? now;
+  for (final rune in line.runes) {
+    final next = fontOf(rune);
+    if (next != now) {
+      out.write(wear(now, run.toString()));
+      run.clear();
+      now = next;
+    }
+    run.writeCharCode(rune);
+  }
+  out.write(wear(now, run.toString()));
+  return out.toString();
 }
 
 /// ffmpeg 필터 안에 넣을 때 탈 나는 글자를 피한다.

@@ -175,4 +175,40 @@ void main() {
       expect(home.contains('WordReviewDeck'), isFalse);
     });
   });
+
+  // 폰을 눕히면 목록 칸이 낮아져 덱이 위로 밀려 올라가 '단어 추가'와 '시험지
+  // 만들기' 단추를 가렸다(손님 눈 목록 5 '고', 12-24 에뮬레이터).
+  group('덱 자리', () {
+    Future<void> pumpSlot(WidgetTester tester, double height) =>
+        tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 400,
+                height: height,
+                child: Stack(children: [
+                  const Placeholder(),
+                  ReviewDeckSlot(
+                    child: WordReviewDeck(
+                        count: 3, deckKey: const ValueKey('deck'), onTap: () {}),
+                  ),
+                ]),
+              ),
+            ),
+          ),
+        ));
+
+    testWidgets('자리가 넉넉하면 오른쪽 아래에 띄운다', (tester) async {
+      await pumpSlot(tester, 600);
+      final deck = tester.getRect(find.byKey(const ValueKey('deck')));
+      expect(deck.right, closeTo(400 - 16, 0.5));
+      expect(deck.bottom, closeTo(600 - 24, 0.5));
+    });
+
+    testWidgets('자리가 낮으면 띄우지 않는다', (tester) async {
+      await pumpSlot(tester, ReviewDeckSlot.minRoom - 1);
+      expect(find.byKey(const ValueKey('deck')), findsNothing);
+    });
+  });
 }

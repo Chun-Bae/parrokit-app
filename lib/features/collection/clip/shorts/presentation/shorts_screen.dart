@@ -29,6 +29,7 @@ import 'shorts_texts.dart';
 import 'package:parrokit/core/app/router/app_router.dart';
 import 'package:parrokit/features/collection/clip/shorts/presentation/providers/ad_provider.dart';
 import 'package:parrokit/core/state/provider/clip_activity_provider.dart';
+import 'package:parrokit/core/state/provider/clip_provider.dart';
 import 'package:parrokit/features/collection/clip/shorts/presentation/providers/shorts_provider.dart';
 import 'package:parrokit/core/infrastructure/services/ad_service.dart';
 
@@ -36,6 +37,7 @@ import 'widgets/shorts_page.dart';
 import 'widgets/action_rail.dart';
 import 'widgets/shorts_top_overlay.dart';
 import 'package:parrokit/core/shared/widgets/app_empty_state.dart';
+import 'package:parrokit/core/shared/widgets/shell_cover.dart';
 import 'package:parrokit/features/collection/clip/shorts/presentation/shorts_progress.dart';
 
 /// 쇼츠 상태 줄: 검은 바탕 위 밝은 아이콘(안드로이드 점검 45번, 12-21). 전에는
@@ -43,6 +45,18 @@ import 'package:parrokit/features/collection/clip/shorts/presentation/shorts_pro
 /// 내비게이션 줄도 검은 바탕에 맞춘다(81번 — 비워 두면 앞 화면 값이 남았다).
 final SystemUiOverlayStyle shortsStatusBarStyle =
     appSystemBarsStyle(Brightness.dark, navigationBarColor: Colors.black);
+
+/// 쇼츠를 멈춰 두는 까닭. 하나라도 있으면 멈춘다.
+enum _Hold {
+  /// 전면 광고가 떠 있다.
+  ad,
+
+  /// '연습'으로 플레이어를 열었다.
+  practice,
+
+  /// 앱 화면 위에 창이 떠 있다(공유로 받은 글의 문장 추가 등).
+  covered,
+}
 
 /// [역할]
 /// 쇼츠(Shorts) 기능을 제공하는 메인 화면.
@@ -67,9 +81,34 @@ class _ShortsScreenScreenState extends State<ShortsScreen> {
   final PageController _pageController = PageController();
   final ValueNotifier<bool> _pauseSignal = ValueNotifier<bool>(false);
   int _currentIndex = 0; // 현재 보는 클립 인덱스
+
+  /// 지금 클립에서 보고 있는 자막 줄 번호.
+  final _line = ValueNotifier<int>(0);
   bool _showSubtitle = true;
   bool _initialized = false;
   int? _loggedClipId; // 최근 본 클립으로 이미 남긴 클립
+  final Set<int> _failedClips = {}; // 마지막으로 튼 클립 뒤에 못 튼 클립
+
+  final Set<_Hold> _holds = {};
+
+  /// 까닭이 겹칠 수 있다. 광고가 떠 있는 사이 창이 닫혔다고 다시 틀면 안 되므로,
+  /// 남은 까닭이 없을 때만 푼다.
+  void _hold(_Hold reason, bool on) {
+    on ? _holds.add(reason) : _holds.remove(reason);
+    _pauseSignal.value = _holds.isNotEmpty;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 다른 앱에서 공유한 글이 오면 문장 추가 창이 쇼츠 위에 뜬다. 전에는 그 뒤에서
+    // 소리가 나고 다음 클립으로 넘어갔다(손님 눈 목록 18 '고', 12-25 에뮬레이터).
+    final covered = ShellCover.of(context);
+    if (covered == _holds.contains(_Hold.covered)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _hold(_Hold.covered, ShellCover.of(context));
+    });
+  }
 
   @override
   void initState() {
@@ -77,6 +116,8 @@ class _ShortsScreenScreenState extends State<ShortsScreen> {
     _showSubtitle = AppConfig.shortsShowSubtitles;
     // 쇼츠가 바로 재생되므로 이어 듣던 클립은 멈춘다(5차, 사용자 요청).
     unawaited(AudioFocus.instance.claim());
+    // 전면 광고는 여기서만 나온다. 구독자는 볼 일이 없으니 부르지 않는다.
+    if (!context.read<AdProvider>().premium) AdService().loadInterstitialAd();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       context.read<ShortsProvider>().setAutoNext(AppConfig.autoNext);
@@ -98,15 +139,27 @@ class _ShortsScreenScreenState extends State<ShortsScreen> {
     final shouldShow = ad.incrementBy(delta); // 내부에서 premium/모듈연산/저장 처리
 
     if (shouldShow) {
-      _pauseSignal.value = true;
-      ad.recordAdShown();
+      _hold(_Hold.ad, true);
       // 광고가 닫힌 뒤에 다시 튼다. 전에는 바로 다음 줄에서 풀어서, 광고를
       // 보는 내내 뒤에서 영상 소리가 났다(5차 372).
       // premium이면 incrementBy가 false를 반환해 여기 오지 않는다.
-      AdService().showInterstitialAd(onClosed: () {
+      final shown = AdService().showInterstitialAd(onClosed: () {
         if (!mounted) return;
-        _pauseSignal.value = false;
+        _hold(_Hold.ad, false);
       });
+      // 아직 준비가 안 돼 못 띄웠으면 쉬기(2분)를 시작하지 않는다. 전에는 느린
+      // 망에서 광고 없이 쉬기만 해서 다음 차례까지 건너뛰었다(점검 220번).
+      if (shown) ad.recordAdShown();
+    }
+  }
+
+  void _goNext(int index, int count) {
+    if (!context.read<ShortsProvider>().autoNext || index >= count - 1) return;
+    if (_pageController.hasClients && _pageController.page?.round() == index) {
+      _pageController.nextPage(
+        duration: const Duration(milliseconds: 700),
+        curve: Curves.easeOutQuart,
+      );
     }
   }
 
@@ -124,6 +177,7 @@ class _ShortsScreenScreenState extends State<ShortsScreen> {
   @override
   void dispose() {
     _pauseSignal.dispose();
+    _line.dispose();
     _pageController.dispose();
     super.dispose();
   }
@@ -142,26 +196,14 @@ class _ShortsScreenScreenState extends State<ShortsScreen> {
           // 영상이 없을 때는 레터박스 검정 대신 보통 화면색을 쓴다.
           return Scaffold(
             backgroundColor: Theme.of(context).colorScheme.surface,
-            body: AppEmptyState(
-              icon: Icons.video_library_outlined,
-              // 쇼츠는 기기·서버 클립만 읽는다(ShortsRepository). Google Drive
-              // 클립만 있는 사람도 왜 안 나오는지 알 수 있게 '만'을 남긴다.
-              // 설명은 한 줄로 줄이고, 바로 클립을 만들 수 있게 버튼을 둔다.
-              title: '쇼츠로 볼 클립이 없어요',
-              description: '기기나 서버에 저장한 클립만 나와요',
-              actionLabel: '클립 추가하기',
-              onAction: () async {
-                await context.pushNamed(AppRoutes.clipsCreate);
-                if (!context.mounted) return;
-                await context.read<ShortsProvider>().refresh();
-              },
-            ),
+            body: const _NoShorts(),
           );
         }
 
         // removeItems로 목록이 줄어든 프레임에서 _currentIndex가 범위를
         // 넘을 수 있다. 아래에서 그대로 쓰므로 먼저 맞춘다.
         final current = _currentIndex.clamp(0, shorts.shorts.length - 1);
+        final railLiesDown = shortsRailLiesDown(context);
         // 클립은 지금 잡아 둔다. 콜백에서 목록을 다시 읽으면 그 사이 목록이
         // 비었을 때(새로고침·지우기) 빈 목록의 [0]을 읽어 넘어졌다(점검 175).
         final currentClipId = shorts.shorts[current].clip.id;
@@ -184,6 +226,7 @@ class _ShortsScreenScreenState extends State<ShortsScreen> {
                   scrollDirection: Axis.vertical,
                   itemCount: shorts.shorts.length,
                   onPageChanged: (i) {
+                    _line.value = 0; // 새 클립은 첫 줄부터
                     // 초기 호출 한 번은 무시
                     if (!_initialized) {
                       _initialized = true;
@@ -223,29 +266,34 @@ class _ShortsScreenScreenState extends State<ShortsScreen> {
                       clipId: item.clip.id,
                       filePath: item.clip.filePath,
                       durationMs: item.clip.durationMs,
-                      autoNextEnabled: shorts.autoNext,
+                      // 클립이 하나뿐이면 넘길 곳이 없어 한 번 틀고 멈췄다.
+                      // 되풀이해 튼다(손님 눈 목록 29 '수2', 12-26).
+                      autoNextEnabled:
+                          shorts.autoNext && shorts.shorts.length > 1,
                       segments: item.segments,
                       pauseSignal: _pauseSignal,
+                      line: _line,
                       showSubtilte: _showSubtitle,
                       onEnded: () {
-                        final sp = context.read<ShortsProvider>();
-
-                        final isLast = index >= shorts.shorts.length - 1;
-                        if (!sp.autoNext || isLast) return;
-                        if (_pageController.hasClients &&
-                            _pageController.page?.round() == index) {
-                          _pageController.nextPage(
-                            duration: const Duration(milliseconds: 700),
-                            curve: Curves.easeOutQuart,
-                          );
+                        _failedClips.clear();
+                        _goNext(index, shorts.shorts.length);
+                      },
+                      onFailed: () {
+                        _failedClips.add(item.clip.id);
+                        // 다 못 트는 때(망이 끊겼는데 서버 클립뿐)는 선다.
+                        // 오류만 보이며 끝없이 넘어가지 않게.
+                        if (shorts.shorts
+                            .every((s) => _failedClips.contains(s.clip.id))) {
+                          return;
                         }
+                        _goNext(index, shorts.shorts.length);
                       },
                     );
                   },
                 ),
                 // 위쪽 겹침 줄: 진행 띠 → 클립 이름 → 태그.
                 Positioned(
-                  top: 60,
+                  top: railLiesDown ? 0 : 60,
                   left: 0,
                   right: 0,
                   child: SafeArea(
@@ -266,6 +314,7 @@ class _ShortsScreenScreenState extends State<ShortsScreen> {
                         total: bar.total,
                         title: item.clip.title,
                         tagNames: [for (final tag in item.tags) tag.name],
+                        endInset: railLiesDown ? shortsActionRailWidth * 3 : 0,
                       );
                     }),
                   ),
@@ -274,8 +323,14 @@ class _ShortsScreenScreenState extends State<ShortsScreen> {
                 Positioned(
                   // 자막이 비워 두는 자리와 같은 값을 쓴다(5차 492).
                   right: shortsActionRailRight,
-                  // 탐색 줄·자막과 같이 탭 바 위로 올린다.
-                  bottom: MediaQuery.paddingOf(context).bottom + 120,
+                  // 탐색 줄·자막과 같이 탭 바 위로 올린다. 낮은 화면에서는 진행 띠
+                  // 바로 아래에 눕는다.
+                  top: railLiesDown
+                      ? MediaQuery.paddingOf(context).top + 20
+                      : null,
+                  bottom: railLiesDown
+                      ? null
+                      : MediaQuery.paddingOf(context).bottom + 120,
                   child: ActionRail(
                     autoNextEnabled: shorts.autoNext,
                     // Provider 상태
@@ -288,18 +343,22 @@ class _ShortsScreenScreenState extends State<ShortsScreen> {
                       final item = shorts.shorts[current];
                       final clipId = item.clip.id;
 
-                      _pauseSignal.value = true; // 모두 멈춰/해제
+                      _hold(_Hold.practice, true); // 모두 멈춰/해제
 
                       context.pushNamed(
                         AppRoutes.clipsPlay,
                         queryParameters: {
-                          AppRoutes.clipIdQuery: clipId.toString()
+                          AppRoutes.clipIdQuery: clipId.toString(),
+                          // 보던 줄에서 연다. 전에는 늘 맨 처음이 열려, 모르는
+                          // 말이 나와 '연습'을 누르면 그 줄을 다시 찾아야 했다
+                          // (손님 눈 목록 35 '키2', 12-26).
+                          AppRoutes.segmentQuery: '${_line.value}',
                         },
                       ).then((_) {
                         // 플레이어를 보는 사이 쇼츠 탭을 떠났으면 해제된
                         // notifier에 쓰게 된다(5차, 같은 종류 여러 번 고침).
                         if (!mounted) return;
-                        _pauseSignal.value = false;
+                        _hold(_Hold.practice, false);
                       });
                     },
                     showSubtitle: _showSubtitle,
@@ -321,6 +380,73 @@ class _ShortsScreenScreenState extends State<ShortsScreen> {
             ),
           ),
         );
+      },
+    );
+  }
+}
+
+/// 볼 클립이 하나도 없을 때. 새 폰이 서버 클립을 받는 동안이면 없다고 하지 않고
+/// 기다렸다가, 다 받으면 바로 튼다. 전에는 쇼츠를 나갔다 와야 나왔다(손님 눈
+/// 목록 38 '테2', 12-26).
+class _NoShorts extends StatefulWidget {
+  const _NoShorts();
+
+  @override
+  State<_NoShorts> createState() => _NoShortsState();
+}
+
+class _NoShortsState extends State<_NoShorts> {
+  late final ClipProvider _clips = context.read<ClipProvider>();
+  late ServerClipsPull _pull = _clips.serverClipsPull;
+
+  @override
+  void initState() {
+    super.initState();
+    _clips.addListener(_onClips);
+  }
+
+  @override
+  void dispose() {
+    _clips.removeListener(_onClips);
+    super.dispose();
+  }
+
+  void _onClips() {
+    final before = _pull;
+    final now = _clips.serverClipsPull;
+    if (now == before) return;
+    setState(() => _pull = now);
+    if (now == ServerClipsPull.done) {
+      unawaited(context.read<ShortsProvider>().refresh());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_pull == ServerClipsPull.receiving) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_pull == ServerClipsPull.failed) {
+      return AppEmptyState(
+        icon: Icons.cloud_off_rounded,
+        title: '백업한 클립을 아직 못 받았어요',
+        description: '인터넷을 확인하고 다시 해 주세요.',
+        actionLabel: '다시 받기',
+        onAction: () => _clips.pullRemoteServerClips().catchError((_) => 0),
+      );
+    }
+    return AppEmptyState(
+      icon: Icons.video_library_outlined,
+      // 쇼츠는 기기·서버 클립만 읽는다(ShortsRepository). Google Drive
+      // 클립만 있는 사람도 왜 안 나오는지 알 수 있게 '만'을 남긴다.
+      // 설명은 한 줄로 줄이고, 바로 클립을 만들 수 있게 버튼을 둔다.
+      title: '쇼츠로 볼 클립이 없어요',
+      description: '기기나 서버에 저장한 클립만 나와요',
+      actionLabel: '클립 추가하기',
+      onAction: () async {
+        await context.pushNamed(AppRoutes.clipsCreate);
+        if (!context.mounted) return;
+        await context.read<ShortsProvider>().refresh();
       },
     );
   }

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import 'package:parrokit/core/shared/theme/app_spacing.dart';
 import 'package:parrokit/core/shared/widgets/app_empty_state.dart';
+import 'package:parrokit/core/shared/widgets/load_failed_state.dart';
 import 'package:parrokit/features/community/shell/presentation/providers/community_provider.dart';
 
 /// 게시판·질문·투표 목록의 다음 페이지 읽기.
@@ -113,6 +114,16 @@ class PostListEmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<CommunityProvider>();
+    if (provider.listFailed) {
+      return LoadFailedState(
+        offline: provider.failedOffline,
+        onRetry: () async {
+          await provider.fetchPosts(
+              postType: provider.currentPostType, refresh: true);
+          await onLoadedMore?.call();
+        },
+      );
+    }
     final canLoadMore = provider.hasMorePosts && !provider.isLoading;
     return AppEmptyState(
       icon: icon,

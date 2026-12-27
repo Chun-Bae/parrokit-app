@@ -32,7 +32,8 @@ void main() {
   });
 
   test("한 화면 안에서 '학습'과 '공부'가 섞이지 않는다", () {
-    expect(learningHubMethodTitle, '학습 방법');
+    expect(learningHubTodayTitle, '오늘 할 것');
+    expect(learningHubMethodTitle, '영상으로 학습');
     expect(learningHubFindVideoTitle, '학습할 영상 찾기');
     expect(learningHubHeadline, contains('학습해'));
     // 화면 파일에도 '공부'가 남지 않았다.

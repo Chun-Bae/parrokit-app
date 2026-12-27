@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:parrokit/core/shared/widgets/wrapping_header.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/core/app/router/app_routes.dart';
 import 'package:parrokit/data/models/post.dart';
@@ -34,57 +35,68 @@ class CommunityBoardPostTile extends StatelessWidget {
       userProvider: userProvider,
     );
 
-    return InkWell(
-      onTap: () => context.push(AppRoutes.communityBoardViewPathOf(post.id)),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (showCategory) ...[
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(AppRadius.xs),
-                ),
-                child: Text(
-                  post.category,
-                  style: textTheme.labelSmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-            ],
-            Text(
-              post.title,
-              style: textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              post.snippet,
-              style: textTheme.bodyMedium?.copyWith(
-                color: colorScheme.onSurfaceVariant,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return Semantics(
+        button: true,
+        child: InkWell(
+          onTap: () =>
+              context.push(AppRoutes.communityBoardViewPathOf(post.id)),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (showCategory) ...[
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: colorScheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(AppRadius.xs),
+                    ),
+                    child: Text(
+                      post.category,
+                      style: textTheme.labelSmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 Text(
-                  '$authorName · ${formatCommunityTimeAgo(post.createdAt)}',
-                  style: textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
+                  post.title,
+                  style: textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                Row(
-                  children: [
+                const SizedBox(height: 4),
+                Text(
+                  post.snippet,
+                  style: textTheme.bodyMedium?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 12),
+                // 이름이 길거나 조회가 다섯 자리면 공감·댓글 수가 화면 밖으로
+                // 밀렸다(손님 눈 목록 26 고2, 12-25). 모자라면 수를 아랫줄로 내린다.
+                WrappingHeader(
+                  spacing: 12,
+                  runSpacing: 6,
+                  leading: [
+                    Flexible(
+                      child: Text(
+                        '$authorName · ${formatCommunityTimeAgo(post.createdAt)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                  trailing: [
                     _Metric(
                         name: '조회',
                         icon: Icons.remove_red_eye,
@@ -103,10 +115,8 @@ class CommunityBoardPostTile extends StatelessWidget {
                 ),
               ],
             ),
-          ],
-        ),
-      ),
-    );
+          ),
+        ));
   }
 }
 
@@ -132,6 +142,7 @@ class _Metric extends StatelessWidget {
       label: '$name $value',
       excludeSemantics: true,
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
           Icon(icon, size: 14, color: colorScheme.outline),
           const SizedBox(width: 4),

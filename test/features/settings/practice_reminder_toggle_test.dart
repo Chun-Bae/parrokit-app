@@ -47,6 +47,9 @@ void main() {
   late List<String> scheduled;
   late bool permissionGranted;
 
+  /// 휴대폰에서 이 앱 알림이 켜져 있는지(모르면 null).
+  bool? phoneEnabled;
+
   /// 채워 두면 권한 묻기가 이것이 끝날 때까지 기다린다.
   Completer<bool>? permissionGate;
 
@@ -56,6 +59,7 @@ void main() {
     plugin = [];
     scheduled = [];
     permissionGranted = true;
+    phoneEnabled = null;
     permissionGate = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
@@ -63,6 +67,7 @@ void main() {
       if (call.method == 'zonedSchedule') scheduled.add('${call.arguments}');
       return switch (call.method) {
         'initialize' => true,
+        'areNotificationsEnabled' => phoneEnabled,
         'requestNotificationsPermission' =>
           await (permissionGate?.future ?? Future.value(permissionGranted)),
         _ => null,
@@ -166,7 +171,117 @@ void main() {
       expect(await savedEnabled(), isNot(true));
       expect(count('zonedSchedule'), 0);
       expect(switchOn(tester), isFalse);
-      expect(find.text('휴대폰 설정에서 패로킷 알림을 켜야 받을 수 있어요.'), findsOneWidget);
+      expect(find.text('$reminderRefusedHint.'), findsOneWidget);
+      expect(find.widgetWithText(SnackBarAction, reminderPhoneOnLabel),
+          findsOneWidget);
+    });
+
+    // 거절한 사람이 나중에 다시 켜는 길(손님 눈 목록 34 '미2', 12-26).
+    testWidgets('막힌 뒤 단추를 눌러 허락하면 연습 알림도 켜진다', (tester) async {
+      permissionGranted = false;
+      await open(tester);
+      await flip(tester);
+      permissionGranted = true;
+      await tester
+          .tap(find.widgetWithText(SnackBarAction, reminderPhoneOnLabel));
+      await tester.pumpAndSettle();
+      expect(await savedEnabled(), isTrue);
+      expect(switchOn(tester), isTrue);
+      expect(count('zonedSchedule'), greaterThan(0));
+    });
+
+    group('휴대폰 설정에 다녀오면', () {
+      const settings = MethodChannel('parrokit/system_settings');
+      setUp(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(settings, (call) async {
+          plugin.add(call.method);
+          return true;
+        });
+      });
+      tearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(settings, null);
+      });
+
+      Future<void> leave(WidgetTester tester) async {
+        for (final state in [
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
+        await tester.pump();
+      }
+
+      Future<void> comeBack(WidgetTester tester) async {
+        for (final state in [
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('설정 창 안에서 막혔다고 알리고, 켜고 오면 저절로 켜진다', (tester) async {
+        permissionGranted = false;
+        phoneEnabled = false;
+        await open(tester);
+        await tester.tap(find.byKey(const ValueKey('practice-reminder-tile')));
+        await tester.pumpAndSettle();
+        await tester
+            .tap(find.byKey(const ValueKey('practice-reminder-sheet-switch')));
+        await tester.pumpAndSettle();
+        // 알림 막대는 창 뒤에 가린다. 창 안에 적는다.
+        expect(find.byType(SnackBar), findsNothing);
+        expect(find.text(reminderRefusedHint), findsOneWidget);
+
+        await tester
+            .tap(find.byKey(const ValueKey('practice-reminder-phone-on')));
+        await tester.pumpAndSettle();
+        expect(count('openNotificationSettings'), 1);
+
+        // 허락을 묻는 창이 닫힐 때 오는 '돌아옴'은 다녀온 것이 아니다.
+        tester.binding
+            .handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        tester.binding
+            .handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await tester.pumpAndSettle();
+
+        await leave(tester);
+        phoneEnabled = permissionGranted = true;
+        await comeBack(tester);
+        expect(await savedEnabled(), isTrue);
+        expect(count('zonedSchedule'), greaterThan(0));
+        expect(find.text(reminderRefusedHint), findsNothing);
+      });
+
+      testWidgets('켜지 않고 오면 꺼진 채 두고, 단추는 남는다', (tester) async {
+        permissionGranted = phoneEnabled = false;
+        await open(tester);
+        await tester.tap(find.byKey(const ValueKey('practice-reminder-tile')));
+        await tester.pumpAndSettle();
+        await tester
+            .tap(find.byKey(const ValueKey('practice-reminder-sheet-switch')));
+        await tester.pumpAndSettle();
+        await tester
+            .tap(find.byKey(const ValueKey('practice-reminder-phone-on')));
+        await tester.pumpAndSettle();
+        await leave(tester);
+        await comeBack(tester);
+        expect(await savedEnabled(), isNot(true));
+        expect(find.byKey(const ValueKey('practice-reminder-phone-on')),
+            findsOneWidget);
+
+        // 한참 뒤 다른 까닭으로 휴대폰 알림을 켜도 연습 알림이 저 혼자 켜지지 않는다.
+        await leave(tester);
+        phoneEnabled = permissionGranted = true;
+        await comeBack(tester);
+        expect(await savedEnabled(), isNot(true));
+      });
     });
   });
 
@@ -186,6 +301,72 @@ void main() {
       expect(count('requestNotificationsPermission'), 0);
       // 다음에 켤 때 묵은 문장으로 깔지 않게 적어 둔 문장도 비운다.
       expect(await PracticeReminder.loadLines(), isEmpty);
+    });
+  });
+
+  // 앱에서는 켜 뒀는데 휴대폰에서 알림이 꺼져 있으면(설정에서 끔, 백업으로 새
+  // 폰에 옮겨 옴) 알림이 영영 안 온다. 전에는 '오전 8:00에 … 알려 줘요'라고만
+  // 했다(안드로이드 점검 192번).
+  group('켜 뒀는데 휴대폰 알림이 꺼져 있으면', () {
+    testWidgets('줄에 오지 않는다고 적고, 켜고 돌아오면 다시 언제 오는지 적는다', (tester) async {
+      phoneEnabled = false;
+      await open(tester, enabled: true);
+      final settings = await PracticeReminder.load();
+      final when = find.text('${settings.whenLabel} ${settings.pick.hint}');
+      expect(find.text(reminderBlockedHint), findsOneWidget);
+      expect(when, findsNothing);
+      expect(switchOn(tester), isTrue, reason: '적어 둔 설정은 그대로다');
+
+      phoneEnabled = true;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.text(reminderBlockedHint), findsNothing);
+      expect(when, findsOneWidget);
+    });
+
+    testWidgets('꺼 둔 연습 알림에는 아무 말도 안 한다', (tester) async {
+      phoneEnabled = false;
+      await open(tester);
+      expect(find.text(reminderBlockedHint), findsNothing);
+      expect(count('areNotificationsEnabled'), 0);
+    });
+
+    testWidgets("설정 창의 '알림 켜기'는 묻고, 허락하면 안내가 사라진다", (tester) async {
+      phoneEnabled = false;
+      await open(tester, enabled: true);
+      await tester.tap(find.byKey(const ValueKey('practice-reminder-tile')));
+      await tester.pumpAndSettle();
+      final button = find.byKey(const ValueKey('practice-reminder-phone-on'));
+      expect(button, findsOneWidget);
+
+      phoneEnabled = true;
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(count('requestNotificationsPermission'), 1);
+      expect(button, findsNothing);
+    });
+
+    testWidgets("이미 거절했으면 '알림 켜기'가 설정 화면을 열고, 못 열면 어디인지 알린다", (tester) async {
+      phoneEnabled = false;
+      permissionGranted = false;
+      await open(tester, enabled: true);
+      await tester.tap(find.byKey(const ValueKey('practice-reminder-tile')));
+      await tester.pumpAndSettle();
+      await tester
+          .tap(find.byKey(const ValueKey('practice-reminder-phone-on')));
+      // 테스트에는 설정을 열어 줄 플랫폼이 없다 - 못 여는 길이다. 플랫폼 부름은
+      // 진짜 비동기로 끝난다.
+      for (var i = 0; i < 10; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump();
+        if (find.byType(SnackBar).evaluate().isNotEmpty) break;
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('휴대폰 설정 > 패로킷 > 알림에서 켜 주세요.'), findsOneWidget);
+      expect(find.byKey(const ValueKey('practice-reminder-phone-on')),
+          findsOneWidget);
     });
   });
 

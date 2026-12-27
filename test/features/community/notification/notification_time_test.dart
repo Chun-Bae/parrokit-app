@@ -61,4 +61,54 @@ void main() {
     expect(
         find.textContaining('${local.month}월 ${local.day}일'), findsOneWidget);
   });
+
+  // 읽지 않은 알림은 굵은 글씨·점·옅은 바탕으로만 갈렸다. 화면 읽기를 쓰면
+  // 읽은 것과 구별할 길이 없었다(손님 눈 목록 9 '쿠', 12-24).
+  group('화면 읽기', () {
+    CommunityNotificationItem item({required bool isRead}) =>
+        CommunityNotificationItem(
+          id: 'n1',
+          recipientUserId: 'me',
+          notificationType: 'comment',
+          boardType: 'board',
+          postId: 'p1',
+          actorId: 'other',
+          actorDisplayName: '봄배',
+          title: '게시판에 새 댓글이 달렸어요.',
+          body: '봄배님이 게시판에 댓글을 남겼어요.',
+          isRead: isRead,
+          createdAt: DateTime.now().subtract(const Duration(hours: 3)),
+        );
+
+    Future<void> pump(WidgetTester tester, {required bool isRead}) async {
+      tester.view.physicalSize = const Size(440, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: CommunityNotificationTile(
+              item: item(isRead: isRead), onTap: () {}),
+        ),
+      ));
+      await tester.pump();
+    }
+
+    testWidgets('읽지 않은 알림은 그렇다고 읽어 준다', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pump(tester, isRead: false);
+      expect(find.bySemanticsLabel(RegExp('읽지 않음')), findsOneWidget);
+      // 제목과 한 덩이로 읽는다 - 점만 따로 떨어진 마디가 아니다.
+      expect(find.bySemanticsLabel(RegExp('새 댓글이 달렸어요[\\s\\S]*읽지 않음')),
+          findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('읽은 알림에는 붙이지 않는다', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pump(tester, isRead: true);
+      expect(find.bySemanticsLabel(RegExp('읽지 않음')), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('새 댓글이 달렸어요')), findsOneWidget);
+      handle.dispose();
+    });
+  });
 }

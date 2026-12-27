@@ -191,6 +191,59 @@ void main() {
     });
   });
 
+  // 화면·글씨를 가장 크게 한 폰(너비 320dp, 글씨 1.3배)에서는 고르개가 제목 옆
+  // 좁은 틈에 끼어 '시스템'이 절반 아래로 줄었다(손님 눈 목록 12 '크', 12-24).
+  group('좁을 때의 글자 크기 줄', () {
+    Future<void> at(WidgetTester tester, double width, double scale) async {
+      tester.view.physicalSize = Size(width, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: MediaQuery(
+          data: MediaQueryData(
+              size: Size(width, 700), textScaler: TextScaler.linear(scale)),
+          child: Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: TextSizeTile(value: AppTextSize.system, onChanged: (_) {}),
+            ),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('좁고 글씨가 크면 고르개를 아랫줄로 내리고 칸 글자를 제 크기로 둔다', (tester) async {
+      await at(tester, 320, 1.3);
+      expect(tester.takeException(), isNull);
+      final title = tester.getRect(find.text('글자 크기'));
+      final control = tester.getRect(find.descendant(
+          of: find.byType(TextSizeTile),
+          matching: find.byType(AppSegmentedTabs)));
+      expect(control.top, greaterThanOrEqualTo(title.bottom));
+      expect(control.width, closeTo(320 - 32, 0.5), reason: '줄 너비를 다 쓴다');
+    });
+
+    testWidgets('넓으면 전처럼 한 줄이다', (tester) async {
+      await at(tester, 411, 1.0);
+      final title = tester.getRect(find.text('글자 크기'));
+      final control = tester.getRect(find.descendant(
+          of: find.byType(TextSizeTile),
+          matching: find.byType(AppSegmentedTabs)));
+      expect(control.left, greaterThan(title.right));
+      expect((control.center.dy - title.center.dy).abs(), lessThan(1));
+    });
+
+    test('내리는 문턱', () {
+      expect(TextSizeTile.stacksAt(288, 1.3), isTrue); // 320dp 폰, 큰 글씨
+      expect(TextSizeTile.stacksAt(328, 1.3), isTrue); // 360dp 폰, 큰 글씨
+      expect(TextSizeTile.stacksAt(288, 1.0), isTrue); // 320dp 폰
+      expect(TextSizeTile.stacksAt(328, 1.0), isFalse); // 360dp 폰
+      expect(TextSizeTile.stacksAt(379, 1.15), isFalse); // 411dp 폰, '크게'
+    });
+  });
+
   group('머리줄 높이', () {
     test('글줄마다 늘어난 만큼 더하고, 기본보다 작으면 그대로', () {
       expect(headerLineHeight, 22);

@@ -41,7 +41,10 @@ const int studioVideoTab = 2;
 const String studioClipTabDescription = '영상에 자막을 달아 클립으로 보관해요';
 
 /// 음성 만들기.
-const String studioVoiceTabDescription = '문장을 읽어 주는 음성을 만들어요';
+///
+/// 가로 360 폰의 추가 창에서는 옆에 '패롯 써요' 칩이 붙어 '…만들어'와 '요'로
+/// 꺾였다(손님 눈 목록 6 '보', 12-24 에뮬레이터). 두 글자 줄여 한 줄에 든다.
+const String studioVoiceTabDescription = '문장을 읽는 음성을 만들어요';
 
 /// 영상 만들기.
 const String studioVideoTabDescription = '대본으로 짧은 영상을 만들어요';

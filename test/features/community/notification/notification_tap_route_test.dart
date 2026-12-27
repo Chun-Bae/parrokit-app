@@ -30,6 +30,9 @@ class _Repo extends Fake implements CommunityNotificationRepository {
 
   List<CommunityNotificationItem> items;
   bool markFails = false;
+
+  /// 서버가 읽음 처리에 답하지 않는다.
+  bool markHangs = false;
   final marked = <String>[];
   final _stream = StreamController<List<CommunityNotificationItem>>.broadcast();
 
@@ -47,6 +50,7 @@ class _Repo extends Fake implements CommunityNotificationRepository {
     required String notificationId,
   }) async {
     if (markFails) throw Exception('network');
+    if (markHangs) return Completer<void>().future;
     marked.add(notificationId);
   }
 
@@ -65,6 +69,8 @@ class _Messaging extends Fake implements FirebaseMessagingService {
   Future<void> syncUserToken(String userId) async {}
   @override
   Future<void> clearUserToken(String userId) async {}
+  @override
+  Future<void> requestPermission() async {}
   @override
   void dispose() {}
 }
@@ -146,6 +152,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(repo.marked, isEmpty);
     expect(pushed.last, AppRoutes.communityViewPathOf('board', 'post-n1'));
+  });
+
+  // 전에는 답을 기다렸다가 열어서, 그동안 또 누르면 글이 두 겹 열렸다
+  // (손님 눈 목록 24 '버2', 12-25).
+  testWidgets('읽음 적기에 답이 없어도 글은 바로 열린다', (tester) async {
+    await open(tester, [_item('n1', 'board')]);
+    repo.markHangs = true;
+    await tester.tap(find.text('알림 n1'));
+    await tester.pumpAndSettle();
+    expect(find.text('글 화면'), findsOneWidget);
   });
 
   testWidgets('여럿이면 누른 알림의 글로 간다', (tester) async {

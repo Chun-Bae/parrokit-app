@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/features/content-studio/hub/presentation/chatbot_action_apply.dart';
 import 'package:parrokit/features/content-studio/tts/domain/repositories/tts_generation_repository.dart';
+import 'package:parrokit/features/content-studio/tts/domain/validators/tts_validator.dart';
 import 'package:parrokit/features/content-studio/tts/presentation/providers/tts_provider.dart';
 import 'package:parrokit/features/content-studio/video/presentation/video_provider.dart';
 
@@ -45,7 +46,7 @@ void main() {
   tearDown(() => tts.dispose());
 
   group('음성 탭', () {
-    test('실려 온 글·언어·엔진·목소리를 다 채운다', () {
+    test('실려 온 글·언어·엔진을 채우고, 지어낸 목소리는 넣지 않는다', () {
       applyChatbotVoiceAction(tts, {
         'text': 'Good morning.',
         'language': 'ja-JP',
@@ -56,8 +57,29 @@ void main() {
       expect(tts.text, 'Good morning.');
       expect(tts.language, 'ja-JP');
       expect(tts.providerType, TtsProviderType.elevenlabs);
-      // 목소리는 바꾼 엔진에 들어간다(엔진을 먼저 바꾼다).
-      expect(tts.voiceId, 'rachel');
+      // 챗봇은 목소리 목록을 모른다. 없는 이름을 넣으면 만들 때 실패한다.
+      expect(tts.voiceId, isEmpty);
+    });
+
+    test('언어 코드가 조금 달라도 같은 언어로 맞추고, 모르는 언어면 그대로 둔다', () {
+      for (final (sent, kept) in [
+        ('en', 'en-US'),
+        ('en-GB', 'en-US'),
+        ('zh-CN', 'cmn-CN'),
+        ('cmn-CN', 'cmn-CN'),
+        ('ja', 'ja-JP'),
+        ('tlh', 'ja-JP'),
+      ]) {
+        applyChatbotVoiceAction(tts, {'language': sent});
+        expect(tts.language, kept, reason: sent);
+      }
+    });
+
+    test('적어 둔 글을 덮었을 때만 그 글을 돌려준다', () {
+      expect(applyChatbotVoiceAction(tts, {'text': '하나'}), isNull);
+      expect(applyChatbotVoiceAction(tts, {'text': '하나'}), isNull);
+      expect(applyChatbotVoiceAction(tts, {'text': '둘'}), '하나');
+      expect(applyChatbotVoiceAction(tts, {'language': 'en-US'}), isNull);
     });
 
     test('실려 온 칸만 바꾸고 나머지는 그대로 둔다', () {
@@ -95,9 +117,10 @@ void main() {
       expect(tts.providerType, TtsProviderType.google);
     });
 
-    test('글이 한도를 넘으면 음성 칸은 그대로다(음성 쪽 규칙)', () {
+    // 전에는 통째로 버려서 '추가하기'를 눌러도 칸이 비어 있었다(12-26).
+    test('글이 한도를 넘으면 한도까지 채운다(음성 쪽 규칙)', () {
       applyChatbotVoiceAction(tts, {'text': 'a' * 10000});
-      expect(tts.text, isEmpty);
+      expect(tts.text, 'a' * maxTtsTextLength);
     });
   });
 

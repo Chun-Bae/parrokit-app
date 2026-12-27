@@ -9,6 +9,7 @@
 import 'dart:ui' show Tristate;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/features/collection/clip/shorts/presentation/widgets/action_icon.dart';
 
@@ -36,9 +37,16 @@ void main() {
         ),
       ));
 
-  BoxDecoration circle(WidgetTester tester) =>
-      tester.widget<DecoratedBox>(find.byType(DecoratedBox)).decoration
-          as BoxDecoration;
+  BoxDecoration circle(WidgetTester tester) => tester
+      .widget<DecoratedBox>(find.byWidgetPredicate((w) =>
+          w is DecoratedBox && w.position == DecorationPosition.background))
+      .decoration as BoxDecoration;
+
+  /// 자판 초점 띠. 초점이 없으면 테두리가 없다.
+  BoxDecoration ring(WidgetTester tester) => tester
+      .widget<DecoratedBox>(find.byWidgetPredicate((w) =>
+          w is DecoratedBox && w.position == DecorationPosition.foreground))
+      .decoration as BoxDecoration;
 
   testWidgets('이름을 아래 적고, 누르면 알린다', (tester) async {
     await pump(tester);
@@ -51,9 +59,12 @@ void main() {
     final handle = tester.ensureSemantics();
     await pump(tester, toggle: true, active: true);
     var node = tester.getSemantics(find.byType(ActionIcon));
-    expect(node.label, contains('자막'));
+    // 두 번 적으면 '자막 자막'으로 읽힌다.
+    expect(node.label, '자막');
     expect(node.flagsCollection.isButton, isTrue);
     expect(node.flagsCollection.isToggled, Tristate.isTrue);
+    // 없으면 아이폰은 '흐리게 표시됨'(못 누름)으로 읽는다.
+    expect(node.flagsCollection.isEnabled, Tristate.isTrue);
 
     await pump(tester, toggle: true, active: false);
     node = tester.getSemantics(find.byType(ActionIcon));
@@ -76,5 +87,21 @@ void main() {
 
     await pump(tester, active: false);
     expect(circle(tester).color, Colors.black.withValues(alpha: 0.38));
+  });
+
+  // 전에는 `GestureDetector`라 Tab이 건너뛰었다(손님 눈 목록 17 '에', 12-25
+  // 에뮬레이터).
+  testWidgets('Tab이 서면 흰 띠가 보이고, Enter로 누른다', (tester) async {
+    await pump(tester, toggle: true);
+    expect(ring(tester).border, isNull);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect((ring(tester).border! as Border).top.color, Colors.white);
+    expect(taps, 0, reason: 'Tab만으로는 눌리지 않는다');
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(taps, 1);
   });
 }

@@ -12,15 +12,19 @@
 // Core > Collection Media > Data > Datasources
 // ============================================================================
 
+import 'package:parrokit/core/domain/collection_clip/data/utils/clip_content.dart';
 import 'package:parrokit/core/domain/collection_clip/data/utils/clip_row_deletion.dart';
 import 'package:parrokit/core/domain/collection_clip/data/utils/clip_tagging.dart';
 import 'package:parrokit/core/domain/collection_clip/data/utils/collection_pruning.dart';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:cloud_firestore/cloud_firestore.dart'
+    show GetOptions, QueryDocumentSnapshot, Source;
 import 'package:drift/drift.dart';
 
 import 'package:parrokit/data/local/app_database.dart';
+import 'package:parrokit/core/content/cloud_write.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
 import 'package:parrokit/core/domain/collection_clip/data/constants/clip_storage_constants.dart';
 import 'package:parrokit/core/domain/collection_clip/data/utils/clip_path_utils.dart';
@@ -47,8 +51,14 @@ class ClipRemoteLibrarySyncDatasource {
   /// [uid] 계정의 서버 클립 중 이 기기에 없는 것을 로컬로 받아옵니다.
   /// 새로 반영된 클립 개수를 반환합니다.
   Future<int> pullServerClips(String uid) async {
-    final snapshot =
-        await firestoreMetadataDatasource.libraryClipsRef(uid).get();
+    final knownDocIds =
+        await _localDocIds(ClipStorageConstants.providerServer, uid);
+    // 서버에서만 읽는다. 망이 없으면 Firestore는 오류 대신 빈 결과를 줄 수
+    // 있고, 그러면 아래에서 '서버에서 지워졌다'로 알고 기기 클립을 지운다
+    // (안드로이드 점검 208번).
+    final snapshot = await firestoreMetadataDatasource
+        .libraryClipsRef(uid)
+        .get(const GetOptions(source: Source.server));
     AppLogger.i(
       '[Clip][RemoteSync] server-pull start uid=$uid docs=${snapshot.docs.length}',
     );
@@ -67,7 +77,8 @@ class ClipRemoteLibrarySyncDatasource {
           existingClipId,
           ClipStorageConstants.storageModeServer,
         );
-        if (backfilled) pulledCount++;
+        final edited = await _matchServerClip(existingClipId, uid, doc);
+        if (backfilled || edited) pulledCount++;
         continue;
       }
 
@@ -87,7 +98,7 @@ class ClipRemoteLibrarySyncDatasource {
         downloadUrl: data['downloadUrl'] as String?,
         thumbnailStoragePath: data['thumbnailStoragePath'] as String?,
         thumbnailDownloadUrl: data['thumbnailDownloadUrl'] as String?,
-        lastSyncedAt: DateTime.now(),
+        lastSyncedAt: ClipContent.serverTime(data) ?? DateTime.now(),
       );
       await _insertSegments(clipId, data['segments']);
       await _insertTags(clipId, data['tags']);
@@ -104,11 +115,136 @@ class ClipRemoteLibrarySyncDatasource {
     pulledCount += await _pruneLocalClipsGoneFromServer(
       uid: uid,
       remoteDocIds: remoteDocIds,
+      knownDocIds: knownDocIds,
     );
 
     AppLogger.i('[Clip][RemoteSync] server-pull done pulled=$pulledCount');
     return pulledCount;
   }
+
+  /// 이미 있는 서버 클립 [clipId]를 서버 문서 [doc]와 맞춘다. 이 기기 것이
+  /// 바뀌었으면 true.
+  ///
+  /// 전에는 이미 있는 클립을 건너뛰기만 해서, 다른 기기에서 고친 제목·자막·태그·
+  /// 폴더가 끝내 안 왔다(손님 눈 목록 40 '아3', 12-26). 다르면 둘 중 하나다.
+  ///
+  /// - 우리가 마지막으로 본 뒤에 **다른 기기가 고쳤다** - 서버 것을 받는다
+  /// - 그런 적이 없다 - 이 기기에서 고친 것이 아직 안 올라갔다(고친 것을 보내지
+  ///   않던 옛 앱에서 고쳤다). 이 기기 것을 보낸다. 서버 것을 받으면 고쳐 둔
+  ///   자막이 사라진다
+  Future<bool> _matchServerClip(
+    int clipId,
+    String uid,
+    QueryDocumentSnapshot<Map<String, dynamic>> doc,
+  ) async {
+    // 이 기기에서 막 고친 것이 올라가는 중이다.
+    if (doc.metadata.hasPendingWrites) return false;
+    final data = doc.data();
+    final server = ClipContent.fromServer(data);
+    final mine = await ClipContent.onDevice(db, clipId);
+    final ref = await sourceRefDatasource.getClipSourceRef(
+      clipId: clipId,
+      provider: ClipStorageConstants.providerServer,
+      ownerScope: ClipStorageConstants.ownerScopeAppAccount,
+      ownerKey: uid,
+    );
+    if (mine == null || ref == null) return false;
+
+    final changes = mine.changesFrom(server);
+    final editedAt = ClipContent.editedAt(data);
+    if (changes.isEmpty) {
+      await _markSeen(ref, ClipContent.serverTime(data));
+      return false;
+    }
+    if (editedAt != null && _isAfter(editedAt, ref.lastSyncedAt)) {
+      await _applyServerContent(clipId, server, mine);
+      await _markSeen(ref, editedAt);
+      return true;
+    }
+
+    if (editedAt == null) {
+      // 옛 앱의 것끼리 다르다. 이 기기에 없는 것이 지운 것인지 못 받은 것인지
+      // 모르니, 비운 채로 서버의 자막과 태그를 지우지는 않는다.
+      if (mine.segments.isEmpty) changes.remove('segments');
+      if (mine.tags.isEmpty) changes.remove('tags');
+      if (changes.isEmpty) return false;
+    }
+    try {
+      await settleCloudWrite(firestoreMetadataDatasource.updateLibraryClipDoc(
+          doc.reference, changes));
+      AppLogger.i(
+          '[Clip][RemoteSync] sent-edit clipId=$clipId ${changes.keys.toList()}');
+    } catch (e) {
+      AppLogger.w('[Clip][RemoteSync] sent-edit failed clipId=$clipId: $e');
+    }
+    return false;
+  }
+
+  /// DB는 초까지만 적는다. 그 아래를 재면 받은 것을 매번 새것으로 본다.
+  static int _seconds(DateTime t) => t.millisecondsSinceEpoch ~/ 1000;
+
+  static bool _isAfter(DateTime a, DateTime? b) =>
+      b == null || _seconds(a) > _seconds(b);
+
+  /// 서버의 [at] 것까지 이 기기에 있다고 적는다.
+  Future<void> _markSeen(ClipSourceRef ref, DateTime? at) async {
+    final seen = ref.lastSyncedAt;
+    if (at == null || (seen != null && _seconds(at) == _seconds(seen))) return;
+    await (db.update(db.clipSourceRefs)
+          ..where((r) =>
+              r.clipId.equals(ref.clipId) &
+              r.provider.equals(ref.provider) &
+              r.ownerScope.equals(ref.ownerScope) &
+              r.ownerKey.equals(ref.ownerKey)))
+        .write(ClipSourceRefsCompanion(lastSyncedAt: Value(at)));
+  }
+
+  /// 영상 파일·썸네일·복습 기록은 그대로 두고 고친 칸만 서버 것으로 바꾼다.
+  Future<void> _applyServerContent(
+    int clipId,
+    ClipContent server,
+    ClipContent mine,
+  ) =>
+      db.transaction(() async {
+        final collectionId = server.sameFolder(mine)
+            ? null
+            : await _resolveCollectionId(
+                server.folder,
+                ClipStorageConstants.storageModeServer,
+                collectionRemoteId: server.folderRemoteId,
+              );
+        await (db.update(db.clips)..where((c) => c.id.equals(clipId))).write(
+          ClipsCompanion(
+            title: Value(server.title),
+            durationMs: Value(server.durationMs),
+            collectionId: collectionId == null
+                ? const Value.absent()
+                : Value(collectionId),
+          ),
+        );
+        if (!server.sameSegments(mine)) {
+          await (db.delete(db.segments)..where((s) => s.clipId.equals(clipId)))
+              .go();
+          await _insertSegments(clipId, server.segments);
+        }
+        if (!server.sameTags(mine)) {
+          await (db.delete(db.clipTags)
+                ..where((ct) => ct.clipId.equals(clipId)))
+              .go();
+          await _insertTags(clipId, server.tags.toList());
+        }
+      });
+
+  /// 원격 목록을 읽기 **전에** 이 기기에 있던 클립의 원격 id. 정리는 이 안에서만 한다.
+  /// 목록을 읽은 뒤 이 기기에서 올린 클립은 그 목록에 없지만 지워진 것이 아니다
+  /// (안드로이드 점검 210번).
+  Future<Set<String>> _localDocIds(String provider, String ownerKey) async => {
+        for (final ref in await (db.select(db.clipSourceRefs)
+              ..where((r) =>
+                  r.provider.equals(provider) & r.ownerKey.equals(ownerKey)))
+            .get())
+          ref.remoteDocId,
+      };
 
   /// [uid] 소유의 서버 클립 중, 이번에 조회한 원격 문서 목록에 더 이상
   /// 없는 것을 찾아 로컬에서 정리합니다(캐시 파일 포함). 정리한 클립
@@ -116,6 +252,7 @@ class ClipRemoteLibrarySyncDatasource {
   Future<int> _pruneLocalClipsGoneFromServer({
     required String uid,
     required Set<String> remoteDocIds,
+    required Set<String> knownDocIds,
   }) async {
     final localRefs = await (db.select(db.clipSourceRefs)
           ..where(
@@ -128,6 +265,7 @@ class ClipRemoteLibrarySyncDatasource {
     var removedCount = 0;
     for (final ref in localRefs) {
       if (remoteDocIds.contains(ref.remoteDocId)) continue;
+      if (!knownDocIds.contains(ref.remoteDocId)) continue;
       AppLogger.i(
         '[Clip][RemoteSync] server-pull remote-gone clipId=${ref.clipId} remoteDocId=${ref.remoteDocId}',
       );
@@ -140,6 +278,8 @@ class ClipRemoteLibrarySyncDatasource {
   /// [accountKey](gdrive 계정) 소유 클립 중 이 기기에 없는 것을 로컬로
   /// 받아옵니다. 새로 반영된 클립 개수를 반환합니다.
   Future<int> pullCloudClips(String accountKey) async {
+    final knownDocIds = await _localDocIds(
+        ClipStorageConstants.providerGoogleDrive, accountKey);
     final clipFolders = await googleDriveStorageService.listClipFolders();
     AppLogger.i(
       '[Clip][RemoteSync] cloud-pull start accountKey=$accountKey folders=${clipFolders.length}',
@@ -163,15 +303,29 @@ class ClipRemoteLibrarySyncDatasource {
         continue;
       }
 
-      final files = await googleDriveStorageService.listFilesInFolder(folderId);
-      final metadataFileId = files['metadata.json'];
+      final Map<String, String> files;
+      final String? metadataFileId;
+      final Map<String, dynamic>? data;
+      try {
+        files = await googleDriveStorageService.listFilesInFolder(folderId);
+        metadataFileId = files['metadata.json'];
+        data = metadataFileId == null
+            ? null
+            : await _downloadJsonMap(metadataFileId);
+      } on StateError catch (e) {
+        // Drive가 이 클립만 안 준다. 나머지는 받고, 이것은 다음에 받는다.
+        // 망이 끊긴 것(StateError가 아님)이면 그대로 던져 처음부터 다시 받는다.
+        AppLogger.w(
+          '[Clip][RemoteSync] cloud-pull skip-unreadable remoteDocId=$remoteDocId $e',
+        );
+        continue;
+      }
       if (metadataFileId == null) {
         AppLogger.w(
           '[Clip][RemoteSync] cloud-pull skip-no-metadata remoteDocId=$remoteDocId files=${files.keys.toList()}',
         );
         continue;
       }
-      final data = await _downloadJsonMap(metadataFileId);
       if (data == null) {
         AppLogger.w(
           '[Clip][RemoteSync] cloud-pull skip-bad-metadata remoteDocId=$remoteDocId',
@@ -184,7 +338,13 @@ class ClipRemoteLibrarySyncDatasource {
       // 클립으로 만들면 같은 클립이 두 개로 보이는 원인이 되므로, 건너뛰고
       // 폴더 자체를 정리한다.
       final videoFileName = _fileNameFromPath(data['storagePath'] as String?);
-      final videoFileId = videoFileName == null ? null : files[videoFileName];
+      if (videoFileName == null) {
+        AppLogger.w(
+          '[Clip][RemoteSync] cloud-pull skip-no-video-name remoteDocId=$remoteDocId',
+        );
+        continue;
+      }
+      final videoFileId = files[videoFileName];
       if (videoFileId == null) {
         AppLogger.w(
           '[Clip][RemoteSync] cloud-pull skip-orphan-no-video remoteDocId=$remoteDocId files=${files.keys.toList()}',
@@ -225,6 +385,7 @@ class ClipRemoteLibrarySyncDatasource {
     pulledCount += await _pruneLocalClipsGoneFromCloud(
       accountKey: accountKey,
       remoteFolderIds: remoteFolderIds,
+      knownDocIds: knownDocIds,
     );
 
     AppLogger.i('[Clip][RemoteSync] cloud-pull done pulled=$pulledCount');
@@ -237,6 +398,7 @@ class ClipRemoteLibrarySyncDatasource {
   Future<int> _pruneLocalClipsGoneFromCloud({
     required String accountKey,
     required Set<String> remoteFolderIds,
+    required Set<String> knownDocIds,
   }) async {
     final localRefs = await (db.select(db.clipSourceRefs)
           ..where(
@@ -249,6 +411,7 @@ class ClipRemoteLibrarySyncDatasource {
     var removedCount = 0;
     for (final ref in localRefs) {
       if (remoteFolderIds.contains(ref.remoteDocId)) continue;
+      if (!knownDocIds.contains(ref.remoteDocId)) continue;
       AppLogger.i(
         '[Clip][RemoteSync] cloud-pull remote-gone clipId=${ref.clipId} remoteDocId=${ref.remoteDocId}',
       );
@@ -365,7 +528,7 @@ class ClipRemoteLibrarySyncDatasource {
 
   /// 콜렉션 없이 당겨온 클립은 폴더 화면에서 도달할 방법이 없으므로,
   /// 이름이 없으면 "미분류" 콜렉션으로 대신 묶습니다.
-  static const _uncategorizedCollectionName = '미분류';
+  static const _uncategorizedCollectionName = ClipContent.uncategorized;
 
   Future<int> _resolveCollectionId(
     String? collectionName,

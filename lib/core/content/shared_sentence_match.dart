@@ -5,6 +5,8 @@
 // 보인다. 저장·저장 해제·루틴 켜기가 모두 이 규칙을 쓰므로 한 곳에 둔다.
 
 import 'package:parrokit/core/content/default_conversation_sentences.dart';
+import 'package:parrokit/core/content/my_sentence_store.dart';
+import 'package:parrokit/core/content/sentence_activity_store.dart';
 import 'package:parrokit/core/content/shared_sentence_repository.dart';
 
 /// [shared]와 같은 내 문장. 없으면 null.
@@ -26,4 +28,17 @@ DefaultConversationSentence? savedCopyOfShared(
     }
   }
   return null;
+}
+
+/// 하트를 누른 공유 문장을 막 저장했으면 내 문장에도 하트를 남긴다. 전에는 저장한
+/// 사본에 하트가 없어, 보관함에서는 좋아한 문장인지 알 수 없었다.
+Future<void> keepSharedLike(String accountId, SharedSentence shared) async {
+  if (!shared.liked) return;
+  try {
+    final saved = await MySentenceStore.findByText(
+        accountId, shared.language, shared.text);
+    if (saved != null) {
+      await SentenceActivityStore.setLiked(accountId, saved.id, true);
+    }
+  } catch (_) {/* 하트만 못 옮기고 문장은 저장돼 있다. */}
 }

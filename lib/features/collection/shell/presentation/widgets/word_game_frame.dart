@@ -7,7 +7,9 @@ import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/core/shared/theme/app_spacing.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
+import 'package:parrokit/core/shared/utils/short_screen.dart';
 import 'package:parrokit/core/shared/widgets/speak_controls.dart';
+import 'package:parrokit/features/collection/shell/presentation/widgets/review_split.dart';
 
 // 단어 게임 화면들이 같이 쓰는 머리줄과 결과 화면(2026-12-10).
 //
@@ -102,6 +104,7 @@ class _WordGameSayButtonState extends State<WordGameSayButton> {
         text: widget.text,
         language: widget.language,
         speakKey: _key,
+        showSlow: false,
         showRepeat: false,
         autoPlay: true,
         onNotice: widget.onNotice,
@@ -131,11 +134,16 @@ class WordGameFeedback extends StatelessWidget {
     this.onNotice,
     this.answer = '',
     this.missed = const {},
+    this.neutral = false,
   });
 
   /// 답을 매겼는지.
   final bool shown;
   final bool correct;
+
+  /// 맞고 틀림이 아닌 알림인지(뜻이 비슷한 다른 단어를 적었을 때). 빨강·초록을
+  /// 쓰지 않는다.
+  final bool neutral;
 
   /// '맞았어요!', '정답은 …' 같은 글.
   final String text;
@@ -157,7 +165,11 @@ class WordGameFeedback extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = context.texts.labelLarge.copyWith(
-        color: correct ? context.tokens.success : context.tokens.danger);
+        color: neutral
+            ? Theme.of(context).colorScheme.onSurface
+            : correct
+                ? context.tokens.success
+                : context.tokens.danger);
     return Opacity(
       opacity: shown ? 1 : 0,
       child: IgnorePointer(
@@ -504,6 +516,10 @@ class WordGameLeaveScope extends StatelessWidget {
   }
 }
 
+/// 머리줄과 그 아래 사이의 틈. 가로로 눕힌 폰에서는 좁힌다.
+double wordGameHeaderGap(BuildContext context) =>
+    isShortScreen(context) ? 4 : 20;
+
 /// 게임 이름, 진행 글('3 / 10'), 닫기 단추, 진행 막대.
 class WordGameHeader extends StatelessWidget {
   const WordGameHeader({
@@ -549,21 +565,30 @@ class WordGameHeader extends StatelessWidget {
             icon: const Icon(Icons.close_rounded),
           ),
         ]),
-        const SizedBox(height: 8),
-        // 진행은 위의 글이 말해 준다. 막대까지 '30%'로 또 읽히지 않게 한다.
-        ExcludeSemantics(
-          child: LinearProgressIndicator(
-            value: progress.clamp(0, 1).toDouble(),
-            borderRadius: BorderRadius.circular(AppRadius.full),
+        // 가로로 눕힌 폰에서는 막대를 뺀다. 자판까지 올라오면 200dp도 안 남는데,
+        // 진행은 위의 숫자가 이미 말해 준다(손님 눈 목록 20 '겨', 12-25).
+        if (!isShortScreen(context)) ...[
+          const SizedBox(height: 8),
+          // 진행은 위의 글이 말해 준다. 막대까지 '30%'로 또 읽히지 않게 한다.
+          ExcludeSemantics(
+            child: LinearProgressIndicator(
+              value: progress.clamp(0, 1).toDouble(),
+              borderRadius: BorderRadius.circular(AppRadius.full),
+            ),
           ),
-        ),
+        ],
         if (notice != null) ...[
           const SizedBox(height: 8),
-          Text(notice!,
-              key: const ValueKey('word-game-sound-notice'),
-              textAlign: TextAlign.center,
-              style:
-                  context.texts.bodySmall.copyWith(color: cs.onSurfaceVariant)),
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Flexible(
+              child: Text(notice!,
+                  key: const ValueKey('word-game-sound-notice'),
+                  textAlign: TextAlign.center,
+                  style: context.texts.bodySmall
+                      .copyWith(color: cs.onSurfaceVariant)),
+            ),
+            VoiceDownloadButton(notice: notice!),
+          ]),
         ],
       ],
     );
@@ -609,9 +634,9 @@ class WordGameResultView extends StatelessWidget {
     final muted = context.texts.bodySmall.copyWith(color: cs.onSurfaceVariant);
     final hasRetry = retryLabel != null && onRetry != null;
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
+    return ReviewSplit(
+      gap: 20,
+      content: [
         // 결과와 틀린 줄들은 자리가 모자라면 밀어 올려 본다. 단추는 늘 보인다.
         // 전에는 틀린 줄들만 밀렸다. 글자를 키운 작은 화면에서 자판이 아직
         // 내려가기 전이면 그 위의 그림·글만으로도 자리가 모자라 넘쳤다
@@ -688,7 +713,8 @@ class WordGameResultView extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(height: 20),
+      ],
+      actions: [
         if (hasRetry) ...[
           SizedBox(
             width: double.infinity,

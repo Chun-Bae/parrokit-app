@@ -6,7 +6,7 @@
 // | --- | --- | --- | --- |
 // | post | `toLocal()`로 맞춘다 | **못 읽는다(null)** | 읽는다 |
 // | community_notification | 안 맞춘다 | 읽는다 | 읽는다 |
-// | comment | 안 맞춘다 | **못 읽는다(null)** | 읽는다 |
+// | comment | `toLocal()`로 맞춘다 | **못 읽는다(null)** | 읽는다 |
 // | user | 안 맞춘다 | **못 읽는다(null)** | 읽는다 |
 // | video_generation | 안 맞춘다 | **못 읽는다(null)** | **못 읽는다(null)** |
 //
@@ -17,10 +17,11 @@
 // **Z 붙은 글**을 쓰고, `communityNotifications.ts`는 글 문서에
 // `admin.firestore.Timestamp.now()`를 쓴다.
 //
-// **이 테스트는 지금 동작을 그대로 적어 둔다.** 고치면 보이는 시각이 바뀌므로
-// (댓글 시각이 아홉 시간 움직인다) 정리 잡이 고치지 않는다 —
-// `refactor-notes.md`에 적어 사용자가 정할 일로 뒀다. 넷 중 하나를 건드리면
-// 여기서 잡힌다.
+// **이 테스트는 지금 동작을 그대로 적어 둔다.** 넷 중 하나를 건드리면 여기서
+// 잡힌다.
+//
+// 글과 댓글은 시간대 없는 옛 글을 **한국 시각**으로 읽는다(`parseKstStamp`,
+// 손님 눈 목록 32 '즈2', 12-26). 다른 셋은 그 폰의 시각으로 읽는다.
 //
 // 실행: flutter test test/data/models/parsed_time_test.dart
 import 'dart:io';
@@ -50,8 +51,9 @@ void main() {
           isNull);
 
       final local = DateTime.parse(naiveText);
-      expect(Comment.fromJson({'createdAt': naiveText}).createdAt, local);
-      expect(Post.fromJson({'createdAt': naiveText}).createdAt, local);
+      final korean = DateTime.parse('$naiveText+09:00').toLocal();
+      expect(Comment.fromJson({'createdAt': naiveText}).createdAt, korean);
+      expect(Post.fromJson({'createdAt': naiveText}).createdAt, korean);
       expect(AppUser.fromJson({'id': 'u1', 'createdAt': naiveText}).createdAt, local);
     });
 
@@ -71,14 +73,17 @@ void main() {
 
   group('넷이 갈리는 것 — 지금 동작을 적어 둔다', () {
     // 서버가 Z 붙은 글을 쓴다(questionInput.ts, questions.ts).
-    test('Z 붙은 글을 글(post)만 현지 시각으로 맞춘다', () {
-      final post = Post.fromJson({'createdAt': utcText}).createdAt!;
-      expect(post.isUtc, isFalse, reason: 'post는 toLocal()을 쓴다');
-      expect(post, DateTime.parse(utcText).toLocal());
+    test('Z 붙은 글을 글과 댓글만 현지 시각으로 맞춘다', () {
+      for (final at in [
+        Post.fromJson({'createdAt': utcText}).createdAt!,
+        Comment.fromJson({'createdAt': utcText}).createdAt!,
+      ]) {
+        expect(at.isUtc, isFalse);
+        expect(at, DateTime.parse(utcText).toLocal());
+      }
 
-      // 나머지 셋은 UTC 그대로 들고 있다. 화면이 그대로 적으면 아홉 시간
+      // 나머지는 UTC 그대로 들고 있다. 화면이 그대로 적으면 아홉 시간
       // 어긋난다(한국).
-      expect(Comment.fromJson({'createdAt': utcText}).createdAt!.isUtc, isTrue);
       expect(AppUser.fromJson({'id': 'u1', 'createdAt': utcText}).createdAt!.isUtc, isTrue);
       expect(
           CommunityNotificationModel.fromJson(

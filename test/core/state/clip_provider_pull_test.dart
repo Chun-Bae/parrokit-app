@@ -6,6 +6,7 @@
 //
 // - 서버: 폴더 구조 → 클립 → 정리 차례로 부르고 셋을 더한 수를 돌려준다(드라이브도 같다)
 // - 지금 보고 있는 탭과 같은 저장 방식이고 받은 것이 있을 때만 목록을 다시 읽는다
+// - 다른 저장 방식이어도 받은 것이 있으면 알린다(보관함은 모든 위치를 한 목록에 보인다)
 // - 같은 저장 방식은 하나가 도는 동안 또 부르면 부르지 않고 0
 // - 로그인: 같은 계정이면 한 번만, 로그아웃하면 다음 로그인 때 다시
 //
@@ -26,17 +27,30 @@ class _Migration implements ClipMigrationRepository {
   final calls = <String>[];
   int library = 1, clips = 2, reconcile = 3;
   Completer<void>? hold;
+
+  /// 지금 로그인한 계정과, 걸음마다 누구였는지. 진짜 저장소도 걸음마다 묻는다.
+  String? uid = 'u1';
+  final callsBy = <String>[];
   int storageRefreshes = 0;
+  bool failCloudOnce = false;
+  bool failServerOnce = false;
 
   Future<int> _step(String name, int value) async {
     calls.add(name);
+    callsBy.add('$uid $name');
     if (hold != null) await hold!.future;
     return value;
   }
 
   @override
-  Future<int> pullServerLibraryStructureForCurrentAccount() =>
-      _step('server library', library);
+  Future<int> pullServerLibraryStructureForCurrentAccount() {
+    if (failServerOnce) {
+      failServerOnce = false;
+      return Future.error(StateError('서버가 답하지 않는다'));
+    }
+    return _step('server library', library);
+  }
+
   @override
   Future<int> pullServerClipsForCurrentAccount() =>
       _step('server clips', clips);
@@ -44,8 +58,14 @@ class _Migration implements ClipMigrationRepository {
   Future<int> reconcileServerLibraryStructureForCurrentAccount() =>
       _step('server reconcile', reconcile);
   @override
-  Future<int> pullCloudLibraryStructureForCurrentAccount() =>
-      _step('cloud library', library);
+  Future<int> pullCloudLibraryStructureForCurrentAccount() {
+    if (failCloudOnce) {
+      failCloudOnce = false;
+      return Future.error(StateError('Drive가 답하지 않는다'));
+    }
+    return _step('cloud library', library);
+  }
+
   @override
   Future<int> pullCloudClipsForCurrentAccount() => _step('cloud clips', clips);
   @override
@@ -74,7 +94,7 @@ void main() {
     db = AppDatabase.withExecutor(NativeDatabase.memory());
     migration = _Migration();
     provider = ClipProvider(db,
-        currentUid: () => 'u1',
+        currentUid: () => migration.uid,
         googleDriveStorageService: _Drive(),
         clipMigrationRepository: migration);
   });
@@ -114,6 +134,23 @@ void main() {
       await provider.pullRemoteServerClips(); // 지금은 기기 탭
       await pumpEventQueue();
       expect(migration.storageRefreshes, before);
+    });
+
+    // 서버 탭은 없어졌고 보관함은 모든 위치를 한 목록에 보인다. 알리지 않으면 새
+    // 폰에서 로그인하고 바로 연 보관함이 빈 채로 남았다(안드로이드 점검 206번).
+    test('다른 탭이어도 받은 것이 있으면 알리고, 없으면 알리지 않는다', () async {
+      await pumpEventQueue();
+      var told = 0;
+      provider.addListener(() => told++);
+      await provider.pullRemoteServerClips(); // 지금은 기기 탭
+      expect(told, 1);
+
+      migration
+        ..library = 0
+        ..clips = 0
+        ..reconcile = 0;
+      await provider.pullRemoteServerClips();
+      expect(told, 1);
     });
 
     test('받은 것이 없으면 안 읽는다', () async {
@@ -176,6 +213,19 @@ void main() {
           ['server library', 'cloud library']);
     });
 
+    // 앱을 끄지 않고 며칠 쓰면 다른 기기에서 백업한 클립이 안 보였다('바3', 12-26).
+    test('한참 떠났다 돌아오면 같은 계정도 다시 받는다', () async {
+      provider.syncRemoteClipsOnLogin('u1');
+      await pumpEventQueue();
+      provider.syncRemoteClipsOnLogin('u1', again: true);
+      await pumpEventQueue();
+      expect(migration.calls.where((c) => c == 'server library'), hasLength(2));
+      provider.syncRemoteClipsOnLogin(null, again: true);
+      await pumpEventQueue();
+      expect(migration.calls.where((c) => c == 'server library'), hasLength(2),
+          reason: '로그인 안 했으면 받을 것이 없다');
+    });
+
     test('다른 계정이면 다시, 로그아웃 뒤 같은 계정도 다시', () async {
       provider.syncRemoteClipsOnLogin('u1');
       await pumpEventQueue();
@@ -185,6 +235,133 @@ void main() {
       provider.syncRemoteClipsOnLogin('u2');
       await pumpEventQueue();
       expect(migration.calls.where((c) => c == 'server library'), hasLength(3));
+    });
+
+    // 전에는 한 번 실패하면 앱을 다시 켤 때까지 안 받았고, 오류가 처리되지 않은
+    // 채 위로 올라갔다(안드로이드 점검 208번).
+    test('서버 것을 못 받으면 오류를 삼키고, 다음에 부를 때 다시 받는다', () async {
+      final failing = _Failing();
+      final p = ClipProvider(db,
+          currentUid: () => 'u1',
+          googleDriveStorageService: _Drive(),
+          clipMigrationRepository: failing);
+      addTearDown(p.dispose);
+      p.syncRemoteClipsOnLogin('u1');
+      await pumpEventQueue();
+      expect(failing.tries, 1);
+      p.syncRemoteClipsOnLogin('u1');
+      await pumpEventQueue();
+      expect(failing.tries, 2);
+    });
+
+    // 새 폰은 받는 동안 목록이 비어 있다. 보관함이 '아직 클립이 없어요'라고 하지
+    // 않으려면 받는 중인지, 못 받았는지를 알아야 한다(손님 눈 목록 38 '테2').
+    test('서버 클립을 받는 중·못 받음·다 받음을 알린다', () async {
+      expect(provider.serverClipsPull, ServerClipsPull.done);
+      final hold = migration.hold = Completer<void>();
+      provider.syncRemoteClipsOnLogin('u1');
+      expect(provider.serverClipsPull, ServerClipsPull.receiving);
+
+      var told = 0;
+      provider.addListener(() => told++);
+      migration
+        ..hold = null
+        ..library = 0
+        ..clips = 0
+        ..reconcile = 0;
+      hold.complete();
+      await pumpEventQueue();
+      expect(provider.serverClipsPull, ServerClipsPull.done);
+      expect(told, greaterThan(0), reason: '받은 것이 없어도 기다리던 화면에 알린다');
+
+      provider.syncRemoteClipsOnLogin(null);
+      expect(provider.serverClipsPull, ServerClipsPull.done);
+    });
+
+    test('못 받았으면 그렇게 알리고, 당겨서 받으면 풀린다', () async {
+      migration.failServerOnce = true;
+      provider.syncRemoteClipsOnLogin('u1');
+      await pumpEventQueue();
+      expect(provider.serverClipsPull, ServerClipsPull.failed);
+      await provider.pullRemoteServerClips();
+      expect(provider.serverClipsPull, ServerClipsPull.done);
+    });
+
+    test('Drive만 못 받았으면 Drive만 다시 받는다', () async {
+      migration.failCloudOnce = true;
+      provider.syncRemoteClipsOnLogin('u1');
+      await pumpEventQueue();
+      migration.calls.clear();
+      provider.syncRemoteClipsOnLogin('u1');
+      await pumpEventQueue();
+      expect(migration.calls.where((c) => c.endsWith('library')),
+          ['cloud library']);
+      migration.calls.clear();
+      provider.syncRemoteClipsOnLogin('u1');
+      await pumpEventQueue();
+      expect(migration.calls, isEmpty);
+    });
+
+    // 전에는 앞 계정 것을 받는 중이면 새 계정 것은 '도는 중'이라며 0으로 끝내고
+    // 받은 것으로 쳤다. 앱을 다시 켤 때까지 새 계정의 클립이 안 보였다. 도는
+    // 것도 남은 걸음을 새 계정으로 이어 가, 앞 계정 폴더에 새 계정 클립이
+    // 들어갔다(안드로이드 점검 213번).
+    group('받는 도중 계정이 바뀌면', () {
+      Iterable<String> server() =>
+          migration.callsBy.where((c) => c.contains('server'));
+
+      Future<void> switchTo(String? uid) async {
+        migration.uid = uid;
+        provider.syncRemoteClipsOnLogin(uid);
+        await pumpEventQueue();
+      }
+
+      Future<void> release() async {
+        final hold = migration.hold!;
+        migration.hold = null;
+        hold.complete();
+        await pumpEventQueue();
+      }
+
+      setUp(() async {
+        migration.hold = Completer<void>();
+        await switchTo('u1');
+        expect(server(), ['u1 server library']);
+      });
+
+      test('앞 계정 것은 거기서 멈추고, 새 계정 것을 처음부터 받는다', () async {
+        await switchTo('u2');
+        await release();
+        expect(server(), [
+          'u1 server library',
+          'u2 server library',
+          'u2 server clips',
+          'u2 server reconcile',
+        ]);
+      });
+
+      test('로그아웃하면 멈추고 아무것도 더 안 받는다', () async {
+        await switchTo(null);
+        await release();
+        expect(server(), ['u1 server library']);
+      });
+
+      test('기다리는 사이 또 바뀌면 마지막 계정 것만 받는다', () async {
+        await switchTo('u2');
+        await switchTo('u3');
+        await release();
+        expect(server().where((c) => c.startsWith('u2')), isEmpty);
+        expect(server().where((c) => c.startsWith('u3')), hasLength(3));
+      });
+
+      test('앞 계정 것이 실패로 끝나도 새 계정 것을 받는다', () async {
+        await switchTo('u2');
+        final hold = migration.hold!;
+        migration.hold = null;
+        hold.completeError(StateError('권한이 없다'));
+        await pumpEventQueue();
+        expect(server().where((c) => c.startsWith('u2')), hasLength(3));
+      });
     });
 
     test('로그아웃만으로는 부르지 않는다', () async {

@@ -36,7 +36,7 @@ class SubscriptionSection extends StatelessWidget {
         icon: badge.icon,
         iconGradient: badge.colors,
         title: subscriptionScreenTitle,
-        subtitle: subscriptionRowSubtitle(tier),
+        subtitle: subscriptionRowSubtitle(subscription.state),
         trailing: Text(
           subscriptionTierName(tier),
           key: const ValueKey('subscription-tier-name'),

@@ -126,6 +126,33 @@ void main() {
     expect(cells(), 10);
   });
 
+  // −/+는 그림뿐이라 화면 읽기에 이름 없는 단추로 나왔다(손님 눈 목록 6 '도',
+  // 12-24 에뮬레이터).
+  testWidgets('−/+ 단추는 화면 읽기에 이름이 있고 눌린다', (tester) async {
+    final handle = tester.ensureSemantics();
+    await open(tester, goal: 1);
+    expect(
+        tester.getSemantics(find.bySemanticsLabel('한 번 늘리기')),
+        containsSemantics(
+            label: '한 번 늘리기',
+            isButton: true,
+            hasEnabledState: true,
+            isEnabled: true,
+            hasTapAction: true));
+    // 더 못 줄이면 꺼진 단추로 읽는다.
+    expect(
+        tester.getSemantics(find.bySemanticsLabel('한 번 줄이기')),
+        containsSemantics(
+            label: '한 번 줄이기',
+            isButton: true,
+            hasEnabledState: true,
+            isEnabled: false));
+    tester.semantics.tap(find.semantics.byLabel('한 번 늘리기'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('daily-goal-value-2')), findsOneWidget);
+    handle.dispose();
+  });
+
   testWidgets('닫기는 아무것도 바꾸지 않는다', (tester) async {
     await open(tester, goal: 5);
     await tapKey(tester, 'daily-goal-plus');

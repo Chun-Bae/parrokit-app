@@ -5,6 +5,7 @@
 // 그래프에서 사라지지 않는다.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:parrokit/features/home/dashboard/presentation/widgets/study_trend_chart.dart';
 
 void main() {
@@ -120,6 +121,64 @@ void main() {
       expect(text, contains('단어 6개'));
     });
 
+    // 30일 보기에서는 한 칸이 좁아 두 자리 날짜가 '2'와 '9' 두 줄로 쪼개졌다
+    // (손님 눈 목록 9 '수', 12-24 에뮬레이터).
+    // 화면 크기와 글씨를 모두 가장 크게 한 폰(너비 320dp, 글씨 1.3배)에서
+    // 제목이 '학습 / 그래 / 프'로 꺾였다(손님 눈 목록 10 '푸', 12-24).
+    testWidgets('좁고 글씨가 커도 제목은 한 줄이고 기간 칩은 누를 수 있다', (tester) async {
+      Future<Rect> titleAt(double width) async {
+        tester.view.physicalSize = Size(width, 900);
+        tester.view.devicePixelRatio = 1;
+        await pump(tester, counts: const {'2026-11-21': 4});
+        await tester.pump();
+        return tester.getRect(find.text(studyTrendTitle));
+      }
+
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      final wide = await titleAt(900);
+      final narrow = await titleAt(320);
+      expect(tester.takeException(), isNull);
+      expect(narrow.height, wide.height, reason: '제목이 여러 줄로 꺾였다');
+
+      for (final days in studyTrendRanges) {
+        final chip = tester.getRect(find.byKey(ValueKey('trend-range-$days')));
+        expect(chip.top, greaterThanOrEqualTo(narrow.bottom), reason: '$days일');
+        expect(chip.left, greaterThanOrEqualTo(0), reason: '$days일');
+        expect(chip.right, lessThanOrEqualTo(320), reason: '$days일');
+      }
+      // 내려간 칩도 눌린다.
+      await tester.tap(find.byKey(const ValueKey('trend-range-30')));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('30일 보기에서도 날짜 눈금은 한 줄이다', (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pump(tester, counts: const {'2026-11-21': 4});
+      await tester.tap(find.byKey(const ValueKey('trend-range-30')));
+      await tester.pumpAndSettle();
+
+      // 오늘(21일) 눈금. 두 자리다.
+      final label = find.text('21');
+      expect(label, findsOneWidget);
+      final style = tester.widget<Text>(label).style!;
+      final oneLine = (TextPainter(
+              text: TextSpan(text: '21', style: style),
+              textDirection: TextDirection.ltr)
+            ..layout())
+          .size;
+      final size = tester.getSize(label);
+      expect(size.height, closeTo(oneLine.height, 0.5));
+      expect(size.width, greaterThanOrEqualTo(oneLine.width - 0.5),
+          reason: '칸 너비에 눌려 글이 쪼개지면 안 된다');
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('막대를 누르면 그날 수를 적고, 다시 누르면 돌아간다', (tester) async {
       await pump(tester, counts: const {'2026-11-21': 4});
 
@@ -189,6 +248,53 @@ void main() {
     expect(studyTrendLabelStep(14), 2);
     expect(studyTrendLabelStep(15), 5);
     expect(studyTrendLabelStep(30), 5);
+  });
+
+  // 따라 말하기(파랑)와 단어 복습(청록)은 색은 달라도 밝기가 거의 같았다. 폰을
+  // 흑백으로 쓰면 막대의 두 부분도 범례의 두 점도 같은 회색이었다(손님 눈 목록
+  // 10 '후', 12-24).
+  group('색 없이도 갈린다', () {
+    double ratio(Color a, Color b) {
+      final la = a.computeLuminance(), lb = b.computeLuminance();
+      final hi = la > lb ? la : lb, lo = la > lb ? lb : la;
+      return (hi + 0.05) / (lo + 0.05);
+    }
+
+    for (final (name, tokens, brightness) in [
+      ('밝은 쪽', HomeTokens.light, Brightness.light),
+      ('어두운 쪽', HomeTokens.dark, Brightness.dark),
+    ]) {
+      test('$name: 두 색의 밝기가 눈에 띄게 다르다', () {
+        final words = studyTrendWordColor(brightness);
+        expect(ratio(tokens.primary, words), greaterThanOrEqualTo(2.3),
+            reason: '흑백에서 같은 회색으로 보인다');
+        // 카드 바탕과도 갈려야 막대가 보인다.
+        expect(ratio(tokens.surface, words), greaterThanOrEqualTo(1.8));
+      });
+    }
+
+    testWidgets('막대와 범례가 그 색을 쓴다', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: StudyTrendChart(
+              practiceCounts: const {'2026-11-21': 4},
+              wordReviewCounts: const {'2026-11-21': 6},
+              now: now,
+            ),
+          ),
+        ),
+      ));
+      final fills = [
+        for (final box in tester.widgetList<Container>(find.byType(Container)))
+          if (box.decoration case final BoxDecoration d) d.color,
+      ];
+      final words = studyTrendWordColor(Brightness.light);
+      expect(fills.where((c) => c == words).length, greaterThanOrEqualTo(2),
+          reason: '막대 윗부분과 범례 점');
+      expect(fills, isNot(contains(HomeTokens.light.good)),
+          reason: '예전 청록을 그대로 쓰는 곳이 남았다');
+    });
   });
 }
 

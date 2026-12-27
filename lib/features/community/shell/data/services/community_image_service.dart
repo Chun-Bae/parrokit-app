@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:parrokit/core/infrastructure/services/cloud/user_file_storage.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
+import 'package:parrokit/core/shared/utils/photo_metadata.dart';
 
 class CommunityImageService {
   Future<String?> uploadImageToStorage(
@@ -13,13 +14,17 @@ class CommunityImageService {
       final String fileName = '${DateTime.now().millisecondsSinceEpoch}.jpg';
       final String path = 'users/$userId/posts/$postId/$fileName';
 
-      final result = await UserFileStorage.instance.uploadFile(
+      // 찍은 곳은 빼고 올린다. 글의 사진은 누구나 내려받을 수 있다.
+      final result = await withCleanPhoto(
         imageFile,
-        path: path,
-        contentType: 'image/jpeg',
-        onProgress: onProgress == null
-            ? null
-            : (sent, total) => onProgress(total == 0 ? 0.0 : sent / total),
+        (photo) => UserFileStorage.instance.uploadFile(
+          photo,
+          path: path,
+          contentType: 'image/jpeg',
+          onProgress: onProgress == null
+              ? null
+              : (sent, total) => onProgress(total == 0 ? 0.0 : sent / total),
+        ),
       );
       return result.url;
     } catch (e, stack) {

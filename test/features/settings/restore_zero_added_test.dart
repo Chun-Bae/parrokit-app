@@ -20,7 +20,8 @@ void main() {
     final code = File(
             'lib/features/settings/more/presentation/sections/data_section.dart')
         .readAsStringSync();
-    final body = code.substring(code.indexOf('if (!mounted || !restoring)'));
+    final body =
+        code.substring(code.indexOf('if (!context.mounted || !restoring)'));
     final toast = body.indexOf('showToast(studyRestoreSummary(');
     expect(toast, greaterThan(-1), reason: '불러온 결과를 알린다');
 

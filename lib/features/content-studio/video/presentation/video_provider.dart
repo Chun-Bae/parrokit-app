@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'package:parrokit/core/shared/utils/app_logger.dart';
+import 'package:parrokit/core/shared/utils/keep_screen_on.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/features/settings/subscription/presentation/not_enough_parrots_sheet.dart';
 import 'package:parrokit/core/shared/utils/user_error_message.dart';
@@ -111,12 +112,15 @@ class VideoProvider extends ChangeNotifier {
   @override
   void notifyListeners() {
     if (_disposed) return;
+    // 영상 하나에 몇 분 걸린다. 기다리는 동안 화면이 꺼지지 않게 한다('주2').
+    KeepScreenOn.set(this, _isGenerating || _isExportingForCaptioning);
     super.notifyListeners();
   }
 
   @override
   void dispose() {
     _disposed = true;
+    KeepScreenOn.set(this, false);
     _pollingTimer?.cancel();
     _recentRefreshTimer?.cancel();
     super.dispose();

@@ -98,7 +98,7 @@ void main() {
           .where((l) => !l.trimLeft().startsWith('//'))
           .join('\n');
       expect(code, contains("ValueKey('activity-retry')"));
-      expect(code, contains('onPressed: provider.refresh'));
+      expect(code, contains('onRetry: provider.refresh'));
       // 닫았다 다시 열라고만 하지 않는다.
       expect(code, isNot(contains('잠시 뒤 다시 열어 주세요')));
     });

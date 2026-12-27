@@ -14,15 +14,34 @@
 // - SegmentTimeline, SegmentList, CircleIconButton 등: UI 위젯
 // ============================================================================
 
-import 'dart:math' as math;
+import 'dart:async';
 
 import 'package:go_router/go_router.dart';
+import 'package:parrokit/core/shared/widgets/load_failed_state.dart';
+import 'package:parrokit/core/shared/theme/app_tokens.dart';
+import 'package:parrokit/core/app/config/app_config.dart';
 import 'package:parrokit/core/app/router/app_routes.dart';
+import 'package:parrokit/core/content/add_sentence_controller.dart'
+    show sentenceMaxLength;
+import 'package:parrokit/core/content/my_sentence_store.dart';
+import 'package:parrokit/core/content/my_word_store.dart' show clipToLength;
+import 'package:parrokit/core/content/pasted_text.dart';
+import 'package:parrokit/core/content/sentence_share_text.dart';
+import 'package:parrokit/core/content/text_language.dart';
+import 'package:parrokit/core/shared/utils/action_failed_text.dart';
+import 'package:parrokit/core/shared/utils/show_toast.dart';
+import 'package:parrokit/core/shared/utils/undo_toast.dart';
+import 'package:parrokit/features/collection/shell/presentation/widgets/sentence_collection_preview.dart'
+    show showSentenceDetails;
+import 'package:parrokit/features/home/dashboard/presentation/add_sentence_screen.dart'
+    show addSentenceFlow;
+import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
+import 'package:parrokit/core/state/provider/user_provider.dart';
+import 'package:parrokit/data/models/user.dart' show guestAccountId;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:parrokit/core/shared/theme/system_bars_style.dart';
 import 'package:parrokit/core/state/provider/background_playback_provider.dart';
-import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/features/collection/clip/export/presentation/subtitle_export_sheet.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/core/shared/theme/app_spacing.dart';
@@ -43,8 +62,12 @@ import 'widgets/segment_list.dart';
 import 'widgets/speed_menu.dart';
 import 'widgets/fullscreen_back_guard.dart';
 import 'widgets/fullscreen_insets.dart';
+import 'line_sentences.dart';
+import 'widgets/line_words_sheet.dart';
 import 'widgets/portrait_player_layout.dart';
 import 'widgets/subtitle_overlay.dart';
+import 'package:parrokit/core/shared/utils/earphone_buttons.dart';
+import 'package:parrokit/core/shared/utils/shared_text.dart';
 import 'package:parrokit/features/collection/clip/missing_video_text.dart';
 import 'package:parrokit/core/domain/collection_clip/data/constants/clip_storage_constants.dart';
 
@@ -56,11 +79,13 @@ class ClipPlayerScreen extends StatelessWidget {
   const ClipPlayerScreen({
     super.key,
     required this.clipId,
-    this.initialIndex = 0,
+    this.initialIndex,
   });
 
   final int clipId;
-  final int initialIndex;
+
+  /// 여기부터 열 줄. null이면 보던 자리에서 잇는다.
+  final int? initialIndex;
 
   @override
   Widget build(BuildContext context) {
@@ -100,11 +125,45 @@ class _ClipPlayerView extends StatefulWidget {
 }
 
 class _ClipPlayerViewState extends State<_ClipPlayerView>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver
+    implements EarphoneTarget {
+  late final LineSentences _sentences;
+
+  @override
+  bool get earphonePlaying =>
+      mounted && context.read<ClipPlayerViewModel>().isPlaying;
+
+  /// 편집처럼 위에 다른 화면이 덮여 있으면 멈추기만 하고 새로 틀지 않는다.
+  @override
+  void earphoneToggle() {
+    if (!mounted) return;
+    if (!earphonePlaying && ModalRoute.of(context)?.isCurrent != true) return;
+    final vm = context.read<ClipPlayerViewModel>();
+    unawaited(!earphonePlaying && EarphoneButtons.appAway
+        ? vm.continueWhileAway()
+        : vm.playPause());
+  }
+
+  @override
+  void earphoneSkip(int step) {
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    if (EarphoneButtons.appAway) return;
+    final vm = context.read<ClipPlayerViewModel>();
+    unawaited(step < 0 ? vm.prevSegment() : vm.nextSegment());
+  }
+
   @override
   void initState() {
     super.initState();
+    final user = context.read<UserProvider?>()?.currentUser;
+    _sentences = LineSentences(
+        accountId: user?.id ?? guestAccountId, author: user?.displayName ?? '');
     WidgetsBinding.instance.addObserver(this);
+    sharedTextWindowOpen.addListener(_onSharedTextWindow);
+    // 앱을 내려도 스스로 이어 가는 플레이어(아이폰)는 이어폰 단추도 스스로 받는다.
+    if (!context.read<ClipPlayerViewModel>().engine.keepsPlayingInBackground) {
+      EarphoneButtons.add(this);
+    }
 
     // 최근 본 클립 기록
     Future.microtask(() {
@@ -112,6 +171,17 @@ class _ClipPlayerViewState extends State<_ClipPlayerView>
       context.read<ClipActivityProvider>().logRecent(widget.clipId);
     });
   }
+
+  /// 고치기 화면을 듣던 구간부터 열고, 저장했으면 다시 읽는다.
+  Future<void> _edit(ClipPlayerViewModel vm) async {
+    final changed = await context.push<bool>(
+        AppRoutes.clipsEditPathOf(widget.clipId, segment: vm.segIndex));
+    if (changed == true && mounted) await vm.reloadAfterEdit();
+  }
+
+  void _onSharedTextWindow() => unawaited(context
+      .read<ClipPlayerViewModel>()
+      .setCovered(sharedTextWindowOpen.value));
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -121,6 +191,9 @@ class _ClipPlayerViewState extends State<_ClipPlayerView>
 
   @override
   void dispose() {
+    _sentences.dispose();
+    EarphoneButtons.remove(this);
+    sharedTextWindowOpen.removeListener(_onSharedTextWindow);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -170,12 +243,27 @@ class _ClipPlayerViewState extends State<_ClipPlayerView>
           title: const Text('재생'),
         ),
         body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(
-              vm.errorMessage!,
-              textAlign: TextAlign.center,
-            ),
+          child: SingleChildScrollView(
+            // 인터넷이 돌아오면 저절로 다시 연다.
+            child: vm.needsInternet
+                ? LoadFailedState(offline: true, onRetry: vm.retry)
+                : Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(vm.errorMessage!, textAlign: TextAlign.center),
+                        if (vm.videoMissing) ...[
+                          const SizedBox(height: 16),
+                          FilledButton(
+                            key: const ValueKey('player-pick-video-again'),
+                            onPressed: () => _edit(vm),
+                            child: const Text('영상 다시 고르기'),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
           ),
         ),
       );
@@ -224,7 +312,9 @@ class _ClipPlayerViewState extends State<_ClipPlayerView>
                     IconButton(
                       key: const ValueKey('player-export-subtitles'),
                       tooltip: subtitleExportTitle,
-                      icon: const Icon(Icons.movie_filter_outlined),
+                      // 문장 공유와 같은 그림. 전에는 반짝이가 든 영상 그림이라
+                      // 영상을 보내는 단추로 안 보였다(손님 눈 목록 36 '히2').
+                      icon: const Icon(Icons.ios_share_rounded),
                       onPressed: () async {
                         vm.engine.pause();
                         final path = await vm.resolvedSourcePath();
@@ -252,13 +342,9 @@ class _ClipPlayerViewState extends State<_ClipPlayerView>
                       key: const ValueKey('player-edit'),
                       tooltip: '편집',
                       icon: const Icon(Icons.edit_outlined),
-                      onPressed: () async {
+                      onPressed: () {
                         vm.engine.pause();
-                        final changed = await context.push<bool>(
-                            AppRoutes.clipsEditPathOf(widget.clipId));
-                        if (changed == true && context.mounted) {
-                          await vm.reloadAfterEdit();
-                        }
+                        _edit(vm);
                       },
                     ),
                 ],
@@ -268,6 +354,68 @@ class _ClipPlayerViewState extends State<_ClipPlayerView>
             : isLandscape
                 ? _buildLandscapeBody(context, vm, bg, fg, isLight)
                 : _buildPortraitBody(context, vm, bg, fg, isLight),
+      ),
+    );
+  }
+
+  /// 클립에는 언어 칸이 없다. 줄 전체를 보고 어느 언어에 담을지 고른다.
+  static String _languageOf(ClipPlayerViewModel vm, int index) =>
+      guessLanguages([for (final s in vm.segments) s.original],
+          language: AppConfig.homeLanguage)[index];
+
+  /// 자막 줄을 내 문장으로 담는다. 여러 줄을 이어서 담을 수 있게 영상은 멈추지
+  /// 않는다. 이미 담은 줄이면 그 문장을 연다 - 여기서 바로 빼면 쌓은 연습 기록이
+  /// 끊긴다.
+  Future<void> _saveSentence(ClipPlayerViewModel vm, int index) async {
+    final segment = vm.segments[index];
+    final language = _languageOf(vm, index);
+    final accountId = _sentences.accountId;
+    if (_sentences.savedOf(segment) case final sentence?) {
+      vm.engine.pause();
+      return showSentenceDetails(context,
+          sentence: sentence, accountId: accountId);
+    }
+    if (LineSentences.tooLong(segment)) {
+      vm.engine.pause();
+      await addSentenceFlow(
+        context,
+        accountId: accountId,
+        language: language,
+        initialText:
+            clipToLength(tidyPastedText(segment.original), sentenceMaxLength),
+        initialTranslation: segment.trans.trim(),
+        initialCut: true,
+      );
+      return;
+    }
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final saved = await _sentences.save(segment, language: language);
+      if (saved == null) return;
+      showUndoToast(
+        messenger,
+        sentenceAddedMessage(
+            added: true, language: language, current: AppConfig.homeLanguage),
+        onUndo: () => MySentenceStore.remove(accountId, saved.id),
+      );
+    } catch (_) {
+      showToast(sentenceSaveFailedMessage);
+    }
+  }
+
+  /// 자막 줄에서 모르는 단어를 골라 내 단어로 담는다. 고르는 동안 영상을 멈춘다.
+  Future<void> _saveWord(ClipPlayerViewModel vm, int index) async {
+    vm.engine.pause();
+    final segment = vm.segments[index];
+    final language = _languageOf(vm, index);
+    await showAppSheet<void>(
+      context: context,
+      builder: (_) => LineWordsSheet(
+        accountId:
+            context.read<UserProvider?>()?.currentUser?.id ?? guestAccountId,
+        language: language,
+        text: segment.original.trim(),
+        translation: segment.trans.trim(),
       ),
     );
   }
@@ -293,15 +441,16 @@ class _ClipPlayerViewState extends State<_ClipPlayerView>
           vm.playPause();
         },
         child: Builder(builder: (context) {
-          final isPortrait =
-              MediaQuery.of(context).orientation == Orientation.portrait;
+          final rotated = shouldRotateFullscreenVideo(
+              screen: MediaQuery.sizeOf(context),
+              videoAspect: vm.engine.aspectRatio);
           // 셸 Scaffold가 아래 여백을 지워 이 안의 MediaQuery는 0이다 — 창의
           // 여백을 직접 읽는다.
           final inset = fullscreenRotatedInsets(
               MediaQueryData.fromView(View.of(context)).padding,
-              portrait: isPortrait);
+              rotated: rotated);
           return RotatedBox(
-            quarterTurns: isPortrait ? 1 : 0,
+            quarterTurns: rotated ? 1 : 0,
             child: Stack(
               alignment: Alignment.center,
               children: [
@@ -314,14 +463,8 @@ class _ClipPlayerViewState extends State<_ClipPlayerView>
                           if (!engine.isReady) {
                             return Container(color: Colors.black);
                           }
-                          return FittedBox(
-                            fit: BoxFit.cover,
-                            child: SizedBox(
-                              width: engine.size.width,
-                              height: engine.size.height,
-                              child: engine.surface(),
-                            ),
-                          );
+                          return FullscreenVideoFrame(
+                              videoSize: engine.size, child: engine.surface());
                         }),
                 ),
 
@@ -362,19 +505,12 @@ class _ClipPlayerViewState extends State<_ClipPlayerView>
                     duration: const Duration(milliseconds: 250),
                     child: IgnorePointer(
                       ignoring: !vm.overlayVisible,
-                      child: Builder(builder: (context) {
-                        final isPortrait = MediaQuery.of(context).orientation ==
-                            Orientation.portrait;
-                        return Transform.rotate(
-                          angle: isPortrait ? math.pi / 2 : 0.0,
-                          child: IconButton(
-                            tooltip: '전체 화면 닫기',
-                            icon: const Icon(Icons.close),
-                            color: Colors.white,
-                            onPressed: vm.toggleFullscreen,
-                          ),
-                        );
-                      }),
+                      child: IconButton(
+                        tooltip: '전체 화면 닫기',
+                        icon: const Icon(Icons.close),
+                        color: Colors.white,
+                        onPressed: vm.toggleFullscreen,
+                      ),
                     ),
                   ),
                 ),
@@ -462,10 +598,16 @@ class _ClipPlayerViewState extends State<_ClipPlayerView>
               ignoring: vm.isBackground,
               child: Opacity(
                 opacity: vm.isBackground ? 0.4 : 1.0,
-                child: SegmentList(
-                  segments: vm.segments,
-                  currentIndex: vm.segIndex,
-                  onTapItem: (i) => vm.jumpToSegment(i, autoplay: true),
+                child: ListenableBuilder(
+                  listenable: _sentences,
+                  builder: (_, __) => SegmentList(
+                    segments: vm.segments,
+                    currentIndex: vm.segIndex,
+                    onTapItem: (i) => vm.jumpToSegment(i, autoplay: true),
+                    onSaveWord: (i) => _saveWord(vm, i),
+                    onSaveSentence: (i) => _saveSentence(vm, i),
+                    isSavedSentence: (s) => _sentences.savedOf(s) != null,
+                  ),
                 ),
               ),
             ),
@@ -495,10 +637,16 @@ class _ClipPlayerViewState extends State<_ClipPlayerView>
       ignoring: vm.isBackground,
       child: Opacity(
         opacity: vm.isBackground ? 0.4 : 1.0,
-        child: SegmentList(
-          segments: vm.segments,
-          currentIndex: vm.segIndex,
-          onTapItem: (i) => vm.jumpToSegment(i, autoplay: true),
+        child: ListenableBuilder(
+          listenable: _sentences,
+          builder: (_, __) => SegmentList(
+            segments: vm.segments,
+            currentIndex: vm.segIndex,
+            onTapItem: (i) => vm.jumpToSegment(i, autoplay: true),
+            onSaveWord: (i) => _saveWord(vm, i),
+            onSaveSentence: (i) => _saveSentence(vm, i),
+            isSavedSentence: (s) => _sentences.savedOf(s) != null,
+          ),
         ),
       ),
     );
@@ -577,9 +725,11 @@ class _ClipPlayerViewState extends State<_ClipPlayerView>
               },
               child: vm.isBackground
                   ? Container(color: Colors.black)
-                  : engine.isReady
-                      ? engine.surface()
-                      : Container(color: Colors.black),
+                  // 그림이 없는 파일은 뒤가 비쳐 흰 바탕에 흰 자막이 됐다('코2').
+                  : ColoredBox(
+                      color: Colors.black,
+                      child: engine.isReady ? engine.surface() : null,
+                    ),
             ),
           ),
         ),
@@ -786,7 +936,7 @@ class _ScopeSwitch extends StatelessWidget {
     Widget cell(String label, bool value) {
       final selected = full == value;
       final fg = selected
-          ? (isLight ? cs.primary : Colors.white)
+          ? (isLight ? context.tokens.primary : Colors.white)
           : (isLight ? cs.onSurface : Colors.white70);
       return Semantics(
         button: true,

@@ -3,6 +3,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/core/shared/utils/user_error_message.dart';
 import 'package:parrokit/features/content-studio/tts/presentation/tts_error_text.dart';
 
 void main() {
@@ -15,15 +16,18 @@ void main() {
   });
 
   test('인터넷이 끊긴 것이면 그렇게 말한다', () {
-    expect(ttsErrorText('SocketException: Failed host lookup'),
-        contains('인터넷'));
+    expect(
+        ttsErrorText('SocketException: Failed host lookup'), contains('인터넷'));
     expect(ttsErrorText('[firebase_functions/unavailable] no network'),
         contains('인터넷'));
   });
 
+  test('만든 음성을 폰에 못 적었으면 공간이 모자라다고 한다', () {
+    expect(ttsErrorText(Exception('write failed: ENOSPC')), diskFullMessage);
+  });
+
   test('그 밖에는 무엇이 안 됐는지로 말한다', () {
-    expect(ttsErrorText(Exception('boom')),
-        '음성을 만들지 못했어요. 잠시 뒤 다시 해 주세요.');
+    expect(ttsErrorText(Exception('boom')), '음성을 만들지 못했어요. 잠시 뒤 다시 해 주세요.');
   });
 
   test('로그인이 풀린 것이면 그렇게 말한다', () {

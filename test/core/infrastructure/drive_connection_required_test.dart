@@ -74,13 +74,14 @@ void main() {
   });
 
   // 읽는 길은 터지지 않는다. 이쪽을 묶지 않은 까닭이다.
-  test('목록을 읽는 길 넷은 터지지 않는다', () async {
+  test('목록을 읽는 길 넷과 폴더 기록 지우기는 터지지 않는다', () async {
     final drive = _NotConnectedDrive();
 
     expect(await drive.listClipFolders(), isEmpty);
     expect(await drive.listFilesInFolder('folder-1'), isEmpty);
     expect(await drive.listFilesInFolderPath(const ['Parrokit']), isEmpty);
     expect(await drive.downloadFileContent('f1'), isNull);
+    await drive.deleteJsonFile('groups/g1.json');
   });
 
   group('손으로 적어 둔 곳이 없다', () {
@@ -107,8 +108,8 @@ void main() {
 
     // 읽는 길은 그대로 connect()를 부른다. 공용 것으로 바꾸면 터지게 된다.
     test('읽는 길은 그대로 connect를 부른다', () {
-      // connect()를 직접 부르는 자리: 읽는 길 넷 + 공용 것 하나.
-      expect('await connect();'.allMatches(source).length, 5);
+      // connect()를 직접 부르는 자리: 읽는 길 넷 + 폴더 기록 지우기 + 공용 것 하나.
+      expect('await connect();'.allMatches(source).length, 6);
     });
   });
 }

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:parrokit/features/community/shared/presentation/widgets/reply_cancel_button.dart';
 import 'package:parrokit/data/models/comment.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
+import 'package:parrokit/core/shared/utils/short_screen.dart';
 import 'package:parrokit/features/community/shared/presentation/comment_input_text.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 
@@ -40,6 +42,7 @@ class BoardCommentInputBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final short = isShortScreen(context);
 
     return Container(
       decoration: BoxDecoration(
@@ -52,7 +55,8 @@ class BoardCommentInputBar extends StatelessWidget {
           if (replyingTo != null)
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+              padding:
+                  EdgeInsets.symmetric(horizontal: 20, vertical: short ? 0 : 3),
               color: context.tokens.surfaceContainer,
               child: Row(
                 children: [
@@ -63,16 +67,16 @@ class BoardCommentInputBar extends StatelessWidget {
                           .copyWith(color: context.tokens.textSecondary),
                     ),
                   ),
-                  GestureDetector(
-                    onTap: onCancelReply,
-                    child: Icon(Icons.close,
-                        size: 18, color: context.tokens.textTertiary),
-                  ),
+                  ReplyCancelButton(
+                      height: short ? 26 : 32,
+                      onTap: onCancelReply,
+                      color: context.tokens.textTertiary),
                 ],
               ),
             ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            padding:
+                EdgeInsets.symmetric(horizontal: 16, vertical: short ? 6 : 12),
             child: Row(
               children: [
                 // 댓글 사진 버튼은 뺐다(5차). 기능이 없어 흐린 아이콘만 있었다(원칙 5).

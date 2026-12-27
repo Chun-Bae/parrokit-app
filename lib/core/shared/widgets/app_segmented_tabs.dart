@@ -33,6 +33,7 @@ class AppSegmentedTabs extends StatelessWidget {
     required this.onChanged,
     this.stacked = false,
     this.position,
+    this.semanticLabel,
   });
 
   final List<AppSegment> segments;
@@ -46,6 +47,11 @@ class AppSegmentedTabs extends StatelessWidget {
   /// 컨트롤러의 animation.value를 넘기면 표시가 손가락을 따라 움직인다.
   /// 비우면 [selectedIndex]로 미끄러지듯 옮겨 간다.
   final double? position;
+
+  /// 화면 읽기가 칸 이름 앞에 붙여 읽을 묶음 이름('테마', '글자 크기'). 한
+  /// 화면에 같은 이름의 칸('시스템')이 둘 있으면 어느 설정인지 알 수 없었다
+  /// (손님 눈 목록 4 '처', 12-24).
+  final String? semanticLabel;
 
   static const _slide = Duration(milliseconds: 240);
 
@@ -102,6 +108,7 @@ class AppSegmentedTabs extends StatelessWidget {
                         segment: segments[i],
                         selected: i == selectedIndex,
                         stacked: stacked,
+                        groupLabel: semanticLabel,
                         onTap: () => onChanged(i),
                       ),
                     ),
@@ -121,12 +128,14 @@ class _Segment extends StatelessWidget {
     required this.selected,
     required this.stacked,
     required this.onTap,
+    this.groupLabel,
   });
 
   final AppSegment segment;
   final bool selected;
   final bool stacked;
   final VoidCallback onTap;
+  final String? groupLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -148,7 +157,11 @@ class _Segment extends StatelessWidget {
         : null;
 
     // 배경은 AppSegmentedTabs의 미끄러지는 표시가 그린다.
-    return SizedBox(
+    // 고른 칸인지는 색으로만 보였다. 화면 읽기에 '고름'과 단추임을 알린다.
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: groupLabel,
       child: Material(
         color: Colors.transparent,
         borderRadius: BorderRadius.circular(AppRadius.md),
@@ -156,8 +169,12 @@ class _Segment extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(AppRadius.md),
           child: Padding(
-            // 세로 10은 글자 높이를 더해 44pt 터치 영역을 넘긴다.
-            padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm + 2),
+            // 세로 10은 글자 높이를 더해 44pt 터치 영역을 넘긴다. 가로 6은
+            // 칸이 좁아 글자를 줄일 때 옆 칸 글자와 붙지 않게 하는 틈이다 -
+            // 틈이 없어 '답변 대기채택 완료'처럼 한 말로 읽혔다(손님 눈 목록
+            // 11 '르', 12-24 에뮬레이터 320dp·글씨 1.3배).
+            padding: const EdgeInsets.symmetric(
+                vertical: AppSpacing.sm + 2, horizontal: 6),
             child: stacked && icon != null
                 ? Column(
                     mainAxisSize: MainAxisSize.min,

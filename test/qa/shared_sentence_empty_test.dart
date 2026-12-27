@@ -1,6 +1,6 @@
 // 공유 문장이 안 보일 때 할 말(5차 500).
 //
-// 보관함 문장 탭의 주제 칩은 '공유 문장 둘러보기'만 거른다. '일상'을 고르면
+// 보관함 문장 탭의 주제 칩은 '공유 문장 둘러보기'도 거른다. '일상'을 고르면
 // 둘러보기가 비는데, 그때도 '아직 공유된 문장이 없어요. 내 문장을 공유해
 // 보세요.'라고 해서 다른 주제에 문장이 있는데도 아무도 공유하지 않은 것처럼
 // 읽혔다. 갈 길도 직접 공유하라는 것 하나뿐이었다.
@@ -55,8 +55,6 @@ void main() {
     expect('sharedSentencesEmptyMessage('.allMatches(screen).length, 2);
     // 손으로 적은 글귀가 남아 있지 않다.
     expect(screen.contains("'아직 공유된 문장이 없어요"), isFalse);
-    // 걸러 비었을 때는 주제를 되돌리는 길을 준다.
-    expect(screen, contains('showAllSentenceTopicsLabel'));
-    expect(screen, contains('setState(() => category = allSentenceTopics)'));
+    // 걸러 비었을 때 주제를 되돌리는 길은 sentence_topic_test.dart가 눌러 본다.
   });
 }

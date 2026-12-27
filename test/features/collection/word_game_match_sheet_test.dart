@@ -68,8 +68,11 @@ void main() {
     final wrongIds = <String>[];
     await pumpGame(tester, onWrongAnswer: wrongIds.add);
     await tapCard(tester, 'nervous');
+    // 고르기만 한 카드에는 X가 없다.
+    expect(find.byKey(const ValueKey('word-match-wrong-mark')), findsNothing);
     await tapCard(tester, '긴장한');
     expect(textOf('word-game-progress'), '1 / 2');
+    expect(find.byKey(const ValueKey('word-match-wrong-mark')), findsNothing);
 
     await tapCard(tester, '일정');
     await tapCard(tester, 'schedule');
@@ -85,8 +88,13 @@ void main() {
     await tapCard(tester, '일정');
     expect(textOf('word-game-progress'), '0 / 2', reason: '짝이 되지 않는다');
     expect(wrongIds, ['a', 'b']);
+    // 틀린 두 카드에 X 그림이 뜬다 - 테두리 색만으로는 흑백 화면에서 고른
+    // 카드와 같아 보였다(손님 눈 목록 10 '후', 12-24).
+    const mark = ValueKey('word-match-wrong-mark');
+    expect(find.byKey(mark), findsNWidgets(2));
 
     await tester.pump(wordMatchWrongFlash + const Duration(milliseconds: 50));
+    expect(find.byKey(mark), findsNothing, reason: '표시는 잠깐 뒤 걷힌다');
 
     await tapCard(tester, 'nervous');
     await tapCard(tester, '긴장한');
@@ -336,6 +344,25 @@ void main() {
       await finish(tester);
       expect(textOf('word-game-result-note'), '실수 없이 42초');
       expect(resultIcon(tester), Icons.emoji_events_rounded);
+    });
+
+    // 손님 눈 목록 24 '더2'(12-25)
+    testWidgets('앱을 나가 있던 동안은 걸린 시간에 넣지 않는다', (tester) async {
+      var clock = DateTime(2026, 12, 11, 9);
+      await pumpTimed(tester, now: () => clock);
+      clock = clock.add(const Duration(seconds: 10));
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.hidden)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      clock = clock.add(const Duration(minutes: 5));
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.hidden)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      clock = clock.add(const Duration(seconds: 5));
+      await finish(tester);
+      expect(textOf('word-game-result-note'), '실수 없이 15초');
     });
 
     testWidgets('실수가 있으면 트로피가 아니고, 복습에 올렸다는 말은 올릴 때만 한다', (tester) async {

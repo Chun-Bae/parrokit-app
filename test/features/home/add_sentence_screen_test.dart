@@ -15,7 +15,8 @@ Future<void> open(WidgetTester tester, String language) =>
 /// 한도를 다 쓴 화면이 구독 단계를 읽으므로 테스트에도 Provider를 둔다.
 Widget withSubscription(Widget child, {SubscriptionProvider? provider}) =>
     ChangeNotifierProvider<SubscriptionProvider>.value(
-        value: provider ?? SubscriptionProvider(firestore: FakeFirebaseFirestore()),
+        value: provider ??
+            SubscriptionProvider(firestore: FakeFirebaseFirestore()),
         child: MaterialApp(home: child));
 
 /// 서버가 알려 준 하루 한도와 남은 횟수를 흉내 낸다.
@@ -67,7 +68,6 @@ class _UsageAssist implements SentenceAssist {
   }) async =>
       const WordSuggestion();
 }
-
 
 /// 횟수 조회가 늦게 끝나는 도우미. 다 읽기 전까지는 한도를 모른다.
 class _SlowUsageAssist extends _UsageAssist {
@@ -123,8 +123,7 @@ void main() {
     expect(find.textContaining('쓸 수 없어요'), findsWidgets);
   });
 
-  testWidgets('채우기 버튼은 하나라도 적어야 켜지고, 연결 전이면 안내하고 직접 입력할 수 있다',
-      (tester) async {
+  testWidgets('채우기 버튼은 하나라도 적어야 켜지고, 연결 전이면 안내하고 직접 입력할 수 있다', (tester) async {
     await open(tester, '영어');
     FilledButton fill() => tester
         .widget<FilledButton>(find.byKey(const ValueKey('auto-fill-now')));
@@ -159,8 +158,6 @@ void main() {
     expect(find.byKey(const ValueKey('auto-fill-switch')), findsNothing);
     expect(find.textContaining('자동으로 채우기'), findsNothing);
   });
-
-
 
   testWidgets('서버가 알려 준 횟수를 버튼 옆에 "쓴 횟수 / 한도"로 보여준다', (tester) async {
     await tester.pumpWidget(withSubscription(AddSentenceScreen(
@@ -232,14 +229,13 @@ void main() {
     expect(find.byKey(const ValueKey('sentence-text')), findsNothing);
   });
 
-  testWidgets('무료 사용자가 횟수를 다 쓰면 구독 길을 한 줄로 알린다', (tester) async {
+  testWidgets('무료 사용자가 횟수를 다 쓰면 패롯으로 받는 길과 구독 길을 준다', (tester) async {
     await tester.pumpWidget(withSubscription(AddSentenceScreen(
         language: '영어',
         assist: _UsageAssist(dailyLimit: 3, remainingToday: 0))));
     await tester.pump();
 
-    expect(find.byKey(const ValueKey('assist-quota-upsell')), findsOneWidget);
-    expect(find.text('구독하면 하루에 더 많이 채울 수 있어요.'), findsOneWidget);
+    expect(find.text('패롯으로 더 받기'), findsOneWidget);
     expect(find.text('구독 보기'), findsOneWidget);
   });
 
@@ -249,7 +245,8 @@ void main() {
         assist: _UsageAssist(dailyLimit: 3, remainingToday: 1))));
     await tester.pump();
 
-    expect(find.byKey(const ValueKey('assist-quota-upsell')), findsNothing);
+    expect(find.text('패롯으로 더 받기'), findsNothing);
+    expect(find.text('구독 보기'), findsNothing);
   });
 
   testWidgets('구독 중인 사람에게는 다 썼어도 구독 안내를 보여 주지 않는다', (tester) async {
@@ -261,8 +258,8 @@ void main() {
     addTearDown(provider.dispose);
     provider.syncUser('uid-1');
     // 테스트 시계는 멈춰 있어서, 서버 문서가 도착하게 실제 시간을 잠깐 흘린다.
-    await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester
+        .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
 
     await tester.pumpWidget(withSubscription(
         AddSentenceScreen(
@@ -271,15 +268,16 @@ void main() {
         provider: provider));
     await tester.pump();
 
-    expect(find.byKey(const ValueKey('assist-quota-upsell')), findsNothing);
+    expect(find.text('구독 보기'), findsNothing);
+    expect(find.text('패롯으로 더 받기'), findsOneWidget);
   });
 
   // 횟수를 읽는 동안 누르면, 이미 다 쓴 사람도 서버에 한 번 부딪히고 나서야
   // 안다. 단어 시트와 같게 읽는 동안은 막는다(5차 516).
   testWidgets('횟수를 읽는 동안에는 채우기도 변환도 눌리지 않는다', (tester) async {
     final assist = _SlowUsageAssist();
-    await tester.pumpWidget(withSubscription(
-        AddSentenceScreen(language: '일본어', assist: assist)));
+    await tester.pumpWidget(
+        withSubscription(AddSentenceScreen(language: '일본어', assist: assist)));
     await tester.enterText(
         find.byKey(const ValueKey('sentence-pronunciation')), '곤니치와');
     await tester.pump();
@@ -300,8 +298,8 @@ void main() {
   // 죽어만 있어 고장으로 보였다(5차 539, 사용자 지적).
   testWidgets('횟수를 읽는 동안 채우기 단추가 돌아간다', (tester) async {
     final assist = _SlowUsageAssist();
-    await tester.pumpWidget(withSubscription(
-        AddSentenceScreen(language: '일본어', assist: assist)));
+    await tester.pumpWidget(
+        withSubscription(AddSentenceScreen(language: '일본어', assist: assist)));
     await tester.pump();
     await tester.enterText(
         find.byKey(const ValueKey('sentence-pronunciation')), '곤니치와');
@@ -333,8 +331,8 @@ void main() {
 
     testWidgets('뜻만 적고 눌러도 원문과 발음까지 한 번에 찬다', (tester) async {
       final assist = _CompleteAssist();
-      await tester.pumpWidget(withSubscription(
-          AddSentenceScreen(language: '일본어', assist: assist)));
+      await tester.pumpWidget(
+          withSubscription(AddSentenceScreen(language: '일본어', assist: assist)));
       await tester.pump();
 
       expect(tester.widget<FilledButton>(find.byKey(button)).onPressed, isNull,
@@ -350,13 +348,14 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect(assist.calls, [
-        ['', '안녕하세요', '']
-      ], reason: '한 번만 부른다');
-      String read(String key) => tester
-          .widget<TextField>(find.byKey(ValueKey(key)))
-          .controller!
-          .text;
+      expect(
+          assist.calls,
+          [
+            ['', '안녕하세요', '']
+          ],
+          reason: '한 번만 부른다');
+      String read(String key) =>
+          tester.widget<TextField>(find.byKey(ValueKey(key))).controller!.text;
       expect(read('sentence-text'), 'こんにちは');
       expect(read('sentence-pronunciation'), '곤니치와');
       expect(read('sentence-translation'), '안녕하세요');
@@ -384,8 +383,8 @@ void main() {
       await tester.enterText(
           find.byKey(const ValueKey('sentence-translation')), '안녕하세요');
       await tester.pump();
-      expect(tester.widget<FilledButton>(find.byKey(button)).onPressed,
-          isNotNull,
+      expect(
+          tester.widget<FilledButton>(find.byKey(button)).onPressed, isNotNull,
           reason: '하나만 있을 때는 켜져야 한다');
 
       await tester.enterText(
@@ -424,8 +423,8 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect(tester.widget<FilledButton>(find.byKey(button)).onPressed,
-          isNotNull,
+      expect(
+          tester.widget<FilledButton>(find.byKey(button)).onPressed, isNotNull,
           reason: '셋이 다 찼지만 손으로 적은 것은 하나다');
     });
 

@@ -94,6 +94,7 @@ class RewardGrant {
     this.rolled = 0,
     this.cap,
     this.dailyCap,
+    this.failed = false,
   });
 
   /// 실제로 준 크래커. 상한에 걸리면 [rolled]보다 작다.
@@ -110,6 +111,9 @@ class RewardGrant {
   /// 레벨에 따라 300~600이다([rewardDailyCapFor]). 글귀가 이 값을 써야 한다.
   /// 모르면 null이고, 그때 글귀는 기본값 [rewardDailyCap]으로 적는다.
   final int? dailyCap;
+
+  /// 서버에 닿지 못해 받지 못했는지. 상한을 다 써서 0인 것과 다르다.
+  final bool failed;
 
   bool get isEmpty => crackers <= 0;
 
@@ -271,6 +275,10 @@ String get practiceRewardInvite =>
 String practiceRewardEarned(int crackers) =>
     '크래커 +${rewardCrackerCount(crackers)}';
 
+/// 레벨이 올라 받은 보따리.
+String levelBundleEarned(int crackers) =>
+    '레벨 보따리 크래커 +${rewardCrackerCount(crackers)}';
+
 /// 상한에 걸려 더 줄 수 없을 때. 막힌 까닭을 누르기 전에도 이 말로 적는다.
 ///
 /// [dailyCap]을 주면 하루 상한을 그 값으로 적는다(6차 반복 69). 안 주면
@@ -279,6 +287,13 @@ String practiceRewardEarned(int crackers) =>
 String practiceRewardCappedMessage(RewardCap cap, {int? dailyCap}) =>
     '${cap.label} 받을 크래커를 다 받았어요. '
     '${cap.label}는 ${rewardCrackerCount(cap.limitFor(dailyCap: dailyCap))}개까지예요.';
+
+/// 서버에 닿지 못해 못 받았을 때(12-25). 전에는 아무 말이 없어, 인터넷이 끊긴 채
+/// 복습을 마친 사람은 크래커 줄이 왜 안 보이는지 알 수 없었다.
+///
+/// [some]이면 받은 것도 있다.
+String practiceRewardMissedMessage({required bool some}) =>
+    '크래커${some ? ' 일부를' : '를'} 받지 못했어요. 인터넷 연결을 확인해 주세요.';
 
 /// 설정·안내에서 상한을 한 줄로.
 ///

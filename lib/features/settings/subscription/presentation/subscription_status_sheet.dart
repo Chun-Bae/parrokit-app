@@ -67,7 +67,8 @@ class SubscriptionStatusSheet extends StatelessWidget {
     final leftParrots = user?.subParrots ?? 0;
     final usedStorage = subscription.storageUsedBytes ?? 0;
     final quota = serverStorageQuotaBytes(state.tier);
-    final renewal = subscriptionRenewalLine(state.periodEnd);
+    final renewal =
+        subscriptionRenewalLine(state.periodEnd, status: state.status);
     final notice = subscriptionStatusNotice(state.status, state.periodEnd);
 
     return SafeArea(

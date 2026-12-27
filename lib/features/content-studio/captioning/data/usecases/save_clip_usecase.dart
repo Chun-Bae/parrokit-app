@@ -25,10 +25,12 @@ class SaveClipUseCase {
     required ClipFormData formData,
     required EditModeBase mode,
     required String stagedFilePath,
+    bool keepStaged = false,
   }) =>
       _service.save(
         formData: formData,
         mode: mode,
         stagedFilePath: stagedFilePath,
+        keepStaged: keepStaged,
       );
 }

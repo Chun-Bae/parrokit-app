@@ -40,7 +40,8 @@ void main() {
     expect(find.byKey(const ValueKey('delete-word-confirm')), findsOneWidget);
     expect(find.text("'projection' 단어를 지울까요?"), findsOneWidget);
     expect(find.textContaining('복습 기록도 함께 사라져요'), findsOneWidget);
-    expect(find.textContaining('되돌릴 수 없어요'), findsOneWidget);
+    // 지운 직후 '되돌리기'가 뜨므로 되돌릴 수 없다고 하지 않는다(12-26).
+    expect(find.textContaining('되돌릴 수 없어요'), findsNothing);
 
     await tester.tap(find.text('취소'));
     await tester.pumpAndSettle();

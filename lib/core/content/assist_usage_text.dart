@@ -82,11 +82,15 @@ const String fillNeedsAnyFieldHint = '원문, 뜻, 발음 가운데 하나만 �
 /// 셋 다 손으로 적어 두어 채울 칸이 없을 때(5차 545).
 const String fillNothingLeftMessage = '빈 칸이 없어요.';
 
+/// 문장 고치기 창에서 빈 칸이 없을 때. 틀린 뜻·발음을 다시 받는 길을 적는다.
+const String sentenceEditFillDoneHint = '빈 칸이 없어요. 지우고 누르면 다시 채워 드려요.';
+
 /// 손으로 적은 칸이 둘 이상일 때(5차 553, 사용자 결정).
 ///
 /// 둘이 어긋나면 나머지 한 칸을 어느 쪽에 맞출지 알 수 없다. 모델은 아무
 /// 말 없이 한쪽을 골라 버리므로, 아예 만들지 않는다.
-const String fillRivalSourcesMessage = '한 칸만 적어 주세요. 두 칸이 서로 다르면 어느 쪽에 맞출지 알 수 없어요.';
+const String fillRivalSourcesMessage =
+    '한 칸만 적어 주세요. 두 칸이 서로 다르면 어느 쪽에 맞출지 알 수 없어요.';
 
 /// 뜻과 발음이 이미 다 차 있어 채우기가 할 일이 없을 때(5차 525·526).
 ///
@@ -96,7 +100,8 @@ const String fillRivalSourcesMessage = '한 칸만 적어 주세요. 두 칸이 
 /// 단어 쪽에서 쓴다. 한때 '하나라도 적혀 있으면'으로 좁혔다가 되돌렸다
 /// (5차 557, 사용자 결정) - 단어는 재료가 낱말 하나뿐이라 어긋날 자리가
 /// 없고, 사전에서 뜻을 보고 적은 뒤 발음만 받는 길이 흔하다.
-const String assistBasicsDoneMessage = '뜻과 발음을 이미 적어 두었어요. 지우고 누르면 채워 드려요.';
+/// '적어 두었어요'라고 하지 않는다. 방금 자동으로 채운 것일 때도 나온다.
+const String assistBasicsDoneMessage = '뜻과 발음이 다 있어요. 지우고 누르면 다시 채워 드려요.';
 
 /// 오늘 횟수를 다 썼을 때(5차 473 → 475에 문장 쪽과 합쳤다).
 ///
@@ -108,8 +113,7 @@ const String assistQuotaExhaustedMessage = '오늘 자동 채우기를 모두 �
 ///
 /// 단추가 흐린데 까닭이 없으면 쓸 수 없는 기능인 줄 안다. 문장 화면과
 /// 단어 화면이 같은 꼴로 말한다.
-String assistNeedsTextHint(String what) =>
-    '${eulReul(what)} 적으면 채울 수 있어요';
+String assistNeedsTextHint(String what) => '${eulReul(what)} 적으면 채울 수 있어요';
 
 /// 오늘 횟수를 다 썼나(5차 478).
 ///
@@ -119,8 +123,4 @@ String assistNeedsTextHint(String what) =>
 /// [credits]는 패롯으로 사 둔 몫이다. 하루치를 다 썼어도 그것이 남아
 /// 있으면 아직 쓸 수 있다(5차 546).
 bool assistExhausted({int? used, int? limit, int credits = 0}) =>
-    credits <= 0 &&
-    used != null &&
-    limit != null &&
-    limit > 0 &&
-    used >= limit;
+    credits <= 0 && used != null && limit != null && limit > 0 && used >= limit;

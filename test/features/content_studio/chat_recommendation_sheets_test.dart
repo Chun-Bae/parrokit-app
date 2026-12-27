@@ -84,81 +84,66 @@ void main() {
         .indexOf(tester.getCenter(find.byIcon(Icons.radio_button_checked)).dy);
   }
 
-  group('스크립트 고르기', () {
+  group('글 고르기', () {
     const scripts = ['Good morning.', 'How are you?', 'See you later.'];
-    const title = '어떤 스크립트를 넣을까요?';
+    const title = '어떤 글을 넣을까요?';
 
-    Future<List<_Action>> openScripts(WidgetTester tester,
-            {List<String> list = scripts, bool withAction = true}) =>
-        open(
-            tester,
-            (context, onAction) => showScriptRecommendationSheet(
-                context, list, withAction ? onAction : null));
+    Future<List<String?>> openScripts(WidgetTester tester,
+        {List<String> list = scripts}) async {
+      final picked = <String?>[];
+      await open(tester, (context, _) async {
+        picked.add(await showScriptRecommendationSheet(context, list));
+      });
+      return picked;
+    }
+
+    int checked(WidgetTester tester) =>
+        find.byIcon(Icons.check_box_rounded).evaluate().length;
 
     testWidgets('추천이 하나도 없으면 창을 띄우지 않는다', (tester) async {
-      await openScripts(tester, list: const []);
-
+      expect(await openScripts(tester, list: const []), [null]);
       expect(find.text(title), findsNothing);
-      expect(find.text('챗봇 패널'), findsOneWidget);
     });
 
-    testWidgets('추천이 다 보이고 첫 줄이 골라져 있다', (tester) async {
+    testWidgets('다 보이고 첫 줄이 골라져 있다', (tester) async {
       await openScripts(tester);
-
       expect(find.text(title), findsOneWidget);
       for (final script in scripts) {
         expect(find.text(script), findsOneWidget);
       }
-      expect(chosenRow(tester), 0);
+      expect(checked(tester), 1);
+      expect(find.text('13 / 240자'), findsOneWidget);
     });
 
-    testWidgets('줄을 누르면 그 줄이 골라진다(아직 넣지는 않는다)', (tester) async {
-      final actions = await openScripts(tester);
+    // 여러 사람의 대화는 한 사람의 말이 한 줄로 나뉘어 온다(12-26).
+    testWidgets('여러 줄을 고르면 누른 순서와 상관없이 차례대로 잇는다', (tester) async {
+      final picked = await openScripts(tester);
       await tapText(tester, scripts[2]);
-
-      expect(chosenRow(tester), 2);
-      expect(actions, isEmpty);
-      expect(find.text(title), findsOneWidget);
-    });
-
-    testWidgets('추가하기를 누르면 고른 스크립트를 음성 탭에 넣으라고 알리고, 창과 챗봇 패널을 닫는다',
-        (tester) async {
-      final actions = await openScripts(tester);
+      await tapText(tester, scripts[0]);
       await tapText(tester, scripts[1]);
-      await tapText(tester, '추가하기');
-
-      expect(actions, hasLength(1));
-      expect(actions.single.$1, ContentStudioHubScreen.voiceTab);
-      expect(actions.single.$2, {'text': scripts[1]});
-      expect(find.text(title), findsNothing);
-      expect(find.text('챗봇 패널'), findsNothing);
-      expect(find.text('허브'), findsOneWidget);
-    });
-
-    testWidgets('고르지 않고 추가하면 첫 스크립트가 들어간다', (tester) async {
-      final actions = await openScripts(tester);
-      await tapText(tester, '추가하기');
-
-      expect(actions.single.$2, {'text': scripts[0]});
-    });
-
-    testWidgets('취소하면 아무것도 넣지 않고 창만 닫힌다', (tester) async {
-      final actions = await openScripts(tester);
-      await tapText(tester, scripts[1]);
-      await tapText(tester, '취소');
-
-      expect(actions, isEmpty);
-      expect(find.text(title), findsNothing);
+      expect(checked(tester), 2);
+      await tapText(tester, '넣기');
+      expect(picked, ['How are you?\nSee you later.']);
       expect(find.text('챗봇 패널'), findsOneWidget);
     });
 
-    testWidgets('넣을 곳이 없어도 창과 패널은 닫는다', (tester) async {
-      final actions = await openScripts(tester, withAction: false);
-      await tapText(tester, '추가하기');
+    testWidgets('하나도 안 고르거나 240자를 넘으면 넣을 수 없다', (tester) async {
+      final picked = await openScripts(tester, list: ['a' * 200, 'b' * 60]);
+      await tapText(tester, 'b' * 60);
+      expect(find.text('261 / 240자'), findsOneWidget);
+      await tapText(tester, '넣기');
+      await tapText(tester, 'b' * 60);
+      await tapText(tester, 'a' * 200);
+      await tapText(tester, '넣기');
+      expect(picked, isEmpty);
+      expect(find.text(title), findsOneWidget);
+    });
 
-      expect(actions, isEmpty);
-      expect(find.text('허브'), findsOneWidget);
-      expect(find.text('챗봇 패널'), findsNothing);
+    testWidgets('취소하면 아무것도 안 돌려준다', (tester) async {
+      final picked = await openScripts(tester);
+      await tapText(tester, '취소');
+      expect(picked, [null]);
+      expect(find.text(title), findsNothing);
     });
   });
 

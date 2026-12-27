@@ -43,56 +43,58 @@ class ListeningBar extends StatelessWidget {
       color: Colors.transparent,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-        child: InkWell(
-          key: const ValueKey('listening-bar'),
-          onTap: onOpen,
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-          child: Ink(
-            decoration: BoxDecoration(
-              color: cs.surfaceContainerHighest,
+        child: Semantics(
+            button: true,
+            child: InkWell(
+              key: const ValueKey('listening-bar'),
+              onTap: onOpen,
               borderRadius: BorderRadius.circular(AppRadius.lg),
-              border: Border.all(color: cs.outlineVariant),
-            ),
-            padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
-            child: Row(children: [
-              Icon(Icons.graphic_eq_rounded, size: 18, color: cs.primary),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(listeningBarLabel(playback.playing),
-                        style: context.texts.labelSmall
-                            .copyWith(color: cs.onSurfaceVariant)),
-                    Text(
-                      playback.title,
-                      key: const ValueKey('listening-bar-title'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.texts.bodyMedium.copyWith(
-                          fontWeight: FontWeight.w700, color: cs.onSurface),
-                    ),
-                  ],
+              child: Ink(
+                decoration: BoxDecoration(
+                  color: cs.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(AppRadius.lg),
+                  border: Border.all(color: cs.outlineVariant),
                 ),
+                padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
+                child: Row(children: [
+                  Icon(Icons.graphic_eq_rounded, size: 18, color: cs.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(listeningBarLabel(playback.playing),
+                            style: context.texts.labelSmall
+                                .copyWith(color: cs.onSurfaceVariant)),
+                        Text(
+                          playback.title,
+                          key: const ValueKey('listening-bar-title'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.texts.bodyMedium.copyWith(
+                              fontWeight: FontWeight.w700, color: cs.onSurface),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('listening-bar-toggle'),
+                    tooltip: playback.playing ? '멈춤' : '이어 듣기',
+                    onPressed: onTogglePlay,
+                    icon: Icon(playback.playing
+                        ? Icons.pause_rounded
+                        : Icons.play_arrow_rounded),
+                  ),
+                  IconButton(
+                    key: const ValueKey('listening-bar-close'),
+                    tooltip: '닫기',
+                    onPressed: onClose,
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ]),
               ),
-              IconButton(
-                key: const ValueKey('listening-bar-toggle'),
-                tooltip: playback.playing ? '멈춤' : '이어 듣기',
-                onPressed: onTogglePlay,
-                icon: Icon(playback.playing
-                    ? Icons.pause_rounded
-                    : Icons.play_arrow_rounded),
-              ),
-              IconButton(
-                key: const ValueKey('listening-bar-close'),
-                tooltip: '닫기',
-                onPressed: onClose,
-                icon: const Icon(Icons.close_rounded),
-              ),
-            ]),
-          ),
-        ),
+            )),
       ),
     );
   }

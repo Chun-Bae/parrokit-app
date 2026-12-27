@@ -9,12 +9,14 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/features/content-studio/chat-bot/domain/entities/ai_chat_message.dart';
 import 'package:parrokit/features/content-studio/chat-bot/domain/repositories/ai_chat_repository.dart';
 import 'package:parrokit/features/content-studio/chat-bot/domain/usecases/send_chat_message_usecase.dart';
 import 'package:parrokit/features/content-studio/chat-bot/presentation/chat_bot_provider.dart';
+import 'package:parrokit/features/content-studio/chat-bot/presentation/chat_bot_text.dart';
 import 'package:parrokit/features/content-studio/chat-bot/presentation/widgets/chat_bot_fab.dart';
 import 'package:parrokit/features/content-studio/hub/presentation/content_studio_hub_screen.dart';
 import 'package:provider/provider.dart';
@@ -87,6 +89,32 @@ void main() {
     expect(scale(tester), closeTo(1.0, 1e-6));
   });
 
+  // 단추 자리가 화면마다 바뀐 것으로 알려지면, 제작 화면에 있는 내내 화면
+  // 읽기에 새 소식이 쉬지 않고 간다(12-26).
+  testWidgets('커졌다 작아져도 화면 읽기가 아는 자리는 그대로다', (tester) async {
+    final handle = tester.ensureSemantics();
+    await pump(tester);
+    SemanticsNode button() =>
+        tester.getSemantics(find.bySemanticsLabel('챗봇 열기'));
+    final before = button().rect;
+    final place = button().transform;
+    await tester.pump(const Duration(milliseconds: 1400));
+    expect(scale(tester), greaterThan(1.04));
+    expect(button().rect, before);
+    expect(button().transform, place);
+    expect(button().getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+    handle.dispose();
+  });
+
+  testWidgets('움직임을 줄여 둔 폰에서는 움직이지 않는다', (tester) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await pump(tester);
+    await tester.pumpAndSettle();
+    expect(scale(tester), 1.0);
+  });
+
   testWidgets('단추가 사라지면 움직임도 멈춘다', (tester) async {
     await pump(tester);
     await tester.pump(const Duration(milliseconds: 300));
@@ -96,7 +124,7 @@ void main() {
     expect(tester.binding.transientCallbackCount, 0);
   });
 
-  testWidgets('누르면 챗봇 창(입력칸)이 열리고, 대본 추천의 추가하기가 음성 탭으로 글을 보낸다', (tester) async {
+  testWidgets('누르면 챗봇 창(입력칸)이 열리고, 써 준 글을 골라 음성 탭으로 보낸다', (tester) async {
     await pump(tester);
     expect(find.byType(TextField), findsNothing);
     await tester.tap(find.byIcon(Icons.smart_toy_rounded));
@@ -117,9 +145,13 @@ void main() {
     await tester.pump();
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text(chatBotUseScriptLabel));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('Hello there!'));
     await tester.tap(find.text('Nice to meet you.'));
     await tester.pump();
-    await tester.tap(find.text('추가하기'));
+    await tester.tap(find.text('넣기'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
 

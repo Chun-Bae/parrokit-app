@@ -17,6 +17,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'package:parrokit/core/infrastructure/services/work_files.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
 
@@ -33,6 +34,14 @@ class CacheService {
   /// 한 번 만들면 바로 그렇게 됐다.
   final ValueNotifier<int?> sizeBytes = ValueNotifier<int?>(null);
 
+  /// 임시 파일이 있는 곳. 안드로이드는 쓰는 중인 큰 파일을 따로 둔다
+  /// ([workDirectory]). 거기 남은 것도 같이 재고 지운다.
+  Future<List<Directory>> _directories() async {
+    final temp = await getTemporaryDirectory();
+    final work = await workDirectory();
+    return [temp, if (work.path != temp.path) work];
+  }
+
   /// 캐시(임시 디렉터리) 현재 용량 계산 (bytes)
   ///
   /// iOS에서 `getTemporaryDirectory()`가 주는 곳은 `tmp`가 아니라
@@ -47,10 +56,10 @@ class CacheService {
   /// 센다.
   Future<int> getCacheSize() async {
     try {
-      final tempDir = await getTemporaryDirectory();
-      if (!await tempDir.exists()) return 0;
-
-      final totalSize = await measureDirectory(tempDir);
+      var totalSize = 0;
+      for (final dir in await _directories()) {
+        totalSize += await measureDirectory(dir);
+      }
       sizeBytes.value = totalSize;
       return totalSize;
     } catch (e) {
@@ -70,12 +79,9 @@ class CacheService {
   /// 돌려주는 값은 지운 뒤 남은 바이트다. 0이 아니면 못 지운 것이 있다.
   Future<int> clearCache() async {
     try {
-      final tempDir = await getTemporaryDirectory();
-      if (!await tempDir.exists()) {
-        sizeBytes.value = 0;
-        return 0;
+      for (final dir in await _directories()) {
+        await clearDirectoryContents(dir);
       }
-      await clearDirectoryContents(tempDir);
     } catch (e) {
       // 사용자가 캐시 삭제를 눌렀는데 아무 일도 일어나지 않은 경우다.
       AppLogger.e('[Cache] 캐시 삭제 실패', error: e);

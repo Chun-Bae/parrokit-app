@@ -209,6 +209,20 @@ void main() {
     c.dispose();
   });
 
+  test('글이 길어 못 채우면 까닭을 말하고, 줄이면 그 말이 사라진다', () async {
+    final assist = FakeAssist()
+      ..onComplete = (_) => Future.error(const SentenceAssistTooLong(80));
+    final c = make(assist);
+    c.text.text = 'a' * 81;
+    await c.fill();
+    expect(c.fillStatus, AssistStatus.tooLong);
+    expect(c.tooLongMessage, contains('80글자'));
+    expect(c.translation.text, isEmpty);
+    c.text.text = 'a' * 80;
+    expect(c.tooLongMessage, isNull);
+    c.dispose();
+  });
+
   test('요청이 실패하면 failed로 두고 다시 채울 수 있다', () async {
     final assist = FakeAssist()
       ..onComplete = (_) => Future.error(Exception('network'));

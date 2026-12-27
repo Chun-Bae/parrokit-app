@@ -25,6 +25,9 @@ class EmailVerificationSection extends StatelessWidget {
   // 필수 파라미터
   // ─────────────────────────────────────────────────────────────────
 
+  /// 인증 메일이 간 이메일. 잘못 적고 가입했는지 여기서 알아본다.
+  final String email;
+
   /// 로딩 상태 (버튼 비활성화용)
   final bool isLoading;
 
@@ -36,6 +39,7 @@ class EmailVerificationSection extends StatelessWidget {
 
   const EmailVerificationSection({
     super.key,
+    required this.email,
     required this.isLoading,
     required this.onCheckVerification,
     required this.onResendEmail,
@@ -54,6 +58,14 @@ class EmailVerificationSection extends StatelessWidget {
       children: [
         // 섹션 제목
         Text('이메일 인증', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 2),
+        Text(
+          email,
+          style: theme.textTheme.bodySmall
+              ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         const SizedBox(height: 8),
 
         // 버튼 row (50:50 비율). 좁은 화면·큰 글자에선 '재전 / 송'처럼 낱말 가운데가

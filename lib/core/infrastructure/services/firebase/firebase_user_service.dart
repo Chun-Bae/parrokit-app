@@ -1,4 +1,6 @@
+import 'package:parrokit/core/shared/utils/nickname_rule.dart';
 import 'package:parrokit/core/shared/legal_links.dart';
+import 'package:parrokit/core/shared/utils/firestore_write_now.dart';
 import 'package:parrokit/core/shared/utils/request_id.dart';
 import 'package:parrokit/core/shared/utils/remote_call_timeout.dart';
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
@@ -151,9 +153,12 @@ class FirebaseUserService {
     required String uid,
     required String? photoUrl,
   }) async {
-    await _firestore.collection('users').doc(uid).update({
-      'photoUrl': photoUrl,
-      'updatedAt': FieldValue.serverTimestamp(),
+    final userRef = _firestore.collection('users').doc(uid);
+    await _firestore.transactNow((transaction) async {
+      transaction.update(userRef, {
+        'photoUrl': photoUrl,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
     });
   }
 
@@ -167,13 +172,18 @@ class FirebaseUserService {
 
     final userRef = _firestore.collection('users').doc(uid);
     final newNickRef = _firestore.collection('nicknames').doc(newNickname);
+    // 옛 이름의 선점 문서. '/'가 든 이름은 문서로 둘 수 없어 선점된 적도 없다.
+    final oldNickRef =
+        oldNickname != newNickname && canReserveNickname(oldNickname)
+            ? _firestore.collection('nicknames').doc(oldNickname)
+            : null;
 
     // 트랜잭션으로 묶는다. 전에는 WriteBatch였는데, 배치는 읽지 않고 쓰기만
     // 하므로 "이미 남이 쓰는 닉네임인지"를 볼 수 없었다. 화면이 미리
     // isNicknameAvailable로 확인하긴 하지만, 그 사이에 다른 사람이 같은
     // 닉네임을 선점하면 batch.set이 그대로 덮어썼다. nicknames 컬렉션은
     // 중복을 막으려고 두는 것인데 그 목적이 무너진다.
-    await _firestore.runTransaction((transaction) async {
+    await _firestore.transactNow((transaction) async {
       final existing = await transaction.get(newNickRef);
       if (existing.exists) {
         final ownerUid = existing.data()?['uid'] as String?;
@@ -182,6 +192,13 @@ class FirebaseUserService {
           throw Exception('이미 사용 중인 닉네임이에요.');
         }
       }
+
+      // 옛 이름이 **내가 선점한 것일 때만** 푼다(손님 눈 목록 31 '느2'). 구글·
+      // 카카오·네이버·애플이 준 이름으로 들어온 사람은 그 이름을 선점한 적이
+      // 없다. 전에는 확인 없이 지웠는데, 규칙은 없는 문서나 남의 문서를 지우는
+      // 것을 거절하므로 저장이 통째로 막혀 **이름을 영영 못 바꿨다.**
+      final old = oldNickRef == null ? null : await transaction.get(oldNickRef);
+      final ownsOldNickname = old?.data()?['uid'] == uid;
 
       // 1. 유저 문서 업데이트 (lastNicknameChangedAt 기록)
       transaction.update(userRef, {
@@ -197,10 +214,8 @@ class FirebaseUserService {
       });
 
       // 3. 기존 닉네임 해제 (nicknames 컬렉션)
-      if (oldNickname != null &&
-          oldNickname.isNotEmpty &&
-          oldNickname != newNickname) {
-        transaction.delete(_firestore.collection('nicknames').doc(oldNickname));
+      if (oldNickRef != null && ownsOldNickname) {
+        transaction.delete(oldNickRef);
       }
     });
   }
@@ -211,7 +226,7 @@ class FirebaseUserService {
   }) async {
     final userRef = _firestore.collection('users').doc(uid);
 
-    await _firestore.runTransaction((transaction) async {
+    await _firestore.transactNow((transaction) async {
       final snapshot = await transaction.get(userRef);
       if (!snapshot.exists) {
         throw Exception('유저 정보를 찾을 수 없습니다.');
@@ -272,7 +287,7 @@ class FirebaseUserService {
   }) async {
     final userRef = _firestore.collection('users').doc(uid);
 
-    await _firestore.runTransaction((transaction) async {
+    await _firestore.transactNow((transaction) async {
       final snapshot = await transaction.get(userRef);
       if (!snapshot.exists) {
         throw Exception('유저 정보를 찾을 수 없습니다.');
@@ -366,7 +381,7 @@ class FirebaseUserService {
     required String uid,
     required String? nickname,
   }) async {
-    if (nickname == null || nickname.isEmpty) return;
+    if (!canReserveNickname(nickname)) return;
 
     final ref = _firestore.collection('nicknames').doc(nickname);
     final snap = await ref.get();

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:parrokit/core/shared/utils/server_clock.dart';
 import 'package:parrokit/data/models/post.dart';
 import 'package:parrokit/features/community/shell/data/repositories/community_repository.dart';
 import 'package:parrokit/features/community/shell/data/services/community_image_service.dart';
@@ -11,7 +12,8 @@ class EditPostUseCase {
 
   EditPostUseCase(this._repository, this._imageService);
 
-  Future<void> execute({
+  /// 고친 글을 돌려준다. 화면은 목록을 다시 받지 않고 그 글만 바꾼다.
+  Future<Post> execute({
     required Post existingPost,
     required String title,
     required String content,
@@ -43,6 +45,7 @@ class EditPostUseCase {
 
     final finalImageUrls = [...existingImageUrls, ...newUploadedUrls];
 
+    final snippet = PostValidator.postSnippet(content);
     final updateData = {
       'title': title,
       'content': content,
@@ -50,7 +53,7 @@ class EditPostUseCase {
       'tags': tags,
       'hasImage': finalImageUrls.isNotEmpty,
       'imageUrls': finalImageUrls,
-      'snippet': PostValidator.postSnippet(content),
+      'snippet': snippet,
     };
 
     // 지울 이미지는 저장이 끝난 뒤에 지운다. 전에는 맨 먼저 지웠다.
@@ -65,5 +68,18 @@ class EditPostUseCase {
     }
 
     await _imageService.deleteImagesQuietly(deletedImageUrls);
+
+    final now = serverNow();
+    return existingPost.copyWith(
+      title: title,
+      content: content,
+      category: category,
+      tags: tags,
+      hasImage: finalImageUrls.isNotEmpty,
+      imageUrls: finalImageUrls,
+      snippet: snippet,
+      updatedAt: now,
+      editHistory: [...existingPost.editHistory, now],
+    );
   }
 }

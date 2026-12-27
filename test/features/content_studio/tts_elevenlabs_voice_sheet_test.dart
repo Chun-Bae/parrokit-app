@@ -38,6 +38,7 @@ const _voiceJson = <Map<String, dynamic>>[
     'voice_id': 'george',
     'name': 'George',
     'category': 'premade',
+    'previewUrl': 'https://example.com/george.mp3',
     'labels': {'accent': 'british', 'gender': 'male'},
   },
   {
@@ -228,6 +229,23 @@ void main() {
     await open(tester);
 
     expect(checked(tester), ['Rachel']);
+  });
+
+  // 패롯이 가장 많이 드는 엔진인데 고르기 전에 들어 볼 길이 없었다(12-26).
+  testWidgets('샘플이 있는 목소리에만 듣기 단추가 있다', (tester) async {
+    await open(tester);
+    final george =
+        find.ancestor(of: find.text('George'), matching: find.byType(ListTile));
+    expect(find.descendant(of: george, matching: find.byTooltip('목소리 미리 듣기')),
+        findsOneWidget);
+    expect(find.byTooltip('목소리 미리 듣기'), findsOneWidget);
+  });
+
+  test('이름은 설명을 뗀 앞부분이다', () {
+    const voice = TtsElevenLabsVoice(
+        id: 'r', name: 'Roger - Laid-Back, Casual', category: 'premade');
+    expect(voice.shortName, 'Roger');
+    expect(voices.first.shortName, 'Rachel');
   });
 
   testWidgets('목소리를 누르면 그 목소리로 바꾸고 닫힌다', (tester) async {

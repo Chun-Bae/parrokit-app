@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:parrokit/features/community/notification/presentation/providers/community_notification_provider.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/features/community/shared/presentation/comment_input_text.dart';
 import 'package:parrokit/features/community/shared/presentation/comment_list_scroll.dart';
@@ -50,9 +53,10 @@ mixin CommentSubmit<T extends StatefulWidget> on CommentListScroll<T> {
     focusNode.unfocus();
 
     final provider = context.read<CommunityProvider>();
+    final notifications = context.read<CommunityNotificationProvider?>();
     // 답글을 쓰는 중이었는지는 보내기 전에 잡아 둔다. 성공하면 provider가
     // 지운다. 입력칸·툴팁은 '답글'이라 하면서 실패 안내만 '댓글'이었다(5차 398).
-    final replying = failedAsReply ?? provider.replyingTo != null;
+    final replying = failedAsReply ?? provider.replyingToIn(postId) != null;
     final success = await provider.addComment(
       postId,
       text,
@@ -63,6 +67,7 @@ mixin CommentSubmit<T extends StatefulWidget> on CommentListScroll<T> {
 
     if (success) {
       scrollToBottom();
+      unawaited(notifications?.askAfterWrite());
     } else if (mounted) {
       // 미리 비우는 건 반응이 빨라 보이려는 것이지, 실패했을 때 사용자가
       // 다시 타이핑해야 한다는 뜻은 아니다. 쓴 글을 돌려준다.

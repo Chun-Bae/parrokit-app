@@ -9,6 +9,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/core/shared/utils/has_internet.dart';
+import 'package:parrokit/core/shared/utils/network_error.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/features/settings/more/presentation/sections/store_paywall.dart';
 
@@ -32,6 +34,9 @@ void main() {
   late Object? paywallAnswer;
 
   setUp(() {
+    final original = internetLookup;
+    internetLookup = () async => true;
+    addTearDown(() => internetLookup = original);
     calls = [];
     offeringsAnswer = {
       'all': {
@@ -117,6 +122,15 @@ void main() {
         await open(tester, opener);
         expect(calls, ['purchases getOfferings']);
         expect(find.text(toast), findsOneWidget);
+      });
+
+      // 손님 눈 목록 28 '포2'.
+      testWidgets('인터넷이 끊겨서면 잠시 뒤가 아니라 연결을 확인하라고 한다', (tester) async {
+        internetLookup = () async => false;
+        offeringsAnswer = PlatformException(code: 'NETWORK');
+        await open(tester, opener);
+        expect(find.text(toast), findsNothing);
+        expect(find.text(offlineMessage), findsOneWidget);
       });
 
       testWidgets('가게 화면이 넘어져도 까닭을 말한다', (tester) async {

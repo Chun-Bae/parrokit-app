@@ -24,7 +24,8 @@ class _Repo extends ShortsRepository {
   bool fails = false;
 
   @override
-  Future<List<ClipItem>> getRandomClips({required int limit}) async {
+  Future<List<ClipItem>> getRandomClips(
+      {required int limit, Set<int> seen = const {}}) async {
     calls++;
     if (fails) throw StateError('db');
     return gate?.future ?? const [];

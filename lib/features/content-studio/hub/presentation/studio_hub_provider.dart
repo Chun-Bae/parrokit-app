@@ -28,8 +28,24 @@ class StudioHubProvider extends ChangeNotifier {
   /// 확인 창을 띄웠다(5차). 나갈 때 한 번 물어서 하나라도 있으면 확인한다.
   final Map<String, bool Function()> _workChecks = {};
 
-  void setWorkCheck(String tab, bool Function() hasWork) =>
-      _workChecks[tab] = hasWork;
+  /// 탭마다 '만들던 것을 남기지 말라'고 알리는 함수.
+  final Map<String, void Function()> _discards = {};
+
+  void setWorkCheck(
+    String tab,
+    bool Function() hasWork, {
+    void Function()? onDiscard,
+  }) {
+    _workChecks[tab] = hasWork;
+    if (onDiscard != null) _discards[tab] = onDiscard;
+  }
+
+  /// '나가기'를 골랐다. 다음에 열 때 채우지 않게 한다.
+  void discardWork() {
+    for (final discard in _discards.values) {
+      discard();
+    }
+  }
 
   bool get hasUnsavedWork => _workChecks.values.any((check) {
         try {

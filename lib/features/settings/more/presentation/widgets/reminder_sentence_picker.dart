@@ -36,7 +36,12 @@ class _ReminderSentencePicker extends StatefulWidget {
 }
 
 class _ReminderSentencePickerState extends State<_ReminderSentencePicker> {
-  late final Set<String> _chosen = {...widget.chosen};
+  /// 이 계정에 있는 문장만 고른 것으로 친다. 고른 것은 폰에 적어 두므로, 앞에 쓰던
+  /// 계정의 것이나 지운 문장까지 '3개를 골랐어요'로 셌다.
+  late final Set<String> _chosen = {
+    for (final sentence in widget.sentences)
+      if (widget.chosen.contains(sentence.id)) sentence.id,
+  };
 
   /// 지금 모두 골라 둔 상태인지. 하나도 안 골랐으면 false라서 '전체'를 누르면
   /// 모두 골라진다(비었을 때 눌러도 아무 일이 없으면 안 된다).

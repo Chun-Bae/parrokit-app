@@ -30,8 +30,9 @@ void main() {
     expect(service.contains('sizeBytes.value = totalSize'), isTrue);
   });
 
-  test('정리하면 0으로 둔다', () {
-    expect(service.contains('sizeBytes.value = 0'), isTrue);
+  test('정리하면 다시 재서 남은 양을 적는다', () {
+    expect(service.contains('return getCacheSize();'), isTrue);
+    expect(service.contains('sizeBytes.value = totalSize'), isTrue);
   });
 
   test('더보기 칸은 제 값을 따로 두지 않는다', () {

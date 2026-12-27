@@ -30,6 +30,7 @@ class ClipSaveService {
     required ClipFormData formData,
     required EditModeBase mode,
     required String stagedFilePath,
+    bool keepStaged = false,
   }) async {
     // 파일 경로 결정
     String relPath;
@@ -39,7 +40,7 @@ class ClipSaveService {
       // 영상을 바꾸지 않은 편집: DB에 있던 경로 그대로(서버·Drive 클립은 빈 값).
       relPath = mode.existingFilePath!;
     } else {
-      relPath = await staging.finalize(stagedFilePath);
+      relPath = await staging.finalize(stagedFilePath, keepStaged: keepStaged);
     }
 
     // SegmentInput -> db.Segment 변환

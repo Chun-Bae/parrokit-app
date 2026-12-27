@@ -27,8 +27,10 @@ Future<void> openSheet(
             items: items,
             defaultLanguage: '영어',
             existingKeys: existingKeys,
-            addOne: addOne,
-            removeOne: removeOne,
+            // 한 문장씩 옮길 때의 말과 차례를 본다. 묶음은 맨 아래에서 본다.
+            batchSize: 1,
+            addSome: (items) async => [await addOne(items.single)],
+            removeSome: (ids) => removeOne(ids.single),
           )),
           child: const Text('열기'),
         ),
@@ -97,7 +99,7 @@ void main() {
     expect(started, ['One', 'Two']);
     expect(removed, isEmpty);
     expect(finished, isFalse);
-    expect(find.text('여기까지 옮겼어요'), findsOneWidget);
+    expect(find.text('여기까지 가져왔어요'), findsOneWidget);
     expect(find.textContaining('여기까지 2개를 가져왔어요'), findsOneWidget);
     expect(find.textContaining('나머지 1개는 가져오지 않았어요'), findsOneWidget);
     // 옮긴 두 문장만 목록에 남는다.
@@ -391,6 +393,101 @@ void main() {
 
       gate.complete();
       await tester.pumpAndSettle();
+    });
+  });
+
+  // 한 문장마다 서버를 다시 읽어 30개에 18초가 걸렸다(12-26, 손님 눈 목록 37
+  // '레2'). 이제 50개씩 묶어 옮긴다.
+  group('묶어서 옮기기', () {
+    final many = [
+      for (var i = 0; i < 120; i++)
+        ImportedSentence(text: 'Line $i', language: '영어'),
+    ];
+
+    Future<void> openMany(
+      WidgetTester tester, {
+      required Future<List<String?>> Function(List<ImportedSentence>) addSome,
+      Future<void> Function(Set<String>)? removeSome,
+      void Function(SentenceImportResult?)? onResult,
+    }) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () async {
+                final result = await showSentenceImportSheet(
+                  context,
+                  items: many,
+                  defaultLanguage: '영어',
+                  existingKeys: const {},
+                  addSome: addSome,
+                  removeSome: removeSome ?? (_) async {},
+                );
+                onResult?.call(result);
+              },
+              child: const Text('열기'),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('열기'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('import-start')));
+      await tester.pump();
+    }
+
+    List<String?> idsOf(List<ImportedSentence> part) =>
+        [for (final item in part) 'id-${item.text}'];
+
+    testWidgets('50개씩 나눠 부르고, 되돌릴 때도 나눠 지운다', (tester) async {
+      final parts = <int>[];
+      final removed = <Set<String>>[];
+      await openMany(tester,
+          addSome: (part) async {
+            parts.add(part.length);
+            return idsOf(part);
+          },
+          removeSome: (ids) async => removed.add(ids));
+      await tester.pumpAndSettle();
+      expect(parts, [50, 50, 20]);
+      expect(find.text('120개를 가져왔어요.'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('import-undo')));
+      await tester.pumpAndSettle();
+      expect(removed.map((ids) => ids.length), [50, 50, 20]);
+      expect(removed.expand((ids) => ids).toSet(), idsOf(many).toSet());
+    });
+
+    testWidgets('취소하면 옮기던 묶음까지만 남긴다', (tester) async {
+      final gate = Completer<void>();
+      var calls = 0;
+      SentenceImportResult? result;
+      await openMany(tester,
+          addSome: (part) async {
+            calls++;
+            await gate.future;
+            return idsOf(part);
+          },
+          onResult: (value) => result = value);
+      await tester.tap(find.byKey(const ValueKey('import-running-cancel')));
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(calls, 1);
+      expect(find.text('도중에 멈췄어요. 여기까지 50개를 가져왔어요. 나머지 70개는 가져오지 않았어요.'),
+          findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('import-done')));
+      await tester.pumpAndSettle();
+      expect(result?.added, 50);
+    });
+
+    testWidgets('한 묶음이 실패해도 나머지는 계속하고, 못 가져온 수를 말한다', (tester) async {
+      var calls = 0;
+      await openMany(tester, addSome: (part) async {
+        if (++calls == 2) throw StateError('denied');
+        return idsOf(part);
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('70개를 가져왔어요. 50개는 가져오지 못했어요.'), findsOneWidget);
     });
   });
 }

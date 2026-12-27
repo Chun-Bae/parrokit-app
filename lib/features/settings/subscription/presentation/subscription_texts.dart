@@ -22,9 +22,33 @@ String subscriptionTierName(SubscriptionTier tier) {
   }
 }
 
+/// 끝난 구독을 이만큼만 알린다. 한참 지난 날짜를 계속 적으면 새 소식 같다.
+const Duration subscriptionEndedShownFor = Duration(days: 30);
+
 /// 더보기 '구독' 줄의 부제.
-String subscriptionRowSubtitle(SubscriptionTier tier) =>
-    tier == SubscriptionTier.free ? '광고 없이, 매달 패롯을 받아요.' : '구독 중이에요. 눌러서 관리해요.';
+///
+/// 전에는 구독이 끝나도 처음 보는 사람과 같은 '광고 없이, 매달 패롯을
+/// 받아요'였다. 광고가 나오고 패롯이 줄었는데 까닭을 아는 자리가 없었다.
+/// 결제가 밀렸거나 해지를 예약한 것도 눌러 봐야 알았다(손님 눈 목록 30 '쿠2').
+String subscriptionRowSubtitle(SubscriptionState state, {DateTime? now}) {
+  final at = now ?? DateTime.now();
+  final end = state.periodEnd;
+  if (state.isActive) {
+    if (state.status == SubscriptionStatus.grace) {
+      return '결제가 밀렸어요. 눌러서 확인해 주세요.';
+    }
+    if (state.status == SubscriptionStatus.canceled && end != null) {
+      return '${calendarDateLabel(end, at)}에 끝나요. 눌러서 관리해요.';
+    }
+    return '구독 중이에요. 눌러서 관리해요.';
+  }
+  if (end != null &&
+      !end.isAfter(at) &&
+      at.difference(end) <= subscriptionEndedShownFor) {
+    return '${calendarDateLabel(end, at)}에 구독이 끝났어요.';
+  }
+  return '광고 없이, 매달 패롯을 받아요.';
+}
 
 const String subscriptionScreenTitle = '구독';
 
@@ -149,12 +173,18 @@ const String subscriptionRestoreFailedToast =
 // ─── 구독 중 화면 ───────────────────────────────────────────────
 // 글귀는 .claude/subscription-ux.md 3-3과 같다.
 
-/// 다음 결제일 한 줄. 기간 끝을 모르면 null.
+/// 다음 결제일 한 줄. 기간 끝을 모르거나 더 결제되지 않으면 null.
+///
+/// 해지한 사람에게도 '다음 결제일 12월 15일'이 떴고, 바로 아래에는 '12월
+/// 15일에 끝나요'라고 했다. 해지가 안 된 줄 안다(손님 눈 목록 30 '쿠2').
+/// 밀린 결제는 날짜가 이미 지났을 수 있어 함께 뺀다.
 ///
 /// 날짜는 앱의 다른 곳과 같은 규칙을 쓴다(해가 넘어가면 연도까지). 12월에
 /// 보는 '1월 5일'이 올해인지 내년인지 알 수 없었다(5차).
-String? subscriptionRenewalLine(DateTime? periodEnd, {DateTime? now}) =>
-    periodEnd == null
+String? subscriptionRenewalLine(DateTime? periodEnd,
+        {DateTime? now,
+        SubscriptionStatus status = SubscriptionStatus.active}) =>
+    periodEnd == null || status != SubscriptionStatus.active
         ? null
         : '다음 결제일 ${calendarDateLabel(periodEnd, now ?? DateTime.now())}';
 
@@ -170,7 +200,7 @@ String? subscriptionStatusNotice(SubscriptionStatus status, DateTime? periodEnd,
           : '${calendarDateLabel(periodEnd, now ?? DateTime.now())}에';
       return '$when 끝나요. 그때까지는 그대로 쓸 수 있어요.';
     case SubscriptionStatus.expired:
-      return '구독이 끝났어요. 받아 둔 영상은 기기에 남아 있어요.';
+      return '구독이 끝났어요. 백업해 둔 영상은 그대로 볼 수 있어요.';
     case SubscriptionStatus.active:
       return null;
   }

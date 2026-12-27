@@ -42,6 +42,23 @@ class QuestionPostId {
     return _id!;
   }
 
+  /// 올리기를 시작한 질문의 id. 아직이면 null.
+  String? get current => _id;
+
+  /// 올리다 앱이 닫힌 질문을 다시 채울 때 그 id도 되살린다. 서버에는 이미
+  /// 올라갔을 수 있어, 새 id로 가면 크래커가 두 번 깎인다.
+  void restore(
+    String id, {
+    required String title,
+    required String content,
+    required int rewardCrackers,
+  }) {
+    _id = id;
+    _title = title;
+    _content = content;
+    _rewardCrackers = rewardCrackers;
+  }
+
   /// 질문이 올라갔다. 다음에는 새 id를 만든다.
   void clear() {
     _id = null;

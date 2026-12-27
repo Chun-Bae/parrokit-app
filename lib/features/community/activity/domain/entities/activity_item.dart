@@ -1,3 +1,5 @@
+import 'package:parrokit/data/models/post.dart';
+
 /// 내 활동 종류 값(정리 잡 반복 170).
 ///
 /// 메뉴가 경로(`/community/activity?activityType=`)로 넘기고, 활동 저장소가 이
@@ -61,4 +63,20 @@ class ActivityItem {
     this.commentCount = 0,
     this.viewCount = 0,
   });
+
+  /// 댓글로 남긴 활동은 글이 아니라 댓글을 적은 줄이라 그대로 둔다.
+  ActivityItem withPost(Post post) => id != post.id
+      ? this
+      : ActivityItem(
+          id: id,
+          sourcePostId: sourcePostId,
+          title: post.title,
+          content: post.content,
+          createdAt: createdAt,
+          boardType: boardType,
+          activityType: activityType,
+          likeCount: post.likeCount,
+          commentCount: post.commentCount,
+          viewCount: post.viewCount,
+        );
 }

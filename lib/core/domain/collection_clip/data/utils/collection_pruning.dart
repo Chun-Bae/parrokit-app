@@ -12,6 +12,9 @@ import 'package:parrokit/data/local/app_database.dart';
 /// **콜렉션을 지우는 코드라, 한 곳만 달라지면 어떤 길로 옮겼는지에 따라
 /// 빈 콜렉션이 남거나 원격만 지워진다.**
 ///
+/// 편집에서 폴더를 바꿔 옮기는 것은 여기에 맡기지 않는다. 사람이 만든 폴더라
+/// 비어도 남긴다(`updateMedia`).
+///
 /// 비어 있지 않으면 아무것도 하지 않는다. 이 검사가 있어야 원격
 /// [LibraryEntitySyncCoordinator.deleteCollection]을 헛되이 부르지 않는다
 /// (`collectionsDao.pruneIfEmpty`는 로컬에서 다시 한 번 센다).

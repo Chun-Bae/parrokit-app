@@ -86,7 +86,8 @@ void main() {
     controller.dispose();
   });
 
-  // 세 시트가 같은 꼴을 쓴다. 한 곳만 고치면 다른 데서 또 잘려 보인다.
+  // 세 시트가 같은 꼴을 쓴다. 한 곳만 고치면 다른 데서 또 잘려 보인다. 머리·가운데·
+  // 바닥을 함께 놓는 [SheetFormLayout]이 이것을 감싼다(12-25).
   test('단어·문장 시트가 모두 이것을 쓴다', () {
     for (final path in [
       'lib/features/collection/shell/presentation/widgets/'
@@ -95,8 +96,11 @@ void main() {
       'lib/features/home/dashboard/presentation/add_sentence_screen.dart',
     ]) {
       final source = File(path).readAsStringSync();
-      expect(source, contains('SheetScrollBody('), reason: path);
+      expect(source, contains('SheetFormLayout('), reason: path);
     }
+    const layout = 'lib/core/shared/widgets/sheet_form_layout.dart';
+    expect(File(layout).readAsStringSync(), contains('SheetScrollBody('),
+        reason: layout);
   });
 
   // 흐림 폭을 0으로 주면 흐림을 끈다(정리 잡 반복 602). `fade <= 0`을

@@ -28,52 +28,58 @@ class TtsOptionRow extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     final primaryColor = accentColor ?? theme.colorScheme.primary;
 
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Container(
-        height: 52,
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-        decoration: BoxDecoration(
-          color: isDark
-              ? context.tokens.surfaceContainerHigh
-              : context.tokens.surfaceContainer,
-          borderRadius: BorderRadius.circular(AppRadius.sm),
-        ),
-        child: Row(
-          children: [
-            if (isGemini)
-              ShaderMask(
-                shaderCallback: (bounds) =>
-                    AppColors.geminiGradient.createShader(bounds),
-                blendMode: BlendMode.srcIn,
-                child: Icon(icon, size: 20, color: Colors.white),
-              )
-            else
-              Icon(icon, size: 20, color: primaryColor),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Text(
-                title,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
+    return Semantics(
+        button: onTap != null,
+        child: GestureDetector(
+          onTap: onTap,
+          behavior: HitTestBehavior.opaque,
+          child: Container(
+            height: 52,
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+            decoration: BoxDecoration(
+              color: isDark
+                  ? context.tokens.surfaceContainerHigh
+                  : context.tokens.surfaceContainer,
+              borderRadius: BorderRadius.circular(AppRadius.sm),
+            ),
+            child: Row(
+              children: [
+                if (isGemini)
+                  ShaderMask(
+                    shaderCallback: (bounds) =>
+                        AppColors.geminiGradient.createShader(bounds),
+                    blendMode: BlendMode.srcIn,
+                    child: Icon(icon, size: 20, color: Colors.white),
+                  )
+                else
+                  Icon(icon, size: 20, color: primaryColor),
+                const SizedBox(width: AppSpacing.md),
+                Text(
+                  title,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-              ),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Text(
+                    value,
+                    textAlign: TextAlign.end,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                ),
+                if (onTap != null) ...[
+                  const SizedBox(width: AppSpacing.xs),
+                  const Icon(Icons.keyboard_arrow_down_rounded, size: 20),
+                ] else if (title == '목소리') ...[
+                  const SizedBox(width: AppSpacing.xs),
+                  const Icon(Icons.keyboard_arrow_down_rounded, size: 20),
+                ],
+              ],
             ),
-            Text(
-              value,
-              style: theme.textTheme.bodyMedium,
-            ),
-            if (onTap != null) ...[
-              const SizedBox(width: AppSpacing.xs),
-              const Icon(Icons.keyboard_arrow_down_rounded, size: 20),
-            ] else if (title == '목소리') ...[
-              const SizedBox(width: AppSpacing.xs),
-              const Icon(Icons.keyboard_arrow_down_rounded, size: 20),
-            ],
-          ],
-        ),
-      ),
-    );
+          ),
+        ));
   }
 }

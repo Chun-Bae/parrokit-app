@@ -1,3 +1,4 @@
+import 'package:parrokit/core/content/word_split.dart';
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
 import 'package:parrokit/core/speech/speech_match.dart';
 
@@ -11,6 +12,7 @@ class ClipSegmentRef {
     required this.endMs,
     required this.original,
     this.translation = '',
+    this.line,
   });
 
   final int clipId;
@@ -22,6 +24,9 @@ class ClipSegmentRef {
   /// 자막 원문. 내 문장 원문과 비교한다.
   final String original;
   final String translation;
+
+  /// 클립에서 몇 번째 줄인지(0부터). 플레이어를 이 줄에서 연다.
+  final int? line;
 }
 
 enum ClipMatchKind {
@@ -78,6 +83,14 @@ class UnavailableClipSegmentSource implements ClipSegmentSource {
 /// 이 정도 길이 미만인 문장은 "포함" 판정에서 뺀다. 짧은 단어가 아무 자막에나 들어가기 때문이다.
 const clipContainsMinLength = 4;
 
+/// 일본어·중국어는 한 글자가 더 많은 뜻을 담는다. '你好吗', '没关系', '大丈夫'가
+/// 모두 세 글자라, 넷부터 보면 자막에 그대로 나와도 못 찾았다(12-27).
+const clipContainsMinLengthCjk = 3;
+
+bool _longEnough(String target) =>
+    target.runes.length >=
+    (needsWordSplit(target) ? clipContainsMinLengthCjk : clipContainsMinLength);
+
 /// 이 값 이상이면 비슷한 문장으로 본다.
 const clipSimilarMinScore = 0.8;
 
@@ -121,7 +134,7 @@ ClipSentenceMatch? _classify(
     return ClipSentenceMatch(
         segment: segment, kind: ClipMatchKind.exact, score: 1);
   }
-  if (target.runes.length >= clipContainsMinLength && text.contains(target)) {
+  if (_longEnough(target) && text.contains(target)) {
     return ClipSentenceMatch(
       segment: segment,
       kind: ClipMatchKind.contains,

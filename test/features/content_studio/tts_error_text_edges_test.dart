@@ -19,6 +19,16 @@ void main() {
     expect(ttsErrorText('[firebase_functions/internal] 글자 수가 부족합니다'), _generic);
   });
 
+  test('서버가 못 만들었다고 답하면 패롯을 돌려받았다고 한다', () {
+    expect(ttsErrorText('[firebase_functions/aborted] Failed to generate TTS'),
+        contains('쓴 패롯은 돌려받았어요'));
+    // 답을 못 받은 것은 돌려받았는지 모른다.
+    expect(
+        ttsErrorText(
+            '[firebase_functions/deadline-exceeded] DEADLINE_EXCEEDED'),
+        _generic);
+  });
+
   test('대괄호로 시작하지 않으면 말 중간의 대괄호로 자르지 않는다', () {
     expect(ttsErrorText(Exception('패롯이 부족합니다 [wallet] 확인')), _short);
   });

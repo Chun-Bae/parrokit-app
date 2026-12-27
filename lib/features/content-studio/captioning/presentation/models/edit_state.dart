@@ -31,6 +31,9 @@ enum SttProcessState {
 
 /// 세그먼트 폼 데이터 (TextEditingController 포함).
 class SegmentFormData {
+  /// 앞뒤와 맞춰 본 시각이 한 번이라도 들어갔는지. 아니면 새로 더한 구간이다.
+  bool placed = false;
+
   final TextEditingController startCtl;
   final TextEditingController endCtl;
   final TextEditingController originalCtl;

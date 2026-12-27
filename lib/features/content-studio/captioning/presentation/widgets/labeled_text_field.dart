@@ -15,6 +15,7 @@ class LabeledTextField extends StatefulWidget {
     this.suffixText,
     this.clearable = false,
     this.horizontal = false,
+    this.hasNext = false,
   });
 
   final String label;
@@ -28,6 +29,9 @@ class LabeledTextField extends StatefulWidget {
   final String? suffixText;
   final bool clearable;
   final bool horizontal;
+
+  /// 바로 아래에 이어 적을 칸이 있는지. 자판의 단추가 '다음'이 된다.
+  final bool hasNext;
 
   @override
   State<LabeledTextField> createState() => _LabeledTextFieldState();
@@ -78,6 +82,7 @@ class _LabeledTextFieldState extends State<LabeledTextField> {
       controller: widget.controller,
       keyboardType: widget.keyboardType,
       inputFormatters: widget.inputFormatters,
+      textInputAction: widget.hasNext ? TextInputAction.next : null,
       decoration: InputDecoration(
         hintText: widget.hint,
         hintStyle: tt.bodyMedium
@@ -95,17 +100,25 @@ class _LabeledTextFieldState extends State<LabeledTextField> {
             ? null
             : Icon(widget.prefixIcon, size: 18),
         suffixIcon: widget.clearable && widget.controller != null && _hasText
-            ? IconButton(
-                tooltip: '지우기',
-                icon: const Icon(Icons.close_rounded, size: 18),
-                onPressed: () {
-                  widget.controller!.clear();
-                },
+            // 자판의 '다음'이 이 단추로 가서 자판이 닫히지 않게, 거치지 않는다.
+            ? ExcludeFocus(
+                child: IconButton(
+                  tooltip: '지우기',
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  onPressed: () {
+                    widget.controller!.clear();
+                  },
+                ),
               )
             : null,
         suffixText: widget.suffixText,
       ),
     );
+
+    // 이름은 옆이나 위의 글에만 있어, 화면 읽기로는 원문·해석·발음 가운데 어느
+    // 칸인지 알 수 없었다. 칸에 이름을 붙이고 글은 따로 읽지 않는다.
+    textField = Semantics(
+        label: widget.label.replaceAll('*', '').trim(), child: textField);
 
     if (widget.horizontal) {
       return Row(
@@ -113,10 +126,12 @@ class _LabeledTextFieldState extends State<LabeledTextField> {
         children: [
           SizedBox(
             width: 48,
-            child: Text(widget.label,
-                style: tt.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: cs.onSurface.withValues(alpha: 0.6))),
+            child: ExcludeSemantics(
+              child: Text(widget.label,
+                  style: tt.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: cs.onSurface.withValues(alpha: 0.6))),
+            ),
           ),
           const SizedBox(width: 8),
           Expanded(child: textField),
@@ -127,8 +142,10 @@ class _LabeledTextFieldState extends State<LabeledTextField> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(widget.label,
-            style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+        ExcludeSemantics(
+          child: Text(widget.label,
+              style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+        ),
         const SizedBox(height: 6),
         textField,
         if (widget.helper != null) ...[

@@ -11,6 +11,7 @@
 //   서버를 부르지 않는다
 //
 // 실행: flutter test test/core/content/my_word_store_cloud_edits_test.dart
+import 'package:firebase_core/firebase_core.dart' show FirebaseException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/content/my_word_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -21,8 +22,13 @@ class _Cloud implements WordCloud {
   final failOn = <String>{};
   List<MyWord> words = [];
 
+  bool gone = false;
+
   Future<void> _do(String name) async {
     calls.add(name);
+    if (gone) {
+      throw FirebaseException(plugin: 'cloud_firestore', code: 'not-found');
+    }
     if (failOn.contains(name.split(' ').first)) {
       throw Exception('permission-denied');
     }
@@ -117,6 +123,52 @@ void main() {
       expect(await edit(), WordEditResult.failed);
       expect(cloud.calls.last, 'meaning 사과들', reason: '넘어진 뒤로는 안 쓴다');
       expect(MyWordStore.revision.value, before);
+    });
+
+    // 고치기 창을 연 채로 다른 기기에서 뜻을 고친 사람(손님 눈 목록 40 '아3').
+    // 여섯 칸을 늘 다 적어서, 예문만 고쳐도 옛 뜻으로 되돌아갔다.
+    test('창을 열 때 보던 단어를 주면 바뀐 칸만 쓴다', () async {
+      final opened = MyWord(
+        id: _id,
+        language: '영어',
+        word: 'apple',
+        meaning: '사과',
+        pronunciation: '애플',
+        synonyms: const ['fruit'],
+        examples: const [WordExample(text: 'An apple.', translation: '사과.')],
+      );
+      Future<WordEditResult> save({
+        String meaning = '사과',
+        List<WordExample> examples = const [
+          WordExample(text: 'An apple.', translation: '사과.')
+        ],
+      }) =>
+          MyWordStore.saveEdits(_uid, _id,
+              from: opened,
+              word: 'apple',
+              language: '영어',
+              meaning: meaning,
+              pronunciation: '애플',
+              synonyms: const ['fruit'],
+              examples: examples);
+
+      expect(await save(), WordEditResult.saved);
+      expect(cloud.calls, isEmpty);
+      await save(meaning: '능금');
+      expect(cloud.calls, ['meaning 능금']);
+      cloud.calls.clear();
+      await save(examples: const [
+        WordExample(text: 'An apple.', translation: '사과 하나.')
+      ]);
+      expect(cloud.calls, ['examples 1'], reason: '예문의 뜻만 고친 것도 고친 것이다');
+    });
+
+    test('다른 기기에서 지운 단어면 지웠다고 한다', () async {
+      cloud.gone = true;
+      expect(await edit(), WordEditResult.gone);
+      expect(wordEditFailedText(WordEditResult.gone), '이미 지운 단어예요.');
+      expect(wordEditFailedText(WordEditResult.duplicate), '이미 저장한 단어예요.');
+      expect(wordEditFailedText(WordEditResult.failed), contains('다시 시도'));
     });
 
     test('낱말을 비우면 아무것도 안 쓰고 실패', () async {

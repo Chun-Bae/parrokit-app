@@ -101,7 +101,7 @@ void main() {
   int scrapsOf(String id) =>
       provider.posts.firstWhere((p) => p.id == id).scrapCount;
   int commentLikesOf(String id) =>
-      provider.currentPostComments.firstWhere((c) => c.id == id).likeCount;
+      provider.commentsOf('p').firstWhere((c) => c.id == id).likeCount;
 
   test('추천이 실패하는 사이 목록이 바뀌어도 다른 글의 추천 수는 그대로다', () async {
     repository.posts = [

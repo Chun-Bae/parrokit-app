@@ -64,9 +64,16 @@ void main() {
   testWidgets('이미 고른 문장은 체크된 채로 열린다', (tester) async {
     await open(tester, chosen: {'b'});
     expect(find.text('1개를 골랐어요'), findsOneWidget);
-    final box = tester.widget<CheckboxListTile>(
-        find.ancestor(of: find.text('Bye'), matching: find.byType(CheckboxListTile)));
+    final box = tester.widget<CheckboxListTile>(find.ancestor(
+        of: find.text('Bye'), matching: find.byType(CheckboxListTile)));
     expect(box.value, isTrue);
+  });
+
+  // 고른 것은 폰에 적어 둔다. 한 폰에서 계정을 바꾸면 체크된 것이 하나도 없는데
+  // '3개를 골랐어요'라고 떴다(손님 눈 목록 29 '두2', 12-26).
+  testWidgets('이 계정에 없는 문장은 고른 것으로 세지 않는다', (tester) async {
+    await open(tester, chosen: {'b', '앞 계정 문장', '지운 문장'});
+    expect(find.text('1개를 골랐어요'), findsOneWidget);
   });
 
   testWidgets('전체를 누르면 모두 고르고, 다시 누르면 비운다', (tester) async {

@@ -31,7 +31,10 @@ class DbClipSegmentSource implements ClipSegmentSource {
             ..where((s) => s.clipId.isIn(part))
             ..orderBy([(s) => OrderingTerm(expression: s.startMs)]))
           .get();
+      final lines = <int, int>{};
       for (final row in rows) {
+        final line = lines[row.clipId] ?? 0;
+        lines[row.clipId] = line + 1;
         out.add(ClipSegmentRef(
           clipId: row.clipId,
           clipTitle: titles[row.clipId] ?? '',
@@ -40,6 +43,7 @@ class DbClipSegmentSource implements ClipSegmentSource {
           endMs: row.endMs,
           original: row.original,
           translation: row.trans,
+          line: line,
         ));
       }
     }

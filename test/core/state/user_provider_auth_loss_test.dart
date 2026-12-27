@@ -26,6 +26,8 @@ class _Repo implements UserRepository {
   @override
   Future<AppUser?> getCurrentUser() async => current;
   @override
+  AppUser? cachedCurrentUser() => null;
+  @override
   Stream<AppUser?> watchUserById(String uid) => watch.stream;
   @override
   Future<void> signOut() async => calls.add('signOut');

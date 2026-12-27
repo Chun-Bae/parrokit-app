@@ -14,6 +14,7 @@ import 'package:parrokit/core/content/assist_usage_text.dart';
 import 'package:parrokit/core/content/example_credits.dart';
 import 'package:parrokit/core/content/sentence_assist.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
+import 'package:parrokit/core/shared/utils/new_day_on_resume.dart';
 import 'package:parrokit/features/settings/more/presentation/sections/assist_usage_section.dart';
 import 'package:parrokit/features/settings/subscription/domain/subscription_quota.dart';
 import 'package:parrokit/features/settings/subscription/domain/subscription_tier.dart';
@@ -153,15 +154,16 @@ Future<void> _pump(
 }) async {
   final cs = ColorScheme.fromSeed(seedColor: Colors.blue);
   await tester.pumpWidget(MaterialApp(
-    theme: ThemeData(colorScheme: cs, textTheme: appTextTheme(cs, isDark: false)),
+    theme:
+        ThemeData(colorScheme: cs, textTheme: appTextTheme(cs, isDark: false)),
     home: MultiProvider(
       providers: [
         ChangeNotifierProvider<SubscriptionProvider>.value(
             value: _FakeSubscription(tier)),
         ChangeNotifierProvider<UserProvider>.value(value: _FakeUser(parrots)),
       ],
-      child: Scaffold(
-          body: AssistUsageSection(assist: assist, credits: credits)),
+      child:
+          Scaffold(body: AssistUsageSection(assist: assist, credits: credits)),
     ),
   ));
   await tester.pumpAndSettle();
@@ -218,6 +220,24 @@ void main() {
       expect(_rowValue(tester, 'assist-usage-basics'), '2 / 3번');
       // 단위는 '번'으로 맞췄다(5차 562, 사용자 요청).
       expect(_rowValue(tester, 'assist-usage-examples'), '0 / 5번');
+    });
+
+    // 밤에 다 쓰고 더보기를 켜 둔 사람은 한국 자정이 지나도 '3 / 3번'을 봤다
+    // (손님 눈 목록 31 '르2', 12-26).
+    testWidgets('켜 둔 채 한국 자정이 지나면 횟수를 다시 묻는다', (tester) async {
+      var now = DateTime.utc(2026, 12, 26, 14, 58); // 한국 23시 58분
+      newDayClock = () => now;
+      addTearDown(() => newDayClock = DateTime.now);
+      final assist = _FakeAssist(dailyLimit: 3, remainingToday: 0);
+      await _pump(tester, assist);
+      expect(_rowValue(tester, 'assist-usage-basics'), '3 / 3번');
+
+      assist.remainingToday = 3;
+      now = now.add(const Duration(minutes: 3));
+      await tester.pump(const Duration(minutes: 3));
+      await tester.pumpAndSettle();
+      expect(assist.refreshCalls, 2);
+      expect(_rowValue(tester, 'assist-usage-basics'), '0 / 3번');
     });
 
     testWidgets('하루치를 다 써도 사 둔 몫이 남았으면 빨갛게 적지 않는다', (tester) async {
@@ -320,8 +340,49 @@ void main() {
       final hint = tester
           .widget<Text>(find.byKey(const ValueKey('assist-usage-hint')))
           .data!;
-      expect(hint, contains(assistUsageResetHint));
+      // 테스트를 돌리는 컴퓨터의 시간대에 맞는 말이 나온다(한국이면 '날마다').
+      expect(hint,
+          contains(assistUsageResetHintFor(DateTime.now().timeZoneOffset)));
       expect(hint, contains('구독하면'));
+    });
+  });
+
+  // 한도는 한국 자정에 돌아오는데 앱에 그 말이 없었다. 다른 나라에서는 밤 12시가
+  // 지나도 그대로라 까닭을 알 길이 없었다(손님 눈 목록 9 '추', 12-24).
+  group('한도가 돌아오는 때', () {
+    test('한국에서는 전처럼 날마다라고만 적는다', () {
+      expect(assistUsageResetHintFor(const Duration(hours: 9)),
+          '한도는 날마다 새로 채워져요.');
+    });
+
+    test('다른 나라에서는 그곳 시각으로 언제인지 적는다', () {
+      expect(assistUsageResetHintFor(const Duration(hours: -8)),
+          '한도는 매일 오전 7시에 새로 채워져요.'); // 로스앤젤레스(겨울)
+      expect(assistUsageResetHintFor(Duration.zero),
+          '한도는 매일 오후 3시에 새로 채워져요.'); // 런던(겨울)
+      expect(assistUsageResetHintFor(const Duration(hours: 5, minutes: 30)),
+          '한도는 매일 오후 8시 30분에 새로 채워져요.'); // 인도
+      expect(assistUsageResetHintFor(const Duration(hours: 13)),
+          '한도는 매일 오전 4시에 새로 채워져요.'); // 뉴질랜드(여름)
+      expect(assistUsageResetHintFor(const Duration(hours: -3)),
+          '한도는 매일 정오에 새로 채워져요.'); // 상파울루
+      expect(assistUsageResetHintFor(const Duration(hours: 9, minutes: 30)),
+          '한도는 매일 오전 12시 30분에 새로 채워져요.'); // 애들레이드
+    });
+
+    // 폰을 24시간제로 쓰면 오전·오후 없이 적는다(손님 눈 목록 10 '느', 12-24).
+    test('24시간제 폰에서는 오전·오후 없이 적는다', () {
+      String at(Duration offset) =>
+          assistUsageResetHintFor(offset, use24: true);
+      expect(at(const Duration(hours: -8)), '한도는 매일 7시에 새로 채워져요.');
+      expect(at(Duration.zero), '한도는 매일 15시에 새로 채워져요.');
+      expect(at(const Duration(hours: 5, minutes: 30)),
+          '한도는 매일 20시 30분에 새로 채워져요.');
+      expect(at(const Duration(hours: -3)), '한도는 매일 12시에 새로 채워져요.');
+      expect(
+          at(const Duration(hours: 9, minutes: 30)), '한도는 매일 0시 30분에 새로 채워져요.');
+      // 한국은 전처럼 '날마다'다.
+      expect(at(const Duration(hours: 9)), '한도는 날마다 새로 채워져요.');
     });
   });
 
@@ -393,11 +454,11 @@ void main() {
         parrots: 10,
       );
 
-      final button = tester.widget<FilledButton>(
-          find.byKey(const ValueKey('assist-usage-buy')));
+      final button = tester
+          .widget<FilledButton>(find.byKey(const ValueKey('assist-usage-buy')));
       expect(button.onPressed, isNotNull);
-      expect(find.byKey(const ValueKey('assist-usage-buy-blocked')),
-          findsNothing);
+      expect(
+          find.byKey(const ValueKey('assist-usage-buy-blocked')), findsNothing);
     });
 
     testWidgets('패롯이 모자라면 막고 까닭을 단추 아래에 적는다', (tester) async {
@@ -412,8 +473,8 @@ void main() {
         parrots: 1,
       );
 
-      final button = tester.widget<FilledButton>(
-          find.byKey(const ValueKey('assist-usage-buy')));
+      final button = tester
+          .widget<FilledButton>(find.byKey(const ValueKey('assist-usage-buy')));
       expect(button.onPressed, isNull);
       final why = tester
           .widget<Text>(find.byKey(const ValueKey('assist-usage-buy-blocked')))
@@ -485,8 +546,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('assist-usage-buy')));
       await tester.pumpAndSettle();
 
-      expect(assist.refreshCalls, before + 1,
-          reason: '안 읽으면 들어온 몫이 화면에 안 보인다');
+      expect(assist.refreshCalls, before + 1, reason: '안 읽으면 들어온 몫이 화면에 안 보인다');
     });
   });
 

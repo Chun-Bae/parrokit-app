@@ -20,6 +20,8 @@ import 'package:provider/provider.dart';
 import 'package:parrokit/core/app/router/app_routes.dart';
 import 'package:parrokit/core/infrastructure/services/firebase/firebase_user_service.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
+import 'package:parrokit/core/shared/utils/new_day_on_resume.dart';
+import 'package:parrokit/core/shared/utils/refresh_after_away.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/data/models/post.dart';
 import 'package:parrokit/data/models/user.dart';
@@ -50,6 +52,9 @@ class _Repo extends CommunityRepository {
   /// 읽을 때마다 받은 글 종류(정리 잡 반복 535).
   final types = <String>[];
 
+  /// 채워 두면 둘째 읽기부터 이것을 던진다(망이 없을 때).
+  Object? laterError;
+
   /// 채워 두면 둘째 페이지부터는 이것이 끝날 때까지 돈다.
   Completer<void>? laterGate;
 
@@ -62,6 +67,7 @@ class _Repo extends CommunityRepository {
     final index = reads++;
     types.add(postType);
     if (index > 0) await laterGate?.future;
+    if (index > 0 && laterError != null) throw laterError!;
     final page = index < pages.length ? pages[index] : const <Post>[];
     return PostPage(
         posts: page, lastDocument: null, hasMore: index < pages.length - 1);
@@ -191,6 +197,94 @@ void main() {
       await tester.tap(find.text('글 f2'));
       await tester.pumpAndSettle();
       expect(find.text('글 보기 f2'), findsOneWidget);
+    });
+  });
+
+  // 한 번 받은 목록이 당겨서 새로고침할 때까지 그대로였다. 앱을 끄지 않고 몇 시간
+  // 뒤에 열면 새 글이 안 보였다(안드로이드 점검 202번).
+  group('한참 떠났다 돌아오면', () {
+    late DateTime now;
+    setUp(() {
+      now = DateTime(2026, 12, 23, 9);
+      newDayClock = () => now;
+    });
+    tearDown(() => newDayClock = DateTime.now);
+
+    Future<void> awayFor(WidgetTester tester, Duration time) async {
+      for (final state in const [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      now = now.add(time);
+      for (final state in const [
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pump(RefreshAfterAway.settle);
+      await tester.pump();
+    }
+
+    setUp(() => repo.pages = [
+          [_post('f1')],
+          [_post('new'), _post('f1')],
+        ]);
+
+    testWidgets('새 목록이 올 때까지 보던 글을 두고, 오면 바꾼다', (tester) async {
+      await open(tester);
+      repo.laterGate = Completer<void>();
+      await awayFor(tester, const Duration(hours: 2));
+      expect(repo.reads, 2);
+      expect(find.text('글 f1'), findsOneWidget);
+
+      repo.laterGate!.complete();
+      await tester.pumpAndSettle();
+      expect(loaded(), ['new', 'f1']);
+      expect(find.text('글 new'), findsOneWidget);
+    });
+
+    testWidgets('잠깐 다녀오면 다시 받지 않는다', (tester) async {
+      await open(tester);
+      await awayFor(tester, const Duration(minutes: 59));
+      expect(repo.reads, 1);
+    });
+
+    testWidgets('못 받으면 보던 목록을 그대로 둔다', (tester) async {
+      await open(tester);
+      repo.laterError = Exception('offline');
+      await awayFor(tester, const Duration(hours: 2));
+      await tester.pumpAndSettle();
+      expect(repo.reads, 2);
+      expect(loaded(), ['f1']);
+      expect(community.errorMessage, isNull);
+      expect(find.text('글 f1'), findsOneWidget);
+    });
+
+    testWidgets('글을 보고 있으면 닫고 돌아온 뒤에 받는다', (tester) async {
+      await open(tester);
+      await tester.tap(find.text('글 f1'));
+      await tester.pumpAndSettle();
+      await awayFor(tester, const Duration(hours: 2));
+      expect(repo.reads, 1);
+
+      router.pop();
+      await tester.pumpAndSettle();
+      await tester.pump(RefreshAfterAway.settle);
+      await tester.pumpAndSettle();
+      expect(repo.reads, 2);
+      expect(loaded(), ['new', 'f1']);
+    });
+
+    testWidgets('목록이 다른 탭의 글이면 건드리지 않는다', (tester) async {
+      await open(tester);
+      await community.fetchPosts(postType: questionPostType, refresh: true);
+      await awayFor(tester, const Duration(hours: 2));
+      expect(repo.types, [boardPostType, questionPostType]);
     });
   });
 

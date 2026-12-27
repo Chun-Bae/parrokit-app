@@ -44,7 +44,7 @@ Future<void> startUrlImport(WidgetTester tester) async {
   await tester.pumpAndSettle();
   await tester.tap(find.text('내 문장'));
   await tester.pumpAndSettle();
-  await tester.tap(find.byTooltip('가져오기·내보내기'));
+  await tester.tap(find.byTooltip('문장 관리'));
   await tester.pumpAndSettle();
   await tester.tap(find.text('문장 가져오기'));
   await tester.pumpAndSettle();
@@ -80,6 +80,24 @@ void main() {
     firestore = FakeFirebaseFirestore();
     repo = FirestoreSharedSentenceRepository(firestore: firestore);
     MySentenceStore.cloud = null;
+  });
+
+  // 처음 온 사람은 '내 문장 0' 아래가 텅 빈 화면을 봤다(안드로이드 점검 12-23).
+  testWidgets('문장이 없으면 안내와 추가 단추가 있다', (tester) async {
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    expect(find.text('아직 모은 문장이 없어요'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, '문장 추가'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('sentence-text')), findsOneWidget);
+  });
+
+  testWidgets('문장이 있으면 빈 안내가 없다', (tester) async {
+    await seedSentences();
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    expect(find.text('Hello there!'), findsOneWidget);
+    expect(find.text('아직 모은 문장이 없어요'), findsNothing);
   });
 
   testWidgets('추가한 문장이 내 문장 목록에 나타난다', (tester) async {
@@ -252,7 +270,8 @@ void main() {
   // 닫고, 같은 문장이 이미 있어 못 고치면 창 안에 알리고 남는다. 이 갈래가
   // 뒤집히면 고쳐 놓고 '고치지 못했어요'라며 남거나, 못 고쳤는데 닫힌다.
   group('상세에서 문장 고치기', () {
-    Future<void> editTo(WidgetTester tester, String text) async {
+    Future<void> editTo(WidgetTester tester, String text,
+        {Future<void> Function()? meanwhile}) async {
       await seedSentences();
       await tester.pumpWidget(app());
       await tester.pumpAndSettle();
@@ -265,6 +284,7 @@ void main() {
       await tester.enterText(
           find.byKey(const ValueKey('edit-sentence-text')), text);
       await tester.pump();
+      await meanwhile?.call();
       await tester.tap(find.byKey(const ValueKey('save-sentence-edit')));
       await tester.pumpAndSettle();
     }
@@ -283,6 +303,22 @@ void main() {
       await editTo(tester, 'How was your day?');
       expect(find.text('고치지 못했어요. 같은 문장이 이미 있는지 확인해 주세요.'), findsOneWidget);
       expect(find.byKey(const ValueKey('edit-sentence')), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    // 고치는 사이 다른 기기에서 지운 문장에 '같은 문장이 있는지 확인해 주세요'라고
+    // 했다(손님 눈 목록 40 '아3').
+    testWidgets('그 사이 지운 문장이면 지웠다고 알린다', (tester) async {
+      await editTo(tester, 'Hello again!', meanwhile: () async {
+        final gone =
+            (await MySentenceStore.findByText('guest', '영어', 'Hello there!'))!;
+        await MySentenceStore.remove('guest', gone.id);
+      });
+      expect(find.text('이미 지운 문장이에요.'), findsOneWidget);
+      final texts = [
+        for (final s in await MySentenceStore.load('guest')) s.text
+      ];
+      expect(texts, isNot(contains('Hello again!')));
       await tester.pump(const Duration(seconds: 5));
     });
   });
@@ -487,6 +523,11 @@ void main() {
     expect(saved.example, 'Hello there!');
     expect(saved.sourceSentenceId, isNotEmpty);
     expect(find.text('단어를 저장했어요.'), findsOneWidget);
+    // 담은 낱말의 칩에는 체크가 붙고, 안 담은 칩에는 없다(손님 눈 목록 9 '우').
+    // 전에는 칩이 다 똑같아 어느 것을 담았는지 알 길이 없었다.
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('pick-word-saved-Hello')), findsOneWidget);
+    expect(find.byKey(const ValueKey('pick-word-saved-there')), findsNothing);
   });
 
   group('문장에서 고른 단어를 어디에 넣을지(2026-12-03)', () {
@@ -564,6 +605,34 @@ void main() {
       expect(find.text("'drive'에 예문을 더했어요."), findsOneWidget);
       // 새 단어는 만들지 않았다.
       expect(await MyWordStore.loadFor('guest', '영어'), hasLength(2));
+    });
+
+    // 가로로 눕힌 폰은 자판이 뜨면 200dp쯤만 남아 제목·칸·단추만으로 넘쳤다
+    // (손님 눈 목록 21 '나2', 12-25).
+    testWidgets('가로에서 자판을 올리고 찾아도 찾은 단어가 보인다', (tester) async {
+      await seedSentences();
+      MyWordStore.cloud = null;
+      final drive = await addWord('drive', meaning: '운전하다');
+      await pick(tester, 'there');
+      tester.view.physicalSize = const Size(914, 411);
+      tester.view.devicePixelRatio = 1;
+      tester.view.viewInsets = const FakeViewPadding(bottom: 210);
+      addTearDown(tester.view.reset);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      await search(tester, 'dri');
+      final field = find.byKey(const ValueKey('word-pick-search'));
+      final row = find.byKey(ValueKey('same-word-pick-$drive'));
+      for (final finder in [field, row]) {
+        expect(tester.getRect(finder).bottom, lessThanOrEqualTo(201));
+        expect(finder.hitTestable(), findsOneWidget);
+      }
+      final add = find.byKey(const ValueKey('same-word-add-new'));
+      await tester.ensureVisible(add);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(add).bottom, lessThanOrEqualTo(201));
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('뜻으로도, 대소문자 없이 찾는다', (tester) async {
@@ -740,7 +809,8 @@ void main() {
   });
 
   testWidgets('이미 있는 문장은 목록에서 제외되고 가져오기 전에 취소할 수 있다', (tester) async {
-    await MySentenceStore.add('guest', language: '영어', text: 'See you soon');
+    await MySentenceStore.add('guest',
+        language: '영어', text: 'See you soon', translation: '곧 봐요');
     await tester
         .pumpWidget(urlApp('문장,뜻\nSee you soon,곧 봐요\nTake care,몸조심해요\n'));
     await startUrlImport(tester);
@@ -751,6 +821,99 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('import-cancel')));
     await tester.pumpAndSettle();
     expect((await MySentenceStore.load('guest')).length, 1);
+  });
+
+  // 화면 크기와 글씨를 모두 가장 크게 한 폰(너비 320dp, 글씨 1.3배)에서 '내 문장'
+  // 줄의 '문장 관리' 단추가 화면 밖으로 밀려나 누를 수 없었다(손님 눈
+  // 목록 10 '푸', 12-24 에뮬레이터).
+  testWidgets('좁고 글씨가 커도 내 문장 줄의 단추가 화면 안에 있다', (tester) async {
+    tester.view.physicalSize = const Size(320, 711);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    // 테스트 글꼴은 진짜 글꼴보다 넓고 높아서, 높이가 정해진 위쪽 둘러보기 줄이
+    // 아래로 넘친다(진짜 화면에서는 안 넘치는 것을 12-24 에뮬레이터로 봄). 그
+    // 넘침은 여기서 보려는 것이 아니다 - 단추 자리는 아래에서 숫자로 잰다.
+    final onError = FlutterError.onError;
+    FlutterError.onError = (details) {
+      if (details.exceptionAsString().contains('overflowed')) return;
+      onError?.call(details);
+    };
+    addTearDown(() => FlutterError.onError = onError);
+
+    await seedSentences();
+    await tester.pumpWidget(urlApp(''));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('내 문장'));
+    await tester.pumpAndSettle();
+
+    for (final tip in ['문장 추가', '문장 관리']) {
+      final box = tester.getRect(find.byTooltip(tip));
+      expect(box.left, greaterThanOrEqualTo(0), reason: tip);
+      expect(box.right, lessThanOrEqualTo(320), reason: tip);
+    }
+    // 밀려난 단추는 눌러도 메뉴가 안 열렸다.
+    await tester.tap(find.byTooltip('문장 관리'));
+    await tester.pumpAndSettle();
+    expect(find.text('문장 가져오기'), findsOneWidget);
+  });
+
+  // 커뮤니티 '문장' 탭의 안내·정렬 줄. 화면·글씨를 가장 크게 한 폰에서 안내 글이
+  // 칩 옆 좁은 틈에서 세 줄로 꺾였다(손님 눈 목록 11 '르', 12-24 에뮬레이터).
+  testWidgets('좁고 글씨가 커도 둘러보기의 안내 글은 한 줄이고 칩은 아랫줄로 간다', (tester) async {
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    // 테스트 글꼴이 넓어 다른 줄이 넘친다. 여기서는 이 줄의 자리만 잰다.
+    final onError = FlutterError.onError;
+    FlutterError.onError = (details) {
+      if (details.exceptionAsString().contains('overflowed')) return;
+      onError?.call(details);
+    };
+    addTearDown(() => FlutterError.onError = onError);
+
+    Future<Rect> hintAt(double width) async {
+      tester.view.physicalSize = Size(width, 900);
+      tester.view.devicePixelRatio = 1;
+      await tester.pumpWidget(exploreApp());
+      await tester.pumpAndSettle();
+      return tester.getRect(find.text('저장해서 내 문장으로 연습해요'));
+    }
+
+    final wide = await hintAt(1200);
+    final narrow = await hintAt(320);
+    expect(narrow.height, wide.height, reason: '안내 글이 여러 줄로 꺾였다');
+    final chip = tester.getRect(find.widgetWithText(ChoiceChip, '인기'));
+    expect(chip.top, greaterThanOrEqualTo(narrow.bottom));
+    final refresh =
+        tester.getRect(find.byKey(const ValueKey('refresh-shared')));
+    expect(refresh.right, lessThanOrEqualTo(320));
+  });
+
+  // 받다가 실패하면 창은 이미 닫혀 있다. 전에는 메뉴를 다시 열고 주소를 처음부터
+  // 다시 적어야 했다(손님 눈 목록 8 '누', 12-24 에뮬레이터).
+  testWidgets('주소에서 가져오지 못하면 다시 열 때 그 주소가 적혀 있다', (tester) async {
+    await seedSentences();
+    await tester.pumpWidget(
+        urlApp('', fetcher: (uri) async => throw StateError('받지 못함')));
+    await startUrlImport(tester);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('url-import-input')), findsNothing,
+        reason: '창은 닫혔다');
+
+    await tester.tap(find.byTooltip('문장 관리'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('문장 가져오기'));
+    await tester.pumpAndSettle();
+    expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('url-import-input')))
+            .controller!
+            .text,
+        'https://example.com/sentences.csv');
+    // 토스트 타이머가 남지 않게 흘려보낸다.
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets('주소에서 가져오는 동안 진행 창이 보이고 끝나면 닫힌다', (tester) async {
@@ -782,7 +945,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('내 문장'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('가져오기·내보내기'));
+    await tester.tap(find.byTooltip('문장 관리'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('문장 가져오기'));
     await tester.pumpAndSettle();
@@ -813,7 +976,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('내 문장'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('가져오기·내보내기'));
+    await tester.tap(find.byTooltip('문장 관리'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('문장 가져오기'));
     await tester.pumpAndSettle();
@@ -822,7 +985,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('url-import-confirm')));
     await tester.pumpAndSettle();
     expect(called, isFalse);
-    expect(find.textContaining('https로 시작하는 주소만'), findsOneWidget);
+    // 창을 닫지 않고 주소 칸 아래에 알린다(손님 눈 목록 8 '누'). 전에는 창을
+    // 닫고 알림만 띄워, 주소를 처음부터 다시 적어야 했다.
+    expect(find.text('https 주소만 쓸 수 있어요.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('url-import-input')), findsOneWidget);
   });
 
   testWidgets('문장 상세에서 메모를 쓰면 저장되고 다시 열면 보인다', (tester) async {
@@ -874,7 +1040,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('내 문장'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('가져오기·내보내기'));
+    await tester.tap(find.byTooltip('문장 관리'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('문장 내보내기'));
     await tester.pumpAndSettle();
@@ -947,6 +1113,11 @@ void main() {
         scrollable: find.byType(Scrollable).first);
     expect(find.byKey(const ValueKey('shared-import-count')), findsOneWidget);
     expect(find.text('7'), findsOneWidget);
+    // 화면 읽기에는 숫자만이 아니라 무슨 수인지도 나온다(손님 눈 목록 6 '노').
+    final handle = tester.ensureSemantics();
+    expect(find.bySemanticsLabel(RegExp('가져간 사람 수 7')), findsWidgets);
+    expect(find.bySemanticsLabel(RegExp('좋아요 0')), findsWidgets);
+    handle.dispose();
   });
 
   // 공감 많은 순(정리 잡 반복 898). 공유 문장이 하나뿐인 테스트만 있어서 화면의

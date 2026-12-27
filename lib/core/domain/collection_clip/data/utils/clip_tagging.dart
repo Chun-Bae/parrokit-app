@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:drift/drift.dart';
 
 import 'package:parrokit/data/local/app_database.dart';
@@ -9,6 +11,8 @@ import 'package:parrokit/data/local/app_database.dart';
 // 그대로)'가 세 자리에(클립 만들기·고치기, 원격 목록 받기) 똑같이 있었다.
 // 한 길만 겹침 무시(insertOrIgnore)를 빠뜨리면 같은 태그를 두 번 단 클립에서
 // 그 길로 저장할 때만 넘어진다.
+
+const _tagQueryChunk = 500;
 
 /// 이름이 [name]인 태그 id. 없으면 만든다.
 Future<int> ensureTagId(AppDatabase db, String name) async {
@@ -43,16 +47,20 @@ Future<Map<int, List<Tag>>> tagsByClipId(
   if (ids.isEmpty) return tagsByClip;
 
   final jt = db.clipTags;
-  final rows = await (db.select(db.tags).join([
-    innerJoin(jt, jt.tagId.equalsExp(db.tags.id)),
-  ])
-        ..where(jt.clipId.isIn(ids)))
-      .get();
+  // SQLite 변수 개수 제한을 넘지 않게 나눠 묻는다(DbClipSegmentSource와 같게).
+  for (var i = 0; i < ids.length; i += _tagQueryChunk) {
+    final part = ids.sublist(i, min(i + _tagQueryChunk, ids.length));
+    final rows = await (db.select(db.tags).join([
+      innerJoin(jt, jt.tagId.equalsExp(db.tags.id)),
+    ])
+          ..where(jt.clipId.isIn(part)))
+        .get();
 
-  for (final row in rows) {
-    final tag = row.readTable(db.tags);
-    final ct = row.readTable(jt);
-    tagsByClip.putIfAbsent(ct.clipId, () => []).add(tag);
+    for (final row in rows) {
+      final tag = row.readTable(db.tags);
+      final ct = row.readTable(jt);
+      tagsByClip.putIfAbsent(ct.clipId, () => []).add(tag);
+    }
   }
   return tagsByClip;
 }

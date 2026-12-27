@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
+import 'package:parrokit/core/shared/utils/system_settings.dart';
 import 'package:parrokit/core/speech/phrase_recognizer.dart';
 import 'package:parrokit/core/speech/speech_match.dart';
 
@@ -50,8 +51,8 @@ const speechNetworkErrors = {
   'error_server_disconnected',
 };
 
-/// [speechNetworkErrors]로 끝났을 때 보일 말.
-const speechOfflineMessage = '인터넷이 끊겨 듣지 못했어요. 체크를 누르면 다음 문장으로 넘어가요.';
+/// [speechNetworkErrors]로 끝났을 때 보일 말. 뒤에 체크 안내가 붙는다.
+const speechOfflineMessage = '인터넷이 끊겨 듣지 못했어요.';
 
 /// 휴대폰 음성 인식이 이 언어를 못 들을 때 오는 오류. 안드로이드 구글 인식기는
 /// 그 언어 모델이 없으면(내려받지 않았거나 지원 안 함) 이것을 준다. 다시 들어도
@@ -61,8 +62,14 @@ const speechLanguageErrors = {
   'error_language_unavailable',
 };
 
-/// [speechLanguageErrors]로 끝났을 때 보일 말.
-const speechLanguageMessage = '휴대폰 음성 인식이 이 언어를 듣지 못해요. 체크를 누르면 다음 문장으로 넘어가요.';
+/// [speechLanguageErrors]로 끝났을 때 보일 말. 뒤에 체크 안내가 붙는다.
+const speechLanguageMessage = '휴대폰 음성 인식이 이 언어를 듣지 못해요.';
+
+/// 말소리가 없었거나 너무 작았을 때 오는 오류.
+const _silenceErrors = {'error_no_match', 'error_speech_timeout'};
+
+/// 아무 말도 안 잡혔을 때. 틀리게 말한 것과 다른 일이라 따로 말한다.
+const speechSilentMessage = '목소리가 안 들렸어요. 조금 더 크게 말해볼까요?';
 
 /// 사용자가 못 말한 게 아니라 휴대폰 사정으로 못 들은 오류면 보일 말. 아니면 null.
 String? speechBlockedMessage(String? error) {
@@ -70,6 +77,11 @@ String? speechBlockedMessage(String? error) {
   if (speechLanguageErrors.contains(error)) return speechLanguageMessage;
   return null;
 }
+
+/// 마이크나 음성 인식을 쓸 수 없을 때(권한을 허락하지 않았거나 인식 엔진이
+/// 없을 때) 적는 말. 이 말이 떠 있는 동안 '설정 열기' 단추를 같이 보여 준다.
+const String speechUnavailableMessage =
+    '음성 인식을 쓸 수 없어요. 마이크와 음성 인식 권한을 확인하거나 체크로 넘어가세요.';
 
 /// 마이크를 눌러 말하면 인식된 만큼 문장 색이 채워지고, 충분히 비슷하면 완료한다.
 class SpeechPracticeView extends StatefulWidget {
@@ -83,7 +95,10 @@ class SpeechPracticeView extends StatefulWidget {
       required this.onAttempt,
       required this.onBeforeStart,
       required this.onComplete,
-      this.autoListen = false});
+      this.autoListen = false,
+      this.here = true,
+      this.hasNext = true,
+      this.openSettings});
   final String phrase;
   final String localeId;
   final PhraseRecognizer recognizer;
@@ -92,6 +107,14 @@ class SpeechPracticeView extends StatefulWidget {
 
   /// 버튼을 누르지 않아도 스스로 듣고, 통과하면 스스로 넘어간다.
   final bool autoListen;
+
+  /// 이 화면이 앞에 보이는지. 위에 창이 떠 있으면 false로 준다 - 가려진 화면이
+  /// 마이크를 켜 두지 않게 멈췄다가, 다시 보이면 이어서 듣는다.
+  final bool here;
+
+  /// 체크를 누르면 다음 문장이 나오는지. 문장 상세는 문장이 하나라 누르면 연습이
+  /// 기록될 뿐인데, 거기서도 '다음 문장으로 넘어가요'라고 했다(12-27).
+  final bool hasNext;
   final void Function(double? score) onComplete;
 
   /// 마이크를 켜거나 체크를 누르기 직전에 부른다. 앵무새가 말하는 중이면 멈추게 한다.
@@ -99,13 +122,40 @@ class SpeechPracticeView extends StatefulWidget {
 
   /// 시도가 끝날 때마다 알린다. 점수는 인식 없이 직접 넘긴 경우 null.
   final void Function(PracticeAttemptResult result) onAttempt;
+
+  /// 휴대폰 설정의 이 앱 화면을 연다. 비우면 진짜 설정을 연다(테스트에서 바꿔 낀다).
+  final Future<bool> Function()? openSettings;
   @override
   State<SpeechPracticeView> createState() => SpeechPracticeViewState();
 }
 
-class SpeechPracticeViewState extends State<SpeechPracticeView> {
+class SpeechPracticeViewState extends State<SpeechPracticeView>
+    with WidgetsBindingObserver {
   bool listening = false;
-  double score = 0;
+
+  /// 마이크를 눌러 껐고, 마지막으로 다듬은 말을 기다리는 중.
+  ///
+  /// 말을 마치자마자 끄는 사람이 많은데, 끝 낱말은 끈 뒤에 온다. 전에는 끄는 순간
+  /// 점수를 매겨 끝 낱말이 빠졌다(손님 눈 목록 42 '서3', 12-27).
+  bool settling = false;
+  Timer? settleTimer;
+  static const _settleLimit = Duration(milliseconds: 1500);
+
+  bool get _hearing => listening || settling;
+
+  /// 이 문장에서 지금까지 가장 잘한 점수. 다시 말해 더 못했어도 체크를 누르면
+  /// 이것으로 남는다.
+  double kept = 0;
+
+  /// 이 문장을 잇달아 못 맞춘 횟수.
+  int misses = 0;
+
+  String get _checkNote =>
+      widget.hasNext ? '체크를 누르면 다음 문장으로 넘어가요.' : '체크를 누르면 연습으로 남아요.';
+
+  /// 이번에 말한 것 가운데 가장 잘 맞은 것. 점수와 켜진 글자를 같이 갖는다.
+  SpeechMatch? best;
+  double get score => best?.score ?? 0;
 
   /// 지금 마이크로 들어오는 목소리 크기(0~1).
   double level = 0;
@@ -117,6 +167,13 @@ class SpeechPracticeViewState extends State<SpeechPracticeView> {
   /// 마이크를 켠 시각과 그동안 인식된 말. 시도가 끝나면 기록으로 넘긴다.
   DateTime? attemptStart;
   String heard = '';
+
+  /// 숨 쉬는 사이 인식기가 끝나 다시 켰을 때, 그 앞에 말한 것. 새로 들은 말을
+  /// 여기에 잇는다(손님 눈 목록 45 '포3', 12-27).
+  String carried = '';
+
+  /// 문장 길이에 맞춘 시간이 다 되면 듣기를 마친다.
+  Timer? limitTimer;
 
   /// 스스로 듣기까지 기다리는 시간. 앵무새 소리가 완전히 멎은 뒤 켜려고 둔다.
   static const _autoStartDelay = Duration(milliseconds: 500);
@@ -136,6 +193,14 @@ class SpeechPracticeViewState extends State<SpeechPracticeView> {
   /// 스스로 듣는 중에 마이크를 눌러 멈췄다. 다시 누를 때까지는 혼자 켜지 않는다.
   bool autoStopped = false;
 
+  /// 앱이 화면에 있는지. 홈으로 나가거나 화면을 끄면 false.
+  bool _appShown = true;
+
+  /// 듣다가(또는 들으려다가) 자리를 떠서 멈췄다. 돌아오면 이어서 듣는다.
+  bool _cutByLeaving = false;
+
+  bool get _away => !_appShown || !widget.here;
+
   /// 이번 시도를 이미 완료로 넘겼다. 다시 말하기 전까지는 또 넘기지 않는다.
   ///
   /// 전에는 체크를 누를 때마다 같은 점수로 XP와 연습 수가 또 올라갔다
@@ -146,8 +211,10 @@ class SpeechPracticeViewState extends State<SpeechPracticeView> {
   void resetAttempt() {
     passTimer?.cancel();
     attemptStart = null;
+    kept = 0;
+    misses = 0;
     setState(() {
-      score = 0;
+      best = null;
       heard = '';
       level = 0;
       message = null;
@@ -167,7 +234,8 @@ class SpeechPracticeViewState extends State<SpeechPracticeView> {
     if (attemptStart != null || score == 0) {
       finishAttempt(success: true, manual: true);
     }
-    final earned = score > 0 ? score : null;
+    final top = math.max(score, kept);
+    final earned = top > 0 ? top : null;
     unawaited(stopListening());
     completed = true;
     resetAttempt();
@@ -187,12 +255,12 @@ class SpeechPracticeViewState extends State<SpeechPracticeView> {
     autoStopped = false;
     autoTries = 0;
     completed = false;
-    if (listening) {
+    if (_hearing) {
       await stopListening();
       if (!mounted) return;
     }
     setState(() {
-      score = 0;
+      best = null;
       heard = '';
       message = null;
     });
@@ -202,13 +270,87 @@ class SpeechPracticeViewState extends State<SpeechPracticeView> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final now = WidgetsBinding.instance.lifecycleState;
+    _appShown = now == null ||
+        now == AppLifecycleState.resumed ||
+        now == AppLifecycleState.inactive;
+    scheduleAutoListen(_autoStartDelay);
+  }
+
+  /// 앱을 나가거나 화면을 끄면 마이크를 끈다.
+  ///
+  /// 전에는 홈으로 나가도 하던 듣기가 끝까지 가고, 못 맞췄으니 혼자 다시 켜기까지
+  /// 했다(12-25 에뮬레이터: 나간 뒤 6초 동안 두 번 더 켜짐). `inactive`는 권한을
+  /// 묻는 창이 떠도 오므로 거기서는 끄지 않는다.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.resumed:
+        _appShown = true;
+        _backFromSettings();
+        _comeBack();
+      case AppLifecycleState.hidden || AppLifecycleState.paused:
+        _appShown = false;
+        _leave();
+      case AppLifecycleState.inactive || AppLifecycleState.detached:
+        break;
+    }
+  }
+
+  void _leave() {
+    if (!mounted || !_away || !listening) return;
+    if (score >= speechPassScore) {
+      // 이미 맞췄다. 말을 더 기다리지 않고 통과로 끝낸다.
+      completePass();
+      return;
+    }
+    // 말할 틈이 없었던 것이라 실패로 적지도, 한 번 들은 것으로 세지도 않는다.
+    attemptStart = null;
+    autoTries = math.max(0, autoTries - 1);
+    _cutByLeaving = true;
+    setState(() {
+      best = null;
+      heard = '';
+      message = null;
+    });
+    unawaited(stopListening());
+  }
+
+  /// '설정 열기'로 나갔다. 돌아오면 막혔다는 글을 치우고 다시 들어 본다.
+  bool _wentToSettings = false;
+
+  /// 전에는 설정에서 마이크를 켜고 와도 '쓸 수 없어요'가 그대로 있고, 스스로
+  /// 듣던 화면도 멈춘 채였다(손님 눈 목록 34 '미2', 12-26). 아직 못 쓰면 다시
+  /// 들을 때 같은 글이 뜬다.
+  void _backFromSettings() {
+    if (!mounted || !_wentToSettings) return;
+    _wentToSettings = false;
+    if (message != speechUnavailableMessage) return;
+    setState(() => message = null);
+    scheduleAutoListen(_autoStartDelay);
+  }
+
+  void _comeBack() {
+    if (!mounted || _away || !_cutByLeaving) return;
+    _cutByLeaving = false;
     scheduleAutoListen(_autoStartDelay);
   }
 
   @override
   void didUpdateWidget(covariant SpeechPracticeView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!widget.enabled && listening) unawaited(stopListening());
+    // 자리를 떠서 멈추는 것이면 아래 [_leave]가 실패로 적지 않고 끈다.
+    if (!widget.enabled && widget.here && listening) {
+      unawaited(stopListening());
+    }
+    if (widget.here != oldWidget.here) {
+      // 기록을 넘기면 위 화면이 다시 그려진다. 그리는 중에는 못 하므로 뒤로 미룬다.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _leave();
+        _comeBack();
+      });
+    }
     // 내 차례가 되면(autoListen이 켜지면) 스스로 듣기 시작한다.
     if (widget.autoListen && !oldWidget.autoListen) autoStopped = false;
     scheduleAutoListen(_autoStartDelay);
@@ -220,6 +362,10 @@ class SpeechPracticeViewState extends State<SpeechPracticeView> {
     if (autoTries > _autoRetryLimit) return;
     autoTimer = Timer(delay, () {
       if (!mounted || !canAutoListen || listening) return;
+      if (_away) {
+        _cutByLeaving = true;
+        return;
+      }
       unawaited(toggleListening());
     });
   }
@@ -228,39 +374,87 @@ class SpeechPracticeViewState extends State<SpeechPracticeView> {
     if (!widget.enabled) return;
     autoTimer?.cancel();
     if (listening) {
+      if (!byHand) return stopListening();
       // 손으로 멈추면 혼자 다시 켜지 않는다. 마이크를 다시 누르면 이어서 한다.
-      if (byHand) autoStopped = true;
-      return stopListening();
+      autoStopped = true;
+      return _settle();
     }
+    // 마지막 말을 기다리는데 마이크를 또 눌렀다. 그 시도부터 끝낸다.
+    if (settling) handleDone(null);
     if (byHand) {
       autoStopped = false;
       autoTries = 0;
     }
     widget.onBeforeStart();
     setState(() {
-      score = 0;
+      best = null;
       message = null;
       heard = '';
     });
-    var started = false;
+    carried = '';
+    final started = await _openMic();
+    if (!mounted) return;
+    if (!started) {
+      setState(() => message = speechUnavailableMessage);
+      return;
+    }
+    if (_away) {
+      // 켜지는 사이에 나갔다.
+      _cutByLeaving = true;
+      return stopListening();
+    }
+    attemptStart = DateTime.now();
+    completed = false;
+    autoTries++;
+    limitTimer?.cancel();
+    limitTimer = Timer(practiceTimeLimit(widget.phrase), () {
+      if (mounted && listening) unawaited(_settle());
+    });
+    setState(() => listening = true);
+  }
+
+  Future<bool> _openMic() async {
     try {
-      started = await widget.recognizer.start(
+      return await widget.recognizer.start(
         localeId: widget.localeId,
         onResult: handleResult,
         onDone: handleDone,
         onLevel: handleLevel,
       );
-    } catch (_) {/* 플러그인이 없거나 권한이 막힌 경우로 본다. */}
-    if (!mounted) return;
-    if (!started) {
-      setState(
-          () => message = '음성 인식을 쓸 수 없어요. 마이크와 음성 인식 권한을 확인하거나 체크로 넘어가세요.');
-      return;
+    } catch (_) {
+      return false; // 플러그인이 없거나 권한이 막힌 경우로 본다.
     }
-    attemptStart = DateTime.now();
-    completed = false;
-    autoTries++;
-    setState(() => listening = true);
+  }
+
+  /// 숨을 쉬는 사이 끝난 마이크를 다시 켜고, 앞에 말한 것에 이어 듣는다.
+  Future<void> _keepListening() async {
+    carried = heard;
+    final attempt = attemptStart;
+    final started = await _openMic();
+    if (!mounted) return;
+    if (!listening) {
+      // 켜지는 사이에 멈췄다.
+      try {
+        await widget.recognizer.stop();
+      } catch (_) {/* 이미 멈춘 인식은 무시한다. */}
+    } else if (!started && attemptStart == attempt) {
+      handleDone(null);
+    }
+  }
+
+  /// 마이크를 끄고, 마지막 말이 오면 점수를 매긴다.
+  Future<void> _settle() async {
+    passTimer?.cancel();
+    limitTimer?.cancel();
+    setState(() {
+      listening = false;
+      settling = true;
+      level = 0;
+    });
+    settleTimer = Timer(_settleLimit, () => handleDone(null));
+    try {
+      await widget.recognizer.stop();
+    } catch (_) {/* 이미 멈춘 인식은 무시한다. */}
   }
 
   /// 진행 중인 시도를 기록으로 넘긴다. 이미 넘겼으면 아무것도 하지 않는다.
@@ -268,6 +462,8 @@ class SpeechPracticeViewState extends State<SpeechPracticeView> {
     final start = attemptStart;
     if (start == null && !manual) return;
     attemptStart = null;
+    kept = math.max(kept, score);
+    misses = success ? 0 : misses + 1;
     widget.onAttempt(PracticeAttemptResult(
       score: manual && score == 0 ? null : score,
       heard: heard,
@@ -278,13 +474,22 @@ class SpeechPracticeViewState extends State<SpeechPracticeView> {
     ));
   }
 
-  void handleResult(String text) {
-    if (!mounted || !listening) return;
-    final next = speechMatchScore(widget.phrase, text);
+  void handleResult(String text, [List<String> others = const []]) {
+    if (!mounted || !_hearing) return;
+    String joined(String part) => carried.isEmpty ? part : '$carried $part';
+    var words = joined(text);
+    var next = matchSpeech(widget.phrase, words, locale: widget.localeId);
+    // 'their'를 'there'로 적는 것처럼 휴대폰의 첫 후보만 틀릴 때가 있다. 들은
+    // 후보 가운데 문장과 가장 가까운 것을 내가 말한 것으로 본다.
+    for (final other in others) {
+      final whole = joined(other);
+      final match = matchSpeech(widget.phrase, whole, locale: widget.localeId);
+      if (match.score > next.score) (words, next) = (whole, match);
+    }
     setState(() {
       // 내가 말한 것이 그대로 보여야 어디가 틀렸는지 안다(5차, 사용자 요청).
-      heard = text;
-      score = math.max(score, next);
+      heard = words;
+      if (next.score > score) best = next;
     });
     if (score >= speechPassScore) {
       // 통과선을 넘어도 끝까지 말할 수 있게 계속 듣는다. 다 맞췄거나 잠깐 말이 없으면 끝낸다.
@@ -292,23 +497,31 @@ class SpeechPracticeViewState extends State<SpeechPracticeView> {
       if (score >= 0.999) {
         completePass();
       } else {
-        passTimer = Timer(_passQuietGap, completePass);
+        passTimer = Timer(
+            stoppedMidway(widget.phrase, heard, best)
+                ? _breathGap
+                : _passQuietGap,
+            completePass);
       }
     }
   }
 
   /// 통과 후 이만큼 새 인식이 없으면 말이 끝난 것으로 보고 점수를 확정한다.
   static const _passQuietGap = Duration(milliseconds: 1500);
+
+  /// 끝까지 말하지 않았으면 숨을 쉬는 것일 수 있어 조금 더 기다린다.
+  static const _breathGap = Duration(milliseconds: 2500);
   Timer? passTimer;
 
   void completePass() {
     passTimer?.cancel();
-    if (!mounted || !listening) return;
+    limitTimer?.cancel();
+    if (!mounted || !_hearing) return;
     finishAttempt(success: true);
     unawaited(stopListening());
     final auto = canAutoListen;
-    setState(() =>
-        message = auto ? '잘했어요! 다음 문장으로 넘어가요.' : '잘했어요! 체크를 누르면 다음 문장으로 넘어가요.');
+    setState(
+        () => message = auto ? '잘했어요! 다음 문장으로 넘어가요.' : '잘했어요! $_checkNote');
     if (!auto) return;
     autoTimer?.cancel();
     autoTimer = Timer(_autoAdvanceDelay, () {
@@ -327,37 +540,48 @@ class SpeechPracticeViewState extends State<SpeechPracticeView> {
   }
 
   void handleDone(String? error) {
-    if (!mounted || !listening) return;
+    if (!mounted || !_hearing) return;
+    if (error == speechEndedEarly) {
+      if (listening && stoppedMidway(widget.phrase, heard, best)) {
+        unawaited(_keepListening());
+        return;
+      }
+      error = null;
+    }
     passTimer?.cancel();
+    limitTimer?.cancel();
+    // 맞춘 채 끝났다. 스스로 듣는 중이면 다음 문장으로 넘긴다.
+    if (score >= speechPassScore) return completePass();
+    settleTimer?.cancel();
+    settling = false;
     final blocked = speechBlockedMessage(error);
-    if (blocked != null && score < speechPassScore) {
+    if (blocked != null) {
       // 망·언어 모델 탓이지 못 말한 것이 아니다. 실패로 적지 않고 혼자 다시
       // 듣지도 않는다(91·106번).
       attemptStart = null;
       setState(() {
         listening = false;
         level = 0;
-        message = blocked;
+        message = '$blocked $_checkNote';
       });
       return;
     }
-    finishAttempt(success: score >= speechPassScore);
-    final passed = score >= speechPassScore;
+    finishAttempt(success: false);
     // 못 맞춘 채 끝났으면 정해진 횟수까지는 혼자 다시 듣는다.
-    final retry = !passed && canAutoListen && autoTries <= _autoRetryLimit;
+    final retry = canAutoListen && autoTries <= _autoRetryLimit;
     setState(() {
       listening = false;
       level = 0;
-      if (passed) {
-        message = canAutoListen
-            ? '잘했어요! 다음 문장으로 넘어가요.'
-            : '잘했어요! 체크를 누르면 다음 문장으로 넘어가요.';
-      } else if (retry) {
-        message = '다시 한번 말해볼까요?';
-      } else if (canAutoListen) {
-        message = '다시 하기를 누르면 또 들을게요. 체크를 누르면 다음 문장으로 넘어가요.';
+      if (canAutoListen && !retry) {
+        message = '다시 하기를 누르면 또 들을게요. $_checkNote';
+      } else if (heard.isEmpty &&
+          (error == null || _silenceErrors.contains(error))) {
+        message = speechSilentMessage;
       } else {
-        message = '다시 한번 말해볼까요?';
+        // 여러 번 해도 안 맞는 말이 있다(이름, 드문 낱말). 넘어가는 길을 알린다.
+        message = misses < 2 || canAutoListen
+            ? '다시 한번 말해볼까요?'
+            : '다시 한번 말해볼까요? $_checkNote';
       }
     });
     if (retry) scheduleAutoListen(_autoRetryDelay);
@@ -365,6 +589,9 @@ class SpeechPracticeViewState extends State<SpeechPracticeView> {
 
   Future<void> stopListening() async {
     passTimer?.cancel();
+    limitTimer?.cancel();
+    settleTimer?.cancel();
+    settling = false;
     finishAttempt(success: score >= speechPassScore);
     if (mounted) {
       setState(() {
@@ -379,8 +606,11 @@ class SpeechPracticeViewState extends State<SpeechPracticeView> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     autoTimer?.cancel();
     passTimer?.cancel();
+    limitTimer?.cancel();
+    settleTimer?.cancel();
     unawaited(widget.recognizer.stop().catchError((Object _) {}));
     super.dispose();
   }
@@ -390,17 +620,11 @@ class SpeechPracticeViewState extends State<SpeechPracticeView> {
     final palette = HomeTokens.of(context);
     final active = palette.primary;
     final idle = palette.muted;
-    final letters = widget.phrase.characters.toList();
-    final highlighted = (score * letters.length).floor();
     return Column(children: [
       Text.rich(
           TextSpan(children: [
-            TextSpan(
-                text: letters.take(highlighted).join(),
-                style: TextStyle(color: active)),
-            TextSpan(
-                text: letters.skip(highlighted).join(),
-                style: TextStyle(color: idle)),
+            for (final (text, on) in saidRuns(widget.phrase, best?.said))
+              TextSpan(text: text, style: TextStyle(color: on ? active : idle)),
           ]),
           textAlign: TextAlign.center,
           // 긴 문장(200자까지 쓸 수 있다)은 글자를 줄여 담는다. 큰 글씨
@@ -420,9 +644,15 @@ class SpeechPracticeViewState extends State<SpeechPracticeView> {
         if (widget.autoListen)
           // 자동으로 듣는 동안에는 켜고 끄는 버튼이 필요 없다. 잘못 들어갔을 때
           // 처음부터 다시 하는 버튼만 둔다(5차, 사용자 요청).
+          //
+          // 이름을 따로 붙인 단추는 안쪽 이름을 뺀다. 화면 읽기가 같은 단추를
+          // 두 번 읽었다(손님 눈 목록 50 '프3', 12-27).
           Semantics(
               label: '처음부터 다시 말하기',
               button: true,
+              enabled: widget.enabled,
+              onTap: widget.enabled ? restartListening : null,
+              excludeSemantics: true,
               child: IconButton.filledTonal(
                   key: const ValueKey('restart-practice'),
                   tooltip: '다시 하기',
@@ -435,6 +665,10 @@ class SpeechPracticeViewState extends State<SpeechPracticeView> {
           Semantics(
               label: listening ? '음성 인식 중지' : '마이크를 누르고 따라 말하기',
               button: true,
+              enabled: widget.enabled,
+              onTap:
+                  widget.enabled ? () => toggleListening(byHand: true) : null,
+              excludeSemantics: true,
               child: IconButton.filledTonal(
                   key: const ValueKey('preview-microphone'),
                   tooltip: listening ? '음성 인식 중지' : '따라 말하기 시작',
@@ -508,10 +742,44 @@ class SpeechPracticeViewState extends State<SpeechPracticeView> {
             constraints: BoxConstraints(minHeight: line * 2),
             child: message == null
                 ? const SizedBox(width: double.infinity)
-                : Text(message!,
-                    key: const ValueKey('speech-message'),
-                    textAlign: TextAlign.center,
-                    style: style),
+                : message != speechUnavailableMessage
+                    // 화면을 못 보는 사람은 몇 점인지 찾아다녀야 했다. 끝나면
+                    // 점수와 함께 말해 준다. 곧 다시 들을 때는 그 말이 마이크에
+                    // 들어가므로 조용히 둔다.
+                    ? Semantics(
+                        liveRegion:
+                            !widget.autoListen || score >= speechPassScore,
+                        label: score > 0
+                            ? '${(score * 100).round()}점. $message'
+                            : message,
+                        excludeSemantics: true,
+                        child: Text(message!,
+                            key: const ValueKey('speech-message'),
+                            textAlign: TextAlign.center,
+                            style: style),
+                      )
+                    // 권한을 허락하지 않은 사람은 이 글만 보고 설정을 스스로
+                    // 찾아가야 했다. 바로 가는 단추를 둔다(손님 눈 목록 7 '소').
+                    : Column(mainAxisSize: MainAxisSize.min, children: [
+                        Semantics(
+                          liveRegion: true,
+                          child: Text(message!,
+                              key: const ValueKey('speech-message'),
+                              textAlign: TextAlign.center,
+                              style: style),
+                        ),
+                        TextButton(
+                          key: const ValueKey('speech-open-settings'),
+                          style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact),
+                          onPressed: () {
+                            _wentToSettings = true;
+                            unawaited((widget.openSettings ??
+                                openAppSystemSettings)());
+                          },
+                          child: const Text('설정 열기'),
+                        ),
+                      ]),
           );
         }),
       ),

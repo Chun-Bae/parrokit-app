@@ -17,10 +17,16 @@ import 'package:parrokit/features/content-studio/captioning/data/adapters/asr_en
 import 'package:parrokit/features/content-studio/captioning/data/constants/edit_strings.dart';
 import 'package:parrokit/features/content-studio/captioning/data/services/remote_caption_draft_service.dart';
 import 'package:parrokit/features/content-studio/captioning/domain/validators/clip_validator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _User extends Fake implements User {
   @override
   String get uid => 'u1';
+}
+
+class _OtherUser extends Fake implements User {
+  @override
+  String get uid => 'u2';
 }
 
 class _Auth extends Fake implements FirebaseAuth {
@@ -114,6 +120,7 @@ void main() {
   late RemoteCaptionDraftService service;
 
   setUp(() async {
+    SharedPreferences.setMockInitialValues({});
     dir = await Directory.systemTemp.createTemp('caption_draft');
     wav = '${dir.path}/a.wav';
     await File(wav).writeAsBytes([1, 2, 3]);
@@ -196,6 +203,58 @@ void main() {
     expect(requestIdOf(2), isNot(requestIdOf(3)));
   });
 
+  // 손님 눈 목록 30 '주2'(12-26): 자막을 만드는 동안 앱을 나갔는데 폰이 앱을 꺼
+  // 버리면, 다시 열어 같은 영상에서 눌렀을 때 새 id가 나가 패롯이 또 깎였다.
+  // 화면을 닫았다 다시 열어도 서비스를 새로 만들어 똑같았다.
+  group('만드는 도중 앱이 꺼졌다 다시 켜졌다', () {
+    RemoteCaptionDraftService afterRestart() => RemoteCaptionDraftService(
+        engine: AsrEngine.whisper,
+        auth: auth,
+        storage: storage,
+        functions: functions);
+
+    test('같은 영상이면 같은 id로 다시 청하고, 받고 나면 새 id', () async {
+      functions.error = _fnError('unavailable', 'INTERNAL');
+      await expectLater(generate(), throwsA(anything));
+      functions.error = null;
+
+      service = afterRestart();
+      await generate();
+      expect(requestIdOf(1), requestIdOf(0));
+
+      service = afterRestart();
+      await generate();
+      expect(requestIdOf(2), isNot(requestIdOf(0)));
+    });
+
+    test('다른 영상이나 다른 계정이면 새 id', () async {
+      functions.error = _fnError('unavailable', 'INTERNAL');
+      await expectLater(generate(), throwsA(anything));
+      service = afterRestart();
+      await expectLater(generate(durationMs: 6000), throwsA(anything));
+      expect(requestIdOf(1), isNot(requestIdOf(0)));
+
+      auth.user = _OtherUser();
+      service = afterRestart();
+      await expectLater(generate(durationMs: 6000), throwsA(anything));
+      expect(requestIdOf(2), isNot(requestIdOf(1)));
+    });
+
+    test('서버가 못 한다고 답한 것은 이미 돌려줬으니 새 id', () async {
+      functions.error = _fnError('invalid-argument', '30MB 이하만 돼요.');
+      await expectLater(generate(), throwsA(anything));
+      await expectLater(generate(), throwsA(anything));
+      expect(requestIdOf(1), isNot(requestIdOf(0)));
+    });
+
+    test('적어 둔 것이 깨져 있어도 자막은 만든다', () async {
+      SharedPreferences.setMockInitialValues(
+          {'parrokit.caption.pending_request.v1.u1': '{깨짐'});
+      await generate();
+      expect(functions.sent, hasLength(1));
+    });
+  });
+
   test('올리기가 실패해도 같은 파일이면 다음에 같은 id', () async {
     storage.error = const UserFileStorageException('네트워크');
     await expectLater(
@@ -263,6 +322,11 @@ void main() {
     expect(await messageFor('resource-exhausted', '패롯이 모자라요.'), '패롯이 모자라요.');
     expect(await messageFor('resource-exhausted', 'internal'),
         EditStrings.sttServerProblemMessage);
+    // 만들다 실패한 것은 서버가 패롯을 돌려준 뒤에 답한다.
+    expect(await messageFor('internal', '자동 자막을 만들지 못했어요. 잠시 뒤 다시 해 주세요.'),
+        EditStrings.sttRefundedMessage);
+    expect(
+        await messageFor('internal', 'INTERNAL'), EditStrings.sttFailedMessage);
     expect(await messageFor('unauthenticated', ''), '로그인이 필요해요.');
     expect(await messageFor('invalid-argument', 'INTERNAL'),
         EditStrings.sttBadInputMessage);

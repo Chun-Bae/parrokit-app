@@ -65,8 +65,11 @@ class LibraryEntityRemoteSyncDatasource {
     required String uid,
     required String kind,
   }) async {
-    final snapshot =
-        await firestoreMetadataDatasource.libraryCollectionRef(uid, kind).get();
+    // 서버에서만 읽는다. 여기 없는 폴더는 기기에서 지우므로, 망이 없어 빈
+    // 결과가 오면 안 된다(안드로이드 점검 208번).
+    final snapshot = await firestoreMetadataDatasource
+        .libraryCollectionRef(uid, kind)
+        .get(const GetOptions(source: Source.server));
     return snapshot.docs.map((doc) => MapEntry(doc.id, doc.data())).toList();
   }
 
@@ -88,11 +91,18 @@ class LibraryEntityRemoteSyncDatasource {
   Future<void> deleteCloudEntity({
     required String kind,
     required String remoteId,
-  }) async {
+  }) =>
+      googleDriveStorageService.deleteJsonFile('$kind/$remoteId.json');
+
+  /// Drive에 있는 그룹/콜렉션의 id. 파일이 있으면 있는 것이다 - 내용이 깨졌거나
+  /// 못 읽었다고 '지워졌다'로 보면 안 된다(안드로이드 점검 210번).
+  Future<Set<String>> listCloudEntityIds(String kind) async {
     final files = await googleDriveStorageService.listFilesInFolderPath([kind]);
-    final fileId = files['$remoteId.json'];
-    if (fileId == null) return;
-    await googleDriveStorageService.deleteFile(fileId);
+    return {
+      for (final name in files.keys)
+        if (name.endsWith('.json'))
+          name.substring(0, name.length - '.json'.length),
+    };
   }
 
   Future<Map<String, Map<String, dynamic>>> listCloudEntities(

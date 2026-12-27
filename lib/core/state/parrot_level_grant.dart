@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:parrokit/core/content/reward_service.dart';
 import 'package:parrokit/core/content/speaking_xp.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
+import 'package:parrokit/core/state/practice_reward_grant.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 
 /// 레벨이 올라 밀린 보따리를 받아 온다(5차 566, 서버로 옮김 5차 568).
@@ -35,5 +36,5 @@ Future<int> grantLevelRewards(
 
   final level = levelForXp(await loadParrotXp(accountId));
   // 잔액은 서버가 올린다. 화면은 사용자 문서 구독으로 곧 따라온다.
-  return (service ?? RewardService()).levelReward(level: level);
+  return (service ?? currentRewardService).levelReward(level: level);
 }

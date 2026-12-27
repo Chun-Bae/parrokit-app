@@ -14,7 +14,9 @@ bool canGuessBaseForm(String language) => language.trim() == '영어';
 /// 짐작일 뿐이라 여러 개를 돌려주고, 쓰는 쪽에서 단어장에 있는 것만 고른다.
 List<String> guessBaseForms(String word) {
   final w = word.trim().toLowerCase();
-  if (w.length < 4 || w.contains(' ')) return const [];
+  if (w.length < 4 || w.contains(' ') || _notInflected.contains(w)) {
+    return const [];
+  }
 
   final out = <String>[];
   void add(String candidate) {
@@ -45,16 +47,16 @@ List<String> guessBaseForms(String word) {
   // 과거 -ed (worked → work, liked → like)
   if (w.endsWith('ed')) {
     final stem = w.substring(0, w.length - 2);
-    add(stem);
+    if (!_wouldDouble.hasMatch(stem)) add(stem);
     add('${stem}e');
-    add(_undouble(stem));
+    if (_undouble(stem) case final single when single != stem) add(single);
   }
   // 진행형 -ing (working → work, making → make, running → run)
   if (w.endsWith('ing')) {
     final stem = w.substring(0, w.length - 3);
-    add(stem);
+    if (!_wouldDouble.hasMatch(stem)) add(stem);
     add('${stem}e');
-    add(_undouble(stem));
+    if (_undouble(stem) case final single when single != stem) add(single);
   }
   return out;
 }
@@ -68,3 +70,29 @@ String _undouble(String stem) {
   }
   return stem;
 }
+
+/// 짧은 홀소리 하나에 닿소리 하나로 끝나는 짧은 말(car, hop, us). 이런 말은
+/// 끝소리를 겹쳐 바꾸므로(hopping), 겹치지 않은 caring·hoping·used는 care·hope·use의
+/// 꼴이다. car·hop·us로 보면 다른 단어의 문장이 걸린다(12-27).
+final _wouldDouble = RegExp(r'^[^aeiou]*[aeiou][^aeiouwxy]$');
+
+/// 끝이 -s·-ed·-ing이지만 바뀐 꼴이 아닌 낱말. 떼면 다른 단어가 된다:
+/// thing → the, seed → see, news → new, evening → even(손님 눈 목록 41 '거3',
+/// 12-27: see를 찾으면 seed가, the를 찾으면 thing이 나왔다).
+const _notInflected = {
+  // -ing
+  'thing', 'anything', 'something', 'nothing', 'everything', 'plaything', //
+  'bring', 'cling', 'fling', 'king', 'ring', 'sing', 'sling', 'spring',
+  'sting', 'string', 'swing', 'wing', 'wring', 'ceiling', 'darling',
+  'during', 'evening', 'morning', 'sibling', 'herring', 'viking',
+  // -ed
+  'need', 'seed', 'feed', 'speed', 'weed', 'deed', 'reed', 'breed', 'bleed',
+  'greed', 'creed', 'steed', 'tweed', 'indeed', 'exceed', 'succeed', 'proceed',
+  'sled', 'shed', 'hundred', 'sacred', 'naked', 'wicked', 'kindred', 'hatred',
+  'embed',
+  // -s
+  'news', 'always', 'perhaps', 'besides', 'series', 'species', 'lens', 'this',
+  'does', 'afterwards', 'sometimes', 'whereas', 'overseas', 'towards',
+  'christmas', 'canvas', 'atlas', 'mathematics', 'physics', 'politics',
+  'economics', 'athletics', 'gymnastics', 'pants', 'scissors', 'diabetes',
+};

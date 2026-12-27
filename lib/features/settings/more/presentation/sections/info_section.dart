@@ -83,6 +83,21 @@ class _InfoSectionState extends State<InfoSection> {
             onTap: () => showTipDialog(context, force: true),
           ),
           NavTile(
+            // 앱 어디에도 물어볼 곳이 없었다. 정지된 계정 안내는 '문의해 주세요'라고
+            // 하는데 문의할 길이 없었다(안드로이드 점검 12-23).
+            icon: Icons.mail_outline_rounded,
+            title: '자주 묻는 질문·문의',
+            onTap: () {
+              pushAppScreen(
+                context,
+                const WebDocumentScreen(
+                  title: '자주 묻는 질문·문의',
+                  url: appSupportUrl,
+                ),
+              );
+            },
+          ),
+          NavTile(
             icon: Icons.privacy_tip_outlined,
             title: '개인정보 처리방침',
             onTap: () {

@@ -74,7 +74,9 @@ class PracticeCalendar {
   static String wordHistoryKey(String accountId) =>
       'parrokit.practice.word_history.v1.$accountId';
 
-  static Map<String, int> _decodeCounts(String? raw, {int max = 1000}) {
+  /// 넘치는 수는 [max]로 읽는다. 전에는 천을 넘으면 버려서, 하루에 1,001번째
+  /// 하는 순간 오늘 횟수가 0이 되고 다시 1부터 셌다(손님 눈 목록 32 '스2').
+  static Map<String, int> _decodeCounts(String? raw, {int max = 99999}) {
     if (raw == null) return {};
     final out = <String, int>{};
     try {
@@ -82,8 +84,8 @@ class PracticeCalendar {
       if (decoded is Map<String, dynamic>) {
         for (final entry in decoded.entries) {
           final value = entry.value;
-          if (value is num && value >= 1 && value <= max) {
-            out[entry.key] = value.toInt();
+          if (value is num && value >= 1) {
+            out[entry.key] = value.clamp(1, max).toInt();
           }
         }
       }
@@ -216,8 +218,7 @@ class PracticeCalendar {
 
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-          wordHistoryKey(accountId), jsonEncode(wordCounts));
+      await prefs.setString(wordHistoryKey(accountId), jsonEncode(wordCounts));
     } catch (_) {
       // 지금 화면 기록은 살리고 다음에 다시 저장해 본다.
     }

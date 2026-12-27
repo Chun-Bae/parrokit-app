@@ -6,6 +6,7 @@
 //
 // 실행: flutter test test/features/community/block/blocked_users_list_test.dart
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/infrastructure/services/firebase/firebase_user_service.dart';
@@ -38,6 +39,8 @@ class _Blocks extends ChangeNotifier implements BlockProvider {
   bool get isLoading => false;
   @override
   String? get errorMessage => null;
+  @override
+  bool get loadFailed => false;
   @override
   Future<void> loadBlockedUsers() async => loads++;
 
@@ -78,18 +81,18 @@ void main() {
       BlockedUser(id: 'c', displayName: '사진없음'),
     ]);
     final withPhoto = avatarOf(tester, '사진있음');
-    expect((withPhoto.backgroundImage as NetworkImage).url, 'https://x/a.png');
-    expect(withPhoto.child, isNull, reason: '사진 위에 그림을 겹치지 않는다');
+    expect((withPhoto.foregroundImage as CachedNetworkImageProvider).url,
+        'https://x/a.png');
+    // 그림은 사진 **뒤에** 있다. 사진을 못 받으면 빈 원 대신 이것이 보인다.
+    expect((withPhoto.child as Icon).icon, Icons.person);
 
     for (final name in ['빈사진', '사진없음']) {
       final avatar = avatarOf(tester, name);
-      expect(avatar.backgroundImage, isNull, reason: name);
+      expect(avatar.foregroundImage, isNull, reason: name);
       expect((avatar.child as Icon).icon, Icons.person, reason: name);
     }
-    // 테스트에서는 네트워크가 400을 돌려준다. 사진을 받으러 갔다는 흔적이라
-    // 여기서 받아 둔다(안 받으면 테스트 실패로 남는다).
     await tester.pump();
-    expect(tester.takeException(), isA<NetworkImageLoadException>());
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('목록을 당기면 차단 목록을 다시 읽는다', (tester) async {

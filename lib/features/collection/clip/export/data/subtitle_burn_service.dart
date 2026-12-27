@@ -10,12 +10,16 @@ import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit_config.dart';
 import 'package:ffmpeg_kit_flutter_new/ffmpeg_session.dart';
 import 'package:ffmpeg_kit_flutter_new/return_code.dart';
-import 'package:flutter/services.dart' show rootBundle;
-import 'package:path_provider/path_provider.dart';
+import 'package:flutter/services.dart' show ByteData, rootBundle;
+import 'package:parrokit/core/content/word_test_pdf.dart';
+import 'package:parrokit/core/content/word_test_sheet.dart';
+import 'package:parrokit/core/infrastructure/services/work_files.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
+import 'package:parrokit/core/shared/utils/user_error_message.dart';
 import 'package:parrokit/data/local/app_database.dart';
 import 'package:parrokit/features/collection/clip/export/domain/subtitle_burn.dart';
 import 'package:parrokit/features/collection/clip/missing_video_text.dart';
+import 'package:pdf/pdf.dart' show TtfParser, TtfParserName;
 
 /// 구운 결과. 실패하면 [path]가 null이고 [message]에 까닭이 있다.
 class SubtitleBurnResult {
@@ -29,7 +33,7 @@ class SubtitleBurnResult {
 }
 
 /// ffmpeg 한 번 돌린 결과.
-enum BurnOutcome { success, canceled, failed }
+enum BurnOutcome { success, canceled, failed, diskFull }
 
 /// ffmpeg를 돌리는 자리(정리 잡 반복 237).
 ///
@@ -73,7 +77,9 @@ class FfmpegBurnRunner implements BurnRunner {
         }
         final logs = await session.getAllLogsAsString();
         AppLogger.w('[SubtitleBurn] 실패: ${logs?.split('\n').last}');
-        onDone(BurnOutcome.failed);
+        onDone(isDiskFullError(logs ?? '')
+            ? BurnOutcome.diskFull
+            : BurnOutcome.failed);
       },
       null,
       (statistics) => onTime(statistics.getTime()),
@@ -89,11 +95,22 @@ class FfmpegBurnRunner implements BurnRunner {
 }
 
 class SubtitleBurnService {
-  SubtitleBurnService({BurnRunner? runner, bool? isAndroid})
-      : _runner = runner ?? FfmpegBurnRunner(),
-        _isAndroid = isAndroid ?? Platform.isAndroid;
+  SubtitleBurnService({
+    BurnRunner? runner,
+    bool? isAndroid,
+    Future<ByteData> Function(WordTestExtraFont font)? loadFont,
+  })  : _runner = runner ?? FfmpegBurnRunner(),
+        _isAndroid = isAndroid ?? Platform.isAndroid,
+        _loadFont = loadFont ??
+            ((font) async => (await loadExtraFont(font, semiBold: true)).data);
 
   final BurnRunner _runner;
+
+  /// 앱 글꼴에 없는 글자를 그릴 글꼴을 받는다.
+  final Future<ByteData> Function(WordTestExtraFont font) _loadFont;
+
+  /// 글꼴을 받는 동안 그만두라고 했는지. 그때는 멈출 작업이 아직 없다.
+  bool _stopped = false;
 
   /// 안드로이드면 인코더를 정해 준다(`androidBurnVideoCodec`). 테스트가 두
   /// 길을 다 보도록 받는다.
@@ -104,7 +121,11 @@ class SubtitleBurnService {
       'assets/fonts/IBMPlexSansKR/IBMPlexSansKR-SemiBold.ttf';
   static const _fontFileName = 'IBMPlexSansKR-SemiBold.ttf';
 
-  /// 자막을 구운 새 영상을 만든다. [onProgress]는 0~1.
+  /// 자막을 구운 새 영상을 만든다. [onProgress]는 0~1. 던지지 않는다.
+  ///
+  /// 전에는 자막·글꼴 파일을 놓다가 공간이 모자라면 그대로 던져서, 화면이
+  /// '영상을 만드는 중이에요' 0%에 멈춘 채 끝나지 않았다(손님 눈 목록 39 '마3',
+  /// 12-26). 실패하면 반쯤 만든 영상도 바로 치운다 - 꽉 찬 폰을 더 채운다.
   Future<SubtitleBurnResult> burn({
     required String videoPath,
     required List<Segment> segments,
@@ -113,21 +134,61 @@ class SubtitleBurnService {
     SubtitleBurnOptions options = const SubtitleBurnOptions(),
     void Function(double progress)? onProgress,
   }) async {
-    final srt = buildSrt(segments, options);
-    if (srt.isEmpty) {
+    SubtitleBurnResult result;
+    _stopped = false;
+    try {
+      result = await _burn(
+        videoPath: videoPath,
+        segments: segments,
+        clipTitle: clipTitle,
+        videoLength: videoLength,
+        options: options,
+        onProgress: onProgress,
+      );
+    } on WordTestFontException catch (error) {
+      result = SubtitleBurnResult(message: error.message);
+    } catch (error, stack) {
+      AppLogger.e('[SubtitleBurn] 만들기 전에 실패', error: error, stackTrace: stack);
+      result = SubtitleBurnResult(
+          message: userErrorMessage(error, fallback: _failedMessage));
+    }
+    if (!result.isSuccess) await clearWorkDir();
+    return result;
+  }
+
+  static const _failedMessage = '자막을 넣지 못했어요. 다시 시도해 주세요.';
+
+  Future<SubtitleBurnResult> _burn({
+    required String videoPath,
+    required List<Segment> segments,
+    required String clipTitle,
+    required Duration videoLength,
+    required SubtitleBurnOptions options,
+    void Function(double progress)? onProgress,
+  }) async {
+    if (buildSrt(segments, options).isEmpty) {
       return const SubtitleBurnResult(message: '넣을 자막이 없어요.');
     }
     if (!await File(videoPath).exists()) {
       return const SubtitleBurnResult(message: videoMissingHint);
     }
 
-    final workDir =
-        Directory('${(await getTemporaryDirectory()).path}/subtitle-burn');
+    // 지난번에 만든 영상을 먼저 치운다. 전에는 치우는 곳이 없어 내보낼 때마다
+    // 영상이 하나씩 쌓였다(12-26). 공유가 끝나는 때는 알 수 없어서 만든 바로
+    // 뒤에는 지우지 않는다.
+    await clearWorkDir();
+    final workDir = Directory('${(await workDirectory()).path}/subtitle-burn');
     if (!await workDir.exists()) await workDir.create(recursive: true);
 
     final subtitlePath = '${workDir.path}/subtitle.srt';
-    await File(subtitlePath).writeAsString(srt);
     final fontsDir = await _ensureFontDir(workDir.path);
+    final styled = await _extraFonts(fontsDir, [
+      for (final segment in segments)
+        ...subtitleTextOf(segment, options).split('\n'),
+    ]);
+    if (_stopped) return const SubtitleBurnResult(canceled: true);
+    await File(subtitlePath)
+        .writeAsString(buildSrt(segments, options, styled: styled));
     final outputPath = '${workDir.path}/${exportFileName(clipTitle)}';
 
     final arguments = burnArguments(
@@ -150,8 +211,11 @@ class SubtitleBurnService {
           case BurnOutcome.canceled:
             completer.complete(const SubtitleBurnResult(canceled: true));
           case BurnOutcome.failed:
-            completer.complete(
-                const SubtitleBurnResult(message: '자막을 넣지 못했어요. 다시 시도해 주세요.'));
+            completer
+                .complete(const SubtitleBurnResult(message: _failedMessage));
+          case BurnOutcome.diskFull:
+            completer
+                .complete(const SubtitleBurnResult(message: diskFullMessage));
         }
       },
       onTime: (done) {
@@ -163,7 +227,38 @@ class SubtitleBurnService {
   }
 
   /// 돌고 있는 작업을 멈춘다. 멈추면 burn이 canceled로 끝난다.
-  Future<void> cancel() => _runner.cancel();
+  Future<void> cancel() {
+    _stopped = true;
+    return _runner.cancel();
+  }
+
+  /// [lines]에 앱 글꼴에 없는 글자가 있으면 그 글꼴을 [fontsDir]에 두고, 자막 한
+  /// 줄에 글꼴을 입히는 함수를 준다. 없으면 null.
+  Future<String Function(String line)?> _extraFonts(
+    String fontsDir,
+    List<String> lines,
+  ) async {
+    final glyphs = TtfParser(await rootBundle.load(_fontAsset))
+        .charToGlyphIndexMap
+        .keys
+        .toSet();
+    final names = <WordTestExtraFont, String>{};
+    for (final font in burnExtraFonts(lines, hasGlyph: glyphs.contains)) {
+      final data = await _loadFont(font);
+      // libass는 파일 안에 적힌 이름으로 찾는다.
+      final name = TtfParser(data).getNameID(TtfParserName.fontFamily);
+      if (name == null) throw WordTestFontException(font);
+      await File('$fontsDir/${font.name}.ttf').writeAsBytes(
+          data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+      names[font] = name;
+    }
+    if (names.isEmpty) return null;
+    final japanese = japaneseLines(lines);
+    return (line) => withBurnFonts(line,
+        hasGlyph: glyphs.contains,
+        names: names,
+        japanese: japanese.contains(line));
+  }
 
   /// 앱 안의 글꼴을 파일로 꺼내 둔다. ffmpeg는 자산 번들을 읽지 못한다.
   Future<String> _ensureFontDir(String workDirPath) async {
@@ -180,8 +275,7 @@ class SubtitleBurnService {
   /// 내보내고 남은 파일을 지운다. 영상이라 꽤 크다.
   static Future<void> clearWorkDir() async {
     try {
-      final dir =
-          Directory('${(await getTemporaryDirectory()).path}/subtitle-burn');
+      final dir = Directory('${(await workDirectory()).path}/subtitle-burn');
       if (await dir.exists()) await dir.delete(recursive: true);
     } catch (error) {
       AppLogger.w('[SubtitleBurn] 임시 파일을 지우지 못했어요: $error');

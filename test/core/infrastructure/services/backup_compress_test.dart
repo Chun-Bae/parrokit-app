@@ -4,8 +4,10 @@
 // 백업이 "완료"됐다. manifest에는 DB가 있다고 적혀 있어서 복원하는 순간에야
 // "Missing file from archive"로 실패했다. 지금은 DB를 못 읽으면 백업 자체가
 // 실패하고, 미디어 파일은 실제로 담은 것만 manifest에 적는다.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
@@ -13,7 +15,44 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/content/progress_transfer.dart';
 import 'package:parrokit/core/content/study_data_transfer.dart';
 import 'package:parrokit/core/infrastructure/services/backup_service.dart';
+import 'package:parrokit/core/shared/utils/user_error_message.dart';
 import 'package:path/path.dart' as p;
+
+/// 큰 것을 처음 쓸 때 한 번 폰이 꽉 찬 것처럼 던지는 zip 파일. 그 뒤로는 써진다 -
+/// 영상은 못 담았는데 작은 글 파일은 들어가는 때다.
+class _FullZip extends Fake implements File {
+  _FullZip(this.real);
+  final File real;
+  @override
+  void createSync({bool recursive = false, bool exclusive = false}) =>
+      real.createSync(recursive: recursive);
+  @override
+  RandomAccessFile openSync({FileMode mode = FileMode.read}) =>
+      _FullZipHandle(real.openSync(mode: mode));
+}
+
+class _FullZipHandle extends Fake implements RandomAccessFile {
+  _FullZipHandle(this.real);
+  final RandomAccessFile real;
+  bool thrown = false;
+  @override
+  int lengthSync() => real.lengthSync();
+  @override
+  void setPositionSync(int position) => real.setPositionSync(position);
+  @override
+  void closeSync() => real.closeSync();
+  @override
+  Future<void> close() => real.close();
+  @override
+  void writeFromSync(List<int> buffer, [int start = 0, int? end]) {
+    if (!thrown && (end ?? buffer.length) - start > 500000) {
+      thrown = true;
+      throw const FileSystemException('writeFrom failed', 'out.zip',
+          OSError('No space left on device', 28));
+    }
+    real.writeFromSync(buffer, start, end);
+  }
+}
 
 void main() {
   late Directory root;
@@ -112,6 +151,25 @@ void main() {
     expect(zip.findFile('media/locked.mp4'), isNull);
   });
 
+  // 전에는 못 쓴 것도 못 읽은 것처럼 넘겨, 영상이 빠진 백업이 '완료'될 수
+  // 있었다(손님 눈 목록 39 '마3', 12-26).
+  test('영상을 쓰다 폰이 꽉 차면 넘기지 않고 백업이 실패한다', () {
+    final random = Random(1);
+    final big = File(p.join(media.path, 'big.mp4'))
+      ..writeAsBytesSync(
+          [for (var i = 0; i < 3000000; i++) random.nextInt(256)]);
+    IOOverrides.runZoned(
+      () => expect(
+        () => BackupService.compressBackup(
+            paramsFor(dbPath: db.path, files: [big.path])),
+        throwsA(predicate<Object>(isDiskFullError)),
+      ),
+      createFile: (path) => path.endsWith('out.zip')
+          ? _FullZip(Zone.root.run(() => File(path)))
+          : Zone.root.run(() => File(path)),
+    );
+  });
+
   group('문장·단어 담기(5차 345)', () {
     test('study.json을 담고 manifest에 적는다', () {
       BackupService.compressBackup(paramsFor(
@@ -201,8 +259,8 @@ void main() {
     ));
 
     final zip = readZip();
-    final entries = (manifestOf(zip)['entries'] as List)
-        .cast<Map<String, dynamic>>();
+    final entries =
+        (manifestOf(zip)['entries'] as List).cast<Map<String, dynamic>>();
     for (final e in entries) {
       final file = zip.findFile(e['path'] as String);
       expect(file, isNotNull, reason: '${e['path']} 가 zip에 없다');

@@ -2,6 +2,8 @@ part of 'community_repository.dart';
 
 mixin CommunityRepositoryComment {
   FirebaseFirestore get _firestore;
+  Future<void> _writeNow(void Function(Transaction transaction) write,
+      {DocumentReference? on});
   Future<Map<String, String>> _getAuthorNicknames(Set<String> authorIds);
 
   Future<List<Comment>> getComments(String postId) async {
@@ -11,7 +13,7 @@ mixin CommunityRepositoryComment {
           .doc(postId)
           .collection(commentsCollection)
           .orderBy('createdAt', descending: false)
-          .get();
+          .getList();
 
       final docs = snapshot.docs;
       final authorIds = <String>{};
@@ -47,23 +49,20 @@ mixin CommunityRepositoryComment {
           .collection(commentsCollection)
           .doc();
 
-      final newComment = comment.copyWith(
-        id: docRef.id,
-        createdAt: DateTime.now(),
-        updatedAt: DateTime.now(),
-      );
+      final now = await syncServerClock();
+      final newComment =
+          comment.copyWith(id: docRef.id, createdAt: now, updatedAt: now);
 
-      // 댓글 문서 쓰기와 commentCount 올리기를 한 배치로 묶는다. 전에는 따로
+      // 댓글 문서 쓰기와 commentCount 올리기를 하나로 묶는다. 전에는 따로
       // 보내서, 댓글은 써지고 카운트 올리기가 실패하면 예외만 올라갔다.
       // 호출한 쪽은 "댓글 등록에 실패했습니다"를 띄우는데 댓글은 이미 올라가
       // 있어서, 사용자가 다시 쓰면 같은 댓글이 두 개 남았다.
       // 같은 파일의 toggleCommentLike도 이런 짝을 트랜잭션으로 묶고 있다.
-      final batch = _firestore.batch();
-      batch.set(docRef, newComment.toJson());
-      batch.update(_firestore.collection('posts').doc(postId), {
-        'commentCount': FieldValue.increment(1),
+      final postRef = _firestore.collection('posts').doc(postId);
+      await _writeNow(on: postRef, (t) {
+        t.set(docRef, newComment.toJson());
+        t.update(postRef, {'commentCount': FieldValue.increment(1)});
       });
-      await batch.commit();
 
       return newComment;
     } catch (e) {
@@ -88,15 +87,17 @@ mixin CommunityRepositoryComment {
     String content,
   ) async {
     try {
-      await _firestore
+      final commentRef = _firestore
           .collection('posts')
           .doc(postId)
           .collection(commentsCollection)
-          .doc(commentId)
-          .update({
-        'content': content,
-        'updatedAt': DateTime.now().toIso8601String(),
-      });
+          .doc(commentId);
+      await _writeNow(
+          on: commentRef,
+          (t) => t.update(commentRef, {
+                'content': content,
+                'updatedAt': kstStamp(serverNow()),
+              }));
     } catch (e) {
       throw Exception('댓글 수정에 실패했습니다: $e');
     }
@@ -104,16 +105,18 @@ mixin CommunityRepositoryComment {
 
   Future<void> deleteComment(String postId, String commentId) async {
     try {
-      await _firestore
+      final commentRef = _firestore
           .collection('posts')
           .doc(postId)
           .collection(commentsCollection)
-          .doc(commentId)
-          .update({
-        'status': deletedCommentStatus,
-        'content': deletedCommentContent,
-        'updatedAt': DateTime.now().toIso8601String(),
-      });
+          .doc(commentId);
+      await _writeNow(
+          on: commentRef,
+          (t) => t.update(commentRef, {
+                'status': deletedCommentStatus,
+                'content': deletedCommentContent,
+                'updatedAt': kstStamp(serverNow()),
+              }));
     } catch (e) {
       throw Exception('댓글 삭제에 실패했습니다: $e');
     }
@@ -138,7 +141,7 @@ mixin CommunityRepositoryComment {
           .collection(commentLikesCollection)
           .doc(likeDocId);
 
-      await _firestore.runTransaction((transaction) async {
+      await _firestore.transactNow((transaction) async {
         if (isLiked) {
           transaction.set(likeRef, {
             'postId': postId,

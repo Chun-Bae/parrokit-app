@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 안드로이드 11까지의 자동 백업. data_extraction_rules.xml의 cloud-backup과 같게 둔다
+     (까닭도 거기 적음, 안드로이드 점검 190번). -->
+<full-backup-content>
+    <include domain="sharedpref" path="FlutterSharedPreferences.xml" />
+    <include domain="root" path="app_flutter/app.db" />
+    <include domain="root" path="app_flutter/app.db-journal" />
+    <include domain="root" path="app_flutter/media/thumbnails" />
+</full-backup-content>

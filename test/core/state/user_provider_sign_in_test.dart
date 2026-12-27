@@ -41,6 +41,8 @@ class _Repo implements UserRepository {
   @override
   Future<AppUser?> getCurrentUser() async => current;
   @override
+  AppUser? cachedCurrentUser() => null;
+  @override
   Stream<AppUser?> watchUserById(String uid) {
     calls.add('watch $uid');
     return watch.stream;
@@ -79,7 +81,15 @@ class _Repo implements UserRepository {
   Future<void> sendPasswordResetEmail(String email) =>
       _do('reset $email', null);
   @override
-  Future<bool> isEmailVerified() => _do('verified?', true);
+  Future<bool> isEmailVerified() => _do('verified?', emailVerified);
+  bool emailVerified = true;
+  bool verifiedAfterReload = false;
+  @override
+  Future<void> reloadAuthUser() async {
+    await _do('reloadAuth', null);
+    emailVerified = verifiedAfterReload;
+  }
+
   @override
   Future<void> sendEmailVerification() => _do('sendVerification', null);
   @override
@@ -329,17 +339,23 @@ void main() {
       routerWakes = 0;
     });
 
-    test('사진은 먼저 화면과 작성자 사진 캐시에 반영하고 저장한다', () async {
+    test('사진은 저장하고 화면과 작성자 사진 캐시에 반영한다', () async {
       await provider.updatePhotoUrl('https://p/new.png');
       expect(provider.currentUser?.photoUrl, 'https://p/new.png');
       expect(AuthorProfiles.cached('u1'), 'https://p/new.png');
       expect(repo.calls.last, 'photo https://p/new.png');
     });
 
-    test('지금 동작: 사진 저장이 실패해도 던지지 않고 되돌리지 않는다', () async {
+    // 전에는 실패를 삼켜서, 저장이 안 됐는데 '프로필을 바꿨어요.'가 뜨고 예전
+    // 사진 파일까지 지웠다(손님 눈 목록 31 '후2').
+    test('사진 저장이 실패하면 던지고 화면은 그대로다', () async {
       repo.failWith = StateError('down');
-      await provider.updatePhotoUrl('https://p/new.png');
-      expect(provider.currentUser?.photoUrl, 'https://p/new.png');
+      final before = provider.currentUser?.photoUrl;
+      await expectLater(
+          provider.updatePhotoUrl('https://p/failed.png'), throwsStateError);
+      expect(provider.currentUser?.photoUrl, before);
+      expect(AuthorProfiles.cached('u1'), isNot('https://p/failed.png'));
+      expect(routerWakes, 0);
       expect(provider.isLoading, isFalse);
     });
 
@@ -350,10 +366,13 @@ void main() {
       expect(repo.calls.last, 'name null');
     });
 
-    test('지금 동작: 닉네임 저장이 실패해도 던지지 않고 되돌리지 않는다', () async {
+    // 처음 가입한 사람이 온보딩을 지나쳤다가, 다시 켜면 이름이 없었다.
+    test('닉네임 저장이 실패하면 던지고 화면은 그대로다', () async {
       repo.failWith = StateError('taken');
-      await provider.updateDisplayName('새이름');
-      expect(provider.currentUser?.displayName, '새이름');
+      final before = provider.currentUser?.displayName;
+      await expectLater(provider.updateDisplayName('새이름'), throwsStateError);
+      expect(provider.currentUser?.displayName, before);
+      expect(routerWakes, 0, reason: '온보딩을 지나치면 안 된다');
       expect(provider.isLoading, isFalse);
     });
   });
@@ -387,6 +406,32 @@ void main() {
       repo.watch.add(_me);
       await pumpEventQueue();
       expect(provider.currentUser, isNull);
+    });
+  });
+
+  group('메일에서 인증하고 돌아왔는지 살피기', () {
+    test('이미 인증했으면 새로 읽지 않는다', () async {
+      await provider.refreshEmailVerified();
+      expect(repo.calls, ['verified?']);
+    });
+
+    test('마쳤을 때만 화면에 알리고, 읽는 중 표시는 켜지 않는다', () async {
+      var told = 0;
+      provider.addListener(() => told++);
+      repo.emailVerified = false;
+      await provider.refreshEmailVerified();
+      expect(told, 0);
+      repo.verifiedAfterReload = true;
+      await provider.refreshEmailVerified();
+      expect(told, 1);
+      expect(provider.isLoading, isFalse);
+    });
+
+    test('못 읽으면 조용히 그대로 둔다', () async {
+      repo
+        ..emailVerified = false
+        ..failWith = Exception('끊김');
+      await provider.refreshEmailVerified();
     });
   });
 
@@ -436,6 +481,8 @@ void main() {
       '네이버': (p) => p.signInWithNaver(),
       '애플': (p) => p.signInWithApple(),
       '새로 읽기': (p) => p.reloadFirebaseUser(),
+      '비밀번호 재설정 메일': (p) => p.sendPasswordResetEmail('a@b.c'),
+      '인증 메일': (p) => p.sendEmailVerification(),
       '사진 바꾸기': (p) => p.updatePhotoUrl('p.png'),
       '환전': (p) => p.exchangeCurrency(
           amountToDeduct: 1,
@@ -474,8 +521,8 @@ void main() {
           .join('\n');
       expect('_setLoading(true)'.allMatches(code).length, 1);
       expect('_setLoading(false)'.allMatches(code).length, 1);
-      expect('await _whileLoading('.allMatches(code).length, 13,
-          reason: '열세 길');
+      expect('await _whileLoading('.allMatches(code).length, 15,
+          reason: '열다섯 길');
     });
   });
 }

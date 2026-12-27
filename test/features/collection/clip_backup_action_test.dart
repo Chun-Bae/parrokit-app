@@ -19,11 +19,6 @@ void main() {
     expect(canBackUpToServer(SubscriptionTier.pro), isTrue);
   });
 
-  test('못 하는 까닭과 함께 영상이 남아 있다는 것을 알린다', () {
-    expect(backupNeedsSubscriptionMessage, contains('구독하면'));
-    expect(backupNeedsSubscriptionMessage, contains('이 기기에 그대로'));
-  });
-
   test('백업한 수만큼 말이 달라진다', () {
     expect(backupDoneMessage(1), '서버에 백업했어요.');
     expect(backupDoneMessage(3), '3개를 서버에 백업했어요.');

@@ -1,7 +1,5 @@
-import 'dart:io';
-
 import 'package:drift/drift.dart';
-import 'package:path_provider/path_provider.dart';
+import 'package:parrokit/core/domain/collection_clip/data/utils/clip_path_utils.dart';
 
 import '../app_database.dart';
 
@@ -21,20 +19,27 @@ import '../app_database.dart';
 ///
 /// v2에는 클립별 storageMode 컬럼 자체가 없었다. 이 마이그레이션이 그걸
 /// 추가한다. 그러니 v2 클립은 모두 로컬이고 가를 것이 애초에 없었다.
+///
+/// 몇 번을 다시 돌려도 된다. 바꾸는 사이 앱이 꺼지면 판 번호는 2인 채로 칸 몇 개만
+/// 늘어 있는데, 전에는 다음에 켤 때 같은 칸을 또 넣다가 'duplicate column name'으로
+/// 넘어져 그 뒤로 클립이 영영 안 열렸다(손님 눈 목록 29 '누2', 12-26).
 Future<void> migrateV2ToV3(Migrator m, AppDatabase db) async {
   await m.createTable(db.groups);
   await m.createTable(db.groupCollections);
   await m.createTable(db.clipSourceRefs);
   await m.createTable(db.clipCacheEntries);
-  await m.addColumn(db.collections, db.collections.storageMode);
-  await m.addColumn(db.collections, db.collections.remoteId);
-
-  await m.addColumn(db.clips, db.clips.sourceFilePath);
-  await m.addColumn(db.clips, db.clips.thumbnailFilePath);
-  await m.addColumn(db.clips, db.clips.storageMode);
-  await m.addColumn(db.clips, db.clips.storageBytes);
-  await m.addColumn(db.clips, db.clips.ownerScope);
-  await m.addColumn(db.clips, db.clips.ownerKey);
+  await _addMissing(m, db, db.collections, [
+    db.collections.storageMode,
+    db.collections.remoteId,
+  ]);
+  await _addMissing(m, db, db.clips, [
+    db.clips.sourceFilePath,
+    db.clips.thumbnailFilePath,
+    db.clips.storageMode,
+    db.clips.storageBytes,
+    db.clips.ownerScope,
+    db.clips.ownerKey,
+  ]);
 
   await db.customStatement(
     """
@@ -46,16 +51,28 @@ Future<void> migrateV2ToV3(Migrator m, AppDatabase db) async {
     """,
   );
 
-  final dir = await getApplicationDocumentsDirectory();
   final clips = await db.select(db.clips).get();
   for (final clip in clips) {
-    final path = clip.filePath.startsWith('/')
-        ? clip.filePath
-        : '${dir.path}/${clip.filePath}';
-    final file = File(path);
-    final bytes = await file.exists() ? await file.length() : 0;
+    // 파일을 못 재도 넘어지지 않고 0을 준다.
+    final bytes = await ClipPathUtils.fileSizeFor(clip.filePath);
     await (db.update(db.clips)..where((c) => c.id.equals(clip.id))).write(
       ClipsCompanion(storageBytes: Value(bytes)),
     );
+  }
+}
+
+/// [table]에 아직 없는 칸만 더한다.
+Future<void> _addMissing(
+  Migrator m,
+  AppDatabase db,
+  TableInfo<Table, Object?> table,
+  List<GeneratedColumn> columns,
+) async {
+  final rows = await db
+      .customSelect("PRAGMA table_info('${table.actualTableName}')")
+      .get();
+  final have = {for (final row in rows) row.read<String>('name')};
+  for (final column in columns) {
+    if (!have.contains(column.name)) await m.addColumn(table, column);
   }
 }

@@ -4,6 +4,7 @@
 // 눌러 플레이어로 가야 알았다), 태그 배지는 진행 띠와 따로 떠 있었다(5차).
 
 import 'package:flutter/material.dart';
+import 'package:parrokit/core/content/typed_tags.dart';
 import 'package:parrokit/core/shared/theme/app_spacing.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'progress_bar.dart';
@@ -16,7 +17,11 @@ class ShortsTopOverlay extends StatelessWidget {
     required this.total,
     required this.title,
     required this.tagNames,
+    this.endInset = 0,
   });
+
+  /// 이름과 태그가 오른쪽에서 비워 둘 폭. 낮은 화면에서는 단추 셋이 그 옆에 눕는다.
+  final double endInset;
 
   final int index;
   final int total;
@@ -36,7 +41,7 @@ class ShortsTopOverlay extends StatelessWidget {
             ProgressBar(index: index, total: total),
             if (title.trim().isNotEmpty)
               Padding(
-                padding: const EdgeInsets.only(top: 10),
+                padding: EdgeInsets.only(top: 10, right: endInset),
                 child: Text(
                   title,
                   maxLines: 1,
@@ -46,17 +51,23 @@ class ShortsTopOverlay extends StatelessWidget {
               ),
             if (tagNames.isNotEmpty)
               Padding(
-                padding: const EdgeInsets.only(top: 8),
+                padding: EdgeInsets.only(top: 8, right: endInset),
                 // 한 줄 Row로 늘어놓으면 태그가 많거나 길 때 좁은 화면에서
                 // 오른쪽이 넘쳐 잘렸다(안드로이드 점검 182). 넘치면 다음 줄로.
                 child: Wrap(
                   spacing: AppSpacing.sm,
                   runSpacing: 6,
                   children: [
-                    for (final name in tagNames)
+                    for (final name in tagNames.take(maxShownTags))
                       ShortsBadge(
                         label: name,
                         icon: Icons.star_border_rounded,
+                      ),
+                    // 태그가 많으면 여러 줄이 영상을 가렸다(손님 눈 목록 39).
+                    if (tagNames.length > maxShownTags)
+                      ShortsBadge(
+                        label: '${tagNames.length - maxShownTags}',
+                        icon: Icons.add_rounded,
                       ),
                   ],
                 ),

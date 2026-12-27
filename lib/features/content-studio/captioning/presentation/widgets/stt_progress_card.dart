@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 
 import '../models/edit_state.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
+import 'package:parrokit/core/shared/theme/app_tokens.dart';
 
 /// STT 진행 상황 표시 카드.
 class SttProgressCard extends StatelessWidget {
@@ -62,7 +63,7 @@ class SttProgressCard extends StatelessWidget {
                 EditStrings.sttRunningLabel,
                 style: Theme.of(context).textTheme.labelLarge?.copyWith(
                       fontWeight: FontWeight.bold,
-                      color: cs.primary,
+                      color: context.tokens.primary,
                     ),
               ),
             ],

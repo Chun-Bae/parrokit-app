@@ -12,8 +12,10 @@ import 'package:audio_service/audio_service.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/shared/utils/audio_bg.dart';
+import 'package:parrokit/core/shared/utils/clip_lines.dart';
 import 'package:parrokit/data/local/app_database.dart';
 import 'package:parrokit/features/collection/clip/player/domain/player_state.dart';
+import 'package:parrokit/features/collection/clip/player/domain/segment_lines.dart';
 import 'package:parrokit/features/collection/clip/player/presentation/engine/clip_player_engine.dart';
 import 'package:parrokit/features/collection/clip/player/presentation/view_model/audio_mode_mixin.dart';
 
@@ -95,6 +97,7 @@ class _Handler extends BaseAudioHandler implements LocalSourceAudioHandler {
     String? subtitle,
     Uri? artUri,
     bool sourceReady = false,
+    List<ClipLine> lines = const [],
   }) async {
     if (loadFails) throw StateError('못 읽음');
     calls.add('load');
@@ -106,6 +109,7 @@ class _Handler extends BaseAudioHandler implements LocalSourceAudioHandler {
       'loop': loop,
       'title': title,
       'art': artUri,
+      'lines': lines,
     };
   }
 
@@ -114,7 +118,10 @@ class _Handler extends BaseAudioHandler implements LocalSourceAudioHandler {
   @override
   Future<void> pause() async => calls.add('pause');
   @override
-  Future<void> seek(Duration position) async =>
+  Duration? clipBegin;
+
+  @override
+  Future<void> seekInFile(Duration position) async =>
       calls.add('seek ${position.inMilliseconds}');
   @override
   Future<void> stop() async {
@@ -131,6 +138,15 @@ Clip _clip(String title) => Clip(
     storageMode: 'local',
     storageBytes: 0,
     durationMs: 10000);
+
+Segment _seg(int id, int startMs, int endMs) => Segment(
+    id: id,
+    clipId: 1,
+    startMs: startMs,
+    endMs: endMs,
+    original: '',
+    pron: '',
+    trans: '');
 
 class _Host extends ChangeNotifier with AudioModeMixin {
   _Host(this.engine);
@@ -155,6 +171,12 @@ class _Host extends ChangeNotifier with AudioModeMixin {
       original: '',
       pron: '',
       trans: '');
+  @override
+  List<Segment> segments = [_seg(0, 1000, 2000), _seg(1, 2000, 3000)];
+  @override
+  bool movingSegment = false;
+  @override
+  set mutableSegIndex(int value) => currentSegment = segments[value];
   @override
   bool isBackground = false;
   bool bgPlaying = false;
@@ -208,9 +230,18 @@ void main() {
         'loop': true,
         'title': '아침 인사',
         'art': Uri.parse('file:///docs/thumbs/a.jpg'),
+        'lines': clipLinesOf(host.segments),
       });
       // 누르자마자 한 번, 다 넘긴 뒤 한 번.
       expect(host.notified, 2);
+    });
+
+    test('이전·다음이 옮겨 다닐 자막 줄을 모두 넘긴다', () async {
+      await host.enterAudioOnlyMode();
+      expect(host.handler.loaded!['lines'], const [
+        (start: Duration(seconds: 1), end: Duration(seconds: 2)),
+        (start: Duration(seconds: 2), end: Duration(seconds: 3)),
+      ]);
     });
 
     // 전체 모드에서 구간을 넘기면 소리가 그 구간만 돈다.
@@ -301,6 +332,16 @@ void main() {
       host.handler.position = const Duration(milliseconds: 2000);
       await host.exitAudioOnlyMode();
       expect(engine.calls.first, 'seek 1000');
+    });
+
+    // 잠금 화면에서 다음 줄로 넘기고 돌아오면 화면은 옛 줄에 서 있었다.
+    test('밖에서 다음 줄로 넘겼으면 화면도 그 줄로 가서 듣던 자리에 선다', () async {
+      host.handler
+        ..clipBegin = const Duration(milliseconds: 2000)
+        ..position = const Duration(milliseconds: 2400);
+      await host.exitAudioOnlyMode();
+      expect(host.currentSegment.startMs, 2000);
+      expect(engine.calls.first, 'seek 2400');
     });
 
     test('전체 모드에서 끝까지 들었으면 처음에 세운다', () async {

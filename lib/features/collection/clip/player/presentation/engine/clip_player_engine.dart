@@ -8,6 +8,8 @@ import 'dart:io' show File;
 
 import 'package:flutter/widgets.dart';
 import 'package:video_player/video_player.dart';
+import 'package:parrokit/core/shared/utils/app_audio_session.dart';
+import 'package:parrokit/core/shared/widgets/paused_video.dart';
 
 abstract class ClipPlayerEngine implements Listenable {
   /// 앱을 내려도 이 플레이어가 알아서 소리를 잇는지.
@@ -99,8 +101,11 @@ class VideoPlayerEngine extends ChangeNotifier implements ClipPlayerEngine {
   @override
   Duration get duration => _controller?.value.duration ?? Duration.zero;
 
+  /// 그림이 없으면(소리만 든 파일) 0. video_player는 이때 1을 줘서 화면 절반이
+  /// 네모로 비었다(손님 눈 목록 28 '코2', 12-26).
   @override
-  double get aspectRatio => _controller?.value.aspectRatio ?? 0;
+  double get aspectRatio =>
+      size.isEmpty ? 0 : _controller?.value.aspectRatio ?? 0;
 
   @override
   Size get size => _controller?.value.size ?? Size.zero;
@@ -114,7 +119,8 @@ class VideoPlayerEngine extends ChangeNotifier implements ClipPlayerEngine {
       {double speed = 1.0, String title = ''}) async {
     _title = title;
     await close();
-    final controller = VideoPlayerController.file(File(absolutePath));
+    final controller = VideoPlayerController.file(File(absolutePath),
+        videoPlayerOptions: AppAudioSession.videoOptions(mixed: false));
     _controller = controller;
     await controller.initialize();
     // 기다리는 사이 화면이 닫혔거나 다른 영상을 열었으면 그만둔다.
@@ -166,7 +172,7 @@ class VideoPlayerEngine extends ChangeNotifier implements ClipPlayerEngine {
   Widget surface() {
     final controller = _controller;
     if (controller == null) return const SizedBox.shrink();
-    return VideoPlayer(controller);
+    return PausedVideo(controller);
   }
 
   @override

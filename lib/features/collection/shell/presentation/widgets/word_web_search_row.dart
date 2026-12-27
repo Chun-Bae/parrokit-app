@@ -76,7 +76,7 @@ class _WordWebSearchRowState extends State<WordWebSearchRow> {
             onPressed: widget.word().trim().isEmpty ? null : _open,
             style: FilledButton.styleFrom(
               backgroundColor: cs.primary.withValues(alpha: 0.10),
-              foregroundColor: cs.primary,
+              foregroundColor: context.tokens.primary,
               shape: shape,
               minimumSize: const Size.fromHeight(_rowHeight),
               padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -113,32 +113,35 @@ class _WordWebSearchRowState extends State<WordWebSearchRow> {
                   ),
                 ),
             ],
-            child: Container(
-              height: _rowHeight,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: ShapeDecoration(
-                color: context.tokens.surfaceContainerHigh,
-                shape: shape,
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.public_rounded,
-                      size: 18, color: cs.onSurfaceVariant),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      AppConfig.wordSearchSite.label,
-                      key: const ValueKey('word-search-site-label'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.texts.labelLarge
-                          .copyWith(color: cs.onSurface),
+            child: Semantics(
+              button: true,
+              child: Container(
+                height: _rowHeight,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: ShapeDecoration(
+                  color: context.tokens.surfaceContainerHigh,
+                  shape: shape,
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.public_rounded,
+                        size: 18, color: cs.onSurfaceVariant),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        AppConfig.wordSearchSite.label,
+                        key: const ValueKey('word-search-site-label'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.texts.labelLarge
+                            .copyWith(color: cs.onSurface),
+                      ),
                     ),
-                  ),
-                  Icon(Icons.expand_more_rounded,
-                      size: 20, color: cs.onSurfaceVariant),
-                ],
+                    Icon(Icons.expand_more_rounded,
+                        size: 20, color: cs.onSurfaceVariant),
+                  ],
+                ),
               ),
             ),
           ),

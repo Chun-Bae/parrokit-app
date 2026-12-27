@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:parrokit/core/shared/widgets/keyboard_focus_ring.dart';
 import 'package:parrokit/features/community/shared/presentation/community_delete_text.dart';
 import 'package:parrokit/data/models/comment.dart';
 import 'package:parrokit/data/models/user.dart';
@@ -109,10 +110,14 @@ class BoardCommentItem extends StatelessWidget {
                     // 뒤는 닉네임 없는 사람과 헷갈렸다. 아래 '지운 댓글이에요.'
                     // 한 줄이면 충분하다(5차 403).
                     if (!isDeleted)
-                      Text(
-                        isBlocked ? blockedAuthorName : displayName,
-                        style: context.texts.titleMedium
-                            .copyWith(color: colorScheme.onSurface),
+                      Flexible(
+                        child: Text(
+                          isBlocked ? blockedAuthorName : displayName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.texts.titleMedium
+                              .copyWith(color: colorScheme.onSurface),
+                        ),
                       ),
                     if (!isDeleted && !isBlocked && isAuthor) ...[
                       const SizedBox(width: 6),
@@ -187,31 +192,43 @@ class BoardCommentItem extends StatelessWidget {
                       // 무엇을 누르는지는 이름으로 알린다(5차).
                       Tooltip(
                         message: '좋아요',
+                        // 아래 이름과 겹쳐 '좋아요 0 좋아요'로 읽혔다(12-27).
+                        excludeFromSemantics: true,
                         child: Semantics(
                           button: true,
+                          selected: isLiked,
                           label: '좋아요 ${comment.likeCount}',
+                          onTap: onLike,
                           excludeSemantics: true,
-                          child: GestureDetector(
-                            onTap: onLike,
-                            child: Row(
-                              children: [
-                                Icon(
-                                    isLiked
-                                        ? Icons.favorite
-                                        : Icons.favorite_border,
-                                    size: 18,
-                                    color: isLiked
-                                        ? context.tokens.danger
-                                        : context.tokens.textDisabled),
-                                const SizedBox(width: 4),
-                                Text(
-                                  '${comment.likeCount}',
-                                  style: context.texts.labelMedium.copyWith(
+                          // '답글 쓰기'와 같다 — 자판 초점을 받고 띠로 보인다.
+                          child: KeyboardFocusRing(
+                            borderRadius: BorderRadius.circular(8),
+                            outset: 5,
+                            child: InkWell(
+                              onTap: onLike,
+                              splashFactory: NoSplash.splashFactory,
+                              overlayColor: const WidgetStatePropertyAll(
+                                  Colors.transparent),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                      isLiked
+                                          ? Icons.favorite
+                                          : Icons.favorite_border,
+                                      size: 18,
                                       color: isLiked
                                           ? context.tokens.danger
                                           : context.tokens.textDisabled),
-                                ),
-                              ],
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    '${comment.likeCount}',
+                                    style: context.texts.labelMedium.copyWith(
+                                        color: isLiked
+                                            ? context.tokens.danger
+                                            : context.tokens.textDisabled),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),

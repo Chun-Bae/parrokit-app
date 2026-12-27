@@ -14,6 +14,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/content/my_sentence_store.dart';
+import 'package:parrokit/core/content/my_word_store.dart';
 import 'package:parrokit/core/content/practice_reminder.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
@@ -65,10 +66,13 @@ void main() {
   });
 
   Future<void> open(WidgetTester tester,
-      {bool enabled = true, AppUser? user = const AppUser(id: 'me')}) async {
+      {bool enabled = true,
+      AppUser? user = const AppUser(id: 'me'),
+      Future<void> Function()? saved}) async {
     SharedPreferences.setMockInitialValues({
       if (enabled) PracticeReminder.enabledKey: true,
     });
+    await saved?.call();
     tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -123,6 +127,42 @@ void main() {
     expect(plugin, isEmpty, reason: '보기만 해서는 알림 쪽을 건드리지 않는다');
   });
 
+  // 문장 없이 단어만 모으는 사람(손님 눈 목록 30 '투2', 12-26). 알림은 단어
+  // 복습을 부르는데, 창은 '저장한 차례대로'라며 없는 문장을 고르라고 했다.
+  testWidgets('단어만 모은 사람에게는 단어 복습이라 적고, 문장 고르는 줄을 두지 않는다', (tester) async {
+    await open(tester,
+        saved: () => MyWordStore.add('me',
+            language: '영어', word: 'apple', meaning: '사과'));
+    await choose(
+        tester, 'practice-reminder-interval', reminderIntervalLabel(60));
+
+    expect(scheduled, isNotEmpty);
+    expect(scheduled, everyElement(contains('오늘 단어 복습')));
+    expect(find.textContaining(reminderWordsHint), findsOneWidget);
+    expect(find.text('어떤 문장'), findsNothing);
+    expect(find.text('어떤 차례로'), findsNothing);
+    expect(find.text('얼마나 자주'), findsOneWidget);
+  });
+
+  // 폰을 24시간제로 쓰면 받는 시각도 그렇게 적는다(손님 눈 목록 10 '느', 12-24).
+  testWidgets('24시간제 폰에서는 시각을 오전·오후 없이 적는다', (tester) async {
+    tester.platformDispatcher.alwaysUse24HourFormatTestValue = true;
+    addTearDown(tester.platformDispatcher.clearAlwaysUse24HourTestValue);
+    await open(tester);
+    final settings = await saved();
+    final when = settings.whenLabelFor(use24: true);
+    expect(when, isNot(contains('오후')));
+    expect(when, isNot(contains('오전')));
+    expect(find.text('$when ${settings.pick.hint}'), findsOneWidget);
+    expect(
+        tester
+            .widget<Text>(find.descendant(
+                of: find.byKey(const ValueKey('practice-reminder-time')),
+                matching: find.byType(Text)))
+            .data,
+        settings.labelFor(use24: true));
+  });
+
   group('어떤 차례로', () {
     testWidgets('바꾸면 기기에 적고, 알림을 지우고 다시 깔고, 요약을 고친다', (tester) async {
       await open(tester);
@@ -146,8 +186,8 @@ void main() {
   // 로그인 안 했으면 다시 깔 때도 손님(`guest`) 문장을 싣는다(반복 411).
   testWidgets('로그인 안 했으면 차례를 바꿔 다시 깔 때 손님 문장을 싣는다', (tester) async {
     await open(tester, user: null);
-    await tester.runAsync(() => MySentenceStore.add('guest',
-        language: '영어', text: 'Guest sheet line'));
+    await tester.runAsync(() =>
+        MySentenceStore.add('guest', language: '영어', text: 'Guest sheet line'));
     await choose(tester, 'practice-reminder-pick', ReminderPick.random.label);
 
     expect(scheduled, isNotEmpty);
@@ -203,8 +243,13 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('하루 한 번이면 \'알림 받을 시각\'을 묻고, 고른 시각을 적고 다시 깐다',
-        (tester) async {
+    Future<void> previousHour(WidgetTester tester) async {
+      await tester.drag(
+          find.byType(CupertinoPicker).first, const Offset(0, 32));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('하루 한 번이면 \'알림 받을 시각\'을 묻고, 고른 시각을 적고 다시 깐다', (tester) async {
       await open(tester);
       final before = await saved();
       await openTime(tester, 'practice-reminder-time');
@@ -254,6 +299,43 @@ void main() {
       expect(after.hour, before.hour, reason: '시작 시각은 그대로');
       expect(count('zonedSchedule'), greaterThan(0));
     });
+
+    // 끝이 시작보다 앞서면 하루 한 번만 온다. 그대로 받아 주면 화면에 적힌
+    // 간격과 달라진다(손님 눈 목록 3 '너', 12-24).
+    testWidgets('시작보다 이른 끝 시각은 받지 않고 창 안에서 알린다', (tester) async {
+      await open(tester);
+      await choose(
+          tester, 'practice-reminder-interval', reminderIntervalLabel(60));
+      final before = await saved();
+      expect(before.label, '오후 8:00');
+      plugin.clear();
+
+      await openTime(tester, 'practice-reminder-end');
+      // 오후 10시에서 세 칸 앞(오후 7시)으로 돌린다.
+      for (var i = 0; i < 3; i++) {
+        await previousHour(tester);
+      }
+      await tester.tap(find.byKey(const ValueKey('time-sheet-done')));
+      await tester.pumpAndSettle();
+
+      expect((await saved()).endHour, before.endHour);
+      expect(plugin, isEmpty);
+      expect(find.text('오후 8:00보다 늦은 시각을 골라 주세요.'), findsOneWidget);
+    });
+
+    testWidgets('끝 시각보다 늦게 시작하게 바꾸면 끝을 그날 끝까지로 늘린다', (tester) async {
+      await open(tester);
+      await choose(
+          tester, 'practice-reminder-interval', reminderIntervalLabel(60));
+      await openTime(tester, 'practice-reminder-time');
+      for (var i = 0; i < 3; i++) {
+        await nextHour(tester);
+      }
+      await tester.tap(find.byKey(const ValueKey('time-sheet-done')));
+      await tester.pumpAndSettle();
+
+      expect((await saved()).whenLabel, '오후 11:00~오후 11:59, 1시간마다');
+    });
   });
 
   // 알림에 쓸 문장 고르기(정리 잡 반복 477). 고른 문장만 알림에 실려야 한다.
@@ -271,8 +353,7 @@ void main() {
     }
 
     bool pickerOpen() => find.text('알림에 쓸 문장').evaluate().isNotEmpty;
-    testWidgets('고르면 기기에 적고, 고른 문장으로만 다시 깔고, 고른 수를 보여 준다',
-        (tester) async {
+    testWidgets('고르면 기기에 적고, 고른 문장으로만 다시 깔고, 고른 수를 보여 준다', (tester) async {
       await open(tester);
       await tester.runAsync(() async {
         await MySentenceStore.add('me', language: '영어', text: 'Pick me');
@@ -281,7 +362,8 @@ void main() {
       final picked = (await tester.runAsync(() => MySentenceStore.load('me')))!
           .firstWhere((s) => s.text == 'Pick me');
 
-      await tester.tap(find.byKey(const ValueKey('practice-reminder-sentences')));
+      await tester
+          .tap(find.byKey(const ValueKey('practice-reminder-sentences')));
       await waitFor(tester, pickerOpen);
       expect(find.text('알림에 쓸 문장'), findsOneWidget);
       await tester.tap(find.text('Pick me'));
@@ -298,9 +380,10 @@ void main() {
 
     testWidgets('고르기 창을 그냥 닫으면 아무것도 안 바꾼다', (tester) async {
       await open(tester);
-      await tester.runAsync(() =>
-          MySentenceStore.add('me', language: '영어', text: 'Pick me'));
-      await tester.tap(find.byKey(const ValueKey('practice-reminder-sentences')));
+      await tester.runAsync(
+          () => MySentenceStore.add('me', language: '영어', text: 'Pick me'));
+      await tester
+          .tap(find.byKey(const ValueKey('practice-reminder-sentences')));
       await waitFor(tester, pickerOpen);
       await tester.tapAt(const Offset(10, 10)); // 창 밖
       await tester.pumpAndSettle();
@@ -352,5 +435,23 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('practice-reminder-done')));
     await tester.pumpAndSettle();
     expect(sheetOpen(), isFalse);
+  });
+
+  // 고른 것은 폰에 적어 둔다. 한 폰에서 계정을 바꾸면 앞 계정의 문장까지 '고른
+  // 3개'로 셌다. 알림에는 안 나오는 문장이다(손님 눈 목록 29 '두2', 12-26).
+  testWidgets('이 계정에 없는 문장은 고른 수에 안 넣는다', (tester) async {
+    await open(tester, saved: () async {
+      await MySentenceStore.add('me', language: '영어', text: 'Good morning.');
+      final id = (await MySentenceStore.load('me')).single.id;
+      await PracticeReminder.saveChosen({id, '앞 계정 1', '앞 계정 2'});
+    });
+    expect(find.text('고른 1개'), findsOneWidget);
+  });
+
+  testWidgets('고른 것이 모두 앞 계정의 문장이면 내 문장 전부다', (tester) async {
+    await open(tester, saved: () async {
+      await PracticeReminder.saveChosen({'앞 계정 1', '앞 계정 2'});
+    });
+    expect(find.text('내 문장 전부'), findsOneWidget);
   });
 }

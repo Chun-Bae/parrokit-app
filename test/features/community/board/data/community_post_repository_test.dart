@@ -14,9 +14,15 @@
 // - 못 하면 사람 말을 담은 Exception
 //
 // 실행: flutter test test/features/community/board/data/community_post_repository_test.dart
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/core/shared/utils/network_error.dart';
+import 'package:parrokit/core/shared/utils/remote_call_timeout.dart';
+import 'package:parrokit/data/models/comment.dart';
 import 'package:parrokit/data/models/post.dart';
 import 'package:parrokit/features/community/shell/data/repositories/community_repository.dart';
 
@@ -24,6 +30,17 @@ class _Broken extends Fake implements FirebaseFirestore {
   @override
   CollectionReference<Map<String, dynamic>> collection(String path) =>
       throw StateError('offline');
+}
+
+/// 인터넷이 없을 때처럼 답이 오지 않는다.
+class _Silent extends FakeFirebaseFirestore {
+  @override
+  Future<T> runTransaction<T>(
+    TransactionHandler<T> transactionHandler, {
+    Duration timeout = const Duration(seconds: 30),
+    int maxAttempts = 5,
+  }) =>
+      Completer<T>().future;
 }
 
 Post _post(String id, {String type = 'board', String author = 'a1'}) => Post(
@@ -49,11 +66,16 @@ void main() {
   });
 
   group('한 글', () {
-    test('있으면 읽고, 없거나 못 읽으면 null', () async {
+    test('있으면 읽고, 없으면 null', () async {
       await repo.addPost(_post('p1'));
       expect((await repo.getPostById('p1'))?.title, '글 p1');
       expect(await repo.getPostById('none'), isNull);
-      expect(await broken.getPostById('p1'), isNull);
+    });
+
+    // null이면 화면이 '지워졌거나 비공개로 바뀌었어요'라고 한다(손님 눈 목록 28 '포2').
+    test('인터넷이 끊겨 못 읽으면 없는 글이 아니라 던진다', () async {
+      await expectLater(broken.getPostById('p1'),
+          throwsA(predicate((e) => looksOffline(e!))));
     });
   });
 
@@ -73,6 +95,43 @@ void main() {
       await expectLater(broken.addPost(_post('x')),
           throwsA(predicate((e) => '$e'.contains('게시글 등록에 실패했습니다'))));
     });
+  });
+
+  // Firestore의 set·update·배치는 인터넷이 없으면 끝나지 않는다. 그래서 '글을
+  // 올리는 중이에요…' 창이 닫을 길 없이 떠 있었다(손님 눈 목록 30 '푸2').
+  group('인터넷이 없으면 기다리다 인터넷을 확인하라고 한다', () {
+    final silent = CommunityRepository(firestore: _Silent());
+    final comment = Comment(
+      id: '',
+      content: '댓글',
+      authorId: 'a1',
+      authorNickname: '앵무',
+    );
+    final jobs = <String, Future<void> Function()>{
+      '글 올리기': () => silent.addPost(_post('p1')),
+      '글 고치기': () => silent.updatePost('p1', {'title': 'x'}),
+      '글 지우기': () => silent.deletePost('p1'),
+      '댓글 올리기': () => silent.addComment('p1', comment),
+      '댓글 고치기': () => silent.updateComment('p1', 'c1', 'x'),
+      '댓글 지우기': () => silent.deleteComment('p1', 'c1'),
+    };
+    for (final MapEntry(key: name, value: job) in jobs.entries) {
+      test(name, () {
+        fakeAsync((async) {
+          Object? error;
+          unawaited(() async {
+            try {
+              await job();
+            } catch (e) {
+              error = e;
+            }
+          }());
+          async.elapse(shortCallTimeout + const Duration(seconds: 1));
+          expect(error, isNotNull, reason: '끝나지 않는다');
+          expect(looksOffline(error!), isTrue, reason: '$error');
+        });
+      });
+    }
   });
 
   group('고치기·지우기', () {

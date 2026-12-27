@@ -5,7 +5,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/core/content/clip_places.dart';
 import 'package:parrokit/core/shared/player/native_player.dart';
 import 'package:parrokit/core/shared/utils/audio_focus.dart';
 import 'package:parrokit/core/state/provider/clip_playback_holder.dart';
@@ -190,6 +192,35 @@ void main() {
     await AudioFocus.instance.claim();
 
     expect(holder.engine, isNull);
+  });
+
+  // 아이폰은 화면을 나가도 이 플레이어가 계속 돈다(손님 눈 목록 40 '자3').
+  test('화면 밖에서 듣다 멈추거나 닫은 자리를 적는다', () async {
+    SharedPreferences.setMockInitialValues({});
+    const length = Duration(minutes: 1);
+    Future<void> at(int seconds, {required bool playing}) async {
+      events.add({
+        'event': 'state',
+        'ready': true,
+        'playing': playing,
+        'positionMs': seconds * 1000,
+      });
+      await pumpEventQueue();
+    }
+
+    final opened = holder.engineFor(clipId: 7, title: '카페에서');
+    await opened.engine.open('/v.mp4', title: '카페에서');
+    await at(0, playing: false);
+    expect(await ClipPlaces.of(7, length: length), isNull);
+
+    await at(5, playing: true);
+    await at(9, playing: false);
+    expect(await ClipPlaces.of(7, length: length), const Duration(seconds: 9));
+
+    await at(14, playing: true);
+    await holder.stop();
+    await pumpEventQueue();
+    expect(await ClipPlaces.of(7, length: length), const Duration(seconds: 14));
   });
 
   test('들고 있는 것이 없으면 아무 일도 없다', () async {

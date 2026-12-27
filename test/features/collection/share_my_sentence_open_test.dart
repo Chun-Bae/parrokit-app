@@ -4,7 +4,7 @@
 // 그려서). 남은 것:
 // - 여는 함수는 로그인한 사람의 id와 이름을 창에 넘긴다. 로그인 정보가 없으면
 //   게스트로 열어 로그인하라고 한다(공유 문장은 서버에 올라간다)
-// - 내 문장을 못 읽으면 돌림 표시에 멈춰 있지 않고 빈 안내로 끝난다
+// - 내 문장을 못 읽으면 돌림 표시에 멈춰 있지 않고 다시 불러오게 한다
 //
 // 실행: flutter test test/features/collection/share_my_sentence_open_test.dart
 import 'package:flutter/material.dart';
@@ -78,10 +78,11 @@ void main() {
     expect(find.text(sentenceShareNeedsLogin), findsOneWidget);
   });
 
-  testWidgets('내 문장을 못 읽으면 돌림 표시에 멈추지 않고 빈 안내로 끝난다', (tester) async {
+  testWidgets('내 문장을 못 읽으면 돌림 표시에 멈추지 않고 못 불러왔다고 한다', (tester) async {
     MySentenceStore.cloud = _BrokenCloud();
     await open(tester);
     expect(find.byType(CircularProgressIndicator), findsNothing);
-    expect(find.text('아직 내 문장이 없어요. 먼저 문장을 추가해 보세요.'), findsOneWidget);
+    expect(find.textContaining('아직 내 문장이 없어요'), findsNothing);
+    expect(find.text('다시 불러오기'), findsOneWidget);
   });
 }

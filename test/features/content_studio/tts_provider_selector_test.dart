@@ -137,4 +137,41 @@ void main() {
 
     expect(changed, [TtsProviderType.elevenlabs]);
   });
+
+  // 화면·글씨를 가장 크게 한 폰(너비 320dp, 글씨 1.3배)에서 'Google / Cloud',
+  // 'ElevenLab / s'로 꺾여 아랫줄이 칸 밖으로 잘렸다(손님 눈 목록 11 '르', 12-24).
+  testWidgets('좁고 글씨가 커도 이름은 한 줄이고 칸 안에 있다', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: Scaffold(
+        body: Center(
+          child: SizedBox(
+            width: 288, // 320dp 폰에서 양옆 여백을 뺀 너비
+            child: TtsProviderSelector(
+              selectedType: TtsProviderType.google,
+              onTypeChanged: (_) {},
+            ),
+          ),
+        ),
+      ),
+    ));
+    expect(tester.takeException(), isNull);
+    final box = tester.getRect(find.byType(TtsProviderSelector));
+    final rects = [
+      for (final name in _names.values) tester.getRect(find.text(name)),
+    ];
+    for (final (i, rect) in rects.indexed) {
+      final name = _names.values.elementAt(i);
+      // 한 줄 - 높이가 칸 높이를 넘지 않는다(두 줄이면 넘는다).
+      expect(rect.height, lessThanOrEqualTo(box.height - 8), reason: name);
+      expect(rect.top, greaterThanOrEqualTo(box.top), reason: name);
+      expect(rect.bottom, lessThanOrEqualTo(box.bottom), reason: name);
+    }
+    // 옆 칸 글자와 붙지 않는다.
+    for (var i = 1; i < rects.length; i++) {
+      expect(rects[i].left - rects[i - 1].right, greaterThanOrEqualTo(10));
+    }
+  });
 }

@@ -37,8 +37,7 @@ void main() {
       final encoded = encodeProgressValue(value);
       if (encoded == null) continue;
       final key = 'k.${value.runtimeType}';
-      expect(
-          await writeProgressValue(prefs, key, decodeProgressValue(encoded)),
+      expect(await writeProgressValue(prefs, key, decodeProgressValue(encoded)),
           isTrue,
           reason: '$value');
       final back = prefs.get(key);
@@ -67,7 +66,7 @@ void main() {
 
   test('두 길이 같은 함수를 쓰고, 갈래를 따로 적는 곳이 없다', () {
     expect(_code('lib/core/content/progress_transfer.dart'),
-        contains('await writeProgressValue(store, entry.key, value)'));
+        contains('await writeProgressValue(store, key, merged)'));
     expect(_code('lib/core/content/progress_cloud_sync.dart'),
         contains('await writeProgressValue(prefs, key, merged)'));
     // 종류마다 `set…`을 고르는 갈래는 lib 전체에 한 벌뿐이다.

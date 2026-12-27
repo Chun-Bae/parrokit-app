@@ -12,6 +12,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/core/shared/utils/network_error.dart';
 import 'package:parrokit/features/community/notification/data/repositories/community_notification_repository_impl.dart';
 
 /// 무엇을 부르든 넘어지는 Firestore. 부른 수를 센다.
@@ -115,26 +116,26 @@ void main() {
   group('저장소가 넘어지면', () {
     late CommunityNotificationRepositoryImpl repo;
 
-    setUp(() => repo = CommunityNotificationRepositoryImpl(firestore: _Broken()));
+    setUp(
+        () => repo = CommunityNotificationRepositoryImpl(firestore: _Broken()));
 
-    test('한 번 읽기는 빈 목록', () async {
-      expect(await repo.fetchNotifications(userId), isEmpty);
+    // 전에는 빈 목록이라, 못 읽은 것이 '알림이 없어요'가 됐다(손님 눈 목록 28 '포2').
+    test('한 번 읽기는 빈 목록이 아니라 던진다', () async {
+      await expectLater(repo.fetchNotifications(userId), throwsA(anything));
     });
 
-    Matcher says(String text) =>
-        throwsA(predicate((e) => e is Exception && '$e'.contains(text)));
-
-    test('쓰기는 무엇을 못 했는지 사람 말로 던진다', () async {
+    // 전에는 '알림을 읽음 처리하지 못했어요.' 같은 말로 바꿔 던져서, 화면이
+    // 인터넷이 끊긴 것인지 알 수 없었다. 보일 말은 `notificationErrorText`가
+    // 정하므로 여기서는 원래 오류를 넘긴다(손님 눈 목록 31 '후2').
+    test('쓰기는 원래 오류를 그대로 던진다', () async {
+      final offline = throwsA(predicate((e) => looksOffline(e!)));
       await expectLater(
-          repo.markAsRead(userId: userId, notificationId: 'n'),
-          says('알림을 읽음 처리하지 못했어요.'));
-      await expectLater(
-          repo.markAllAsRead(userId), says('알림 전체 읽음 처리에 실패했어요.'));
+          repo.markAsRead(userId: userId, notificationId: 'n'), offline);
+      await expectLater(repo.markAllAsRead(userId), offline);
       await expectLater(
           repo.deleteNotification(userId: userId, notificationId: 'n'),
-          says('알림을 삭제하지 못했어요.'));
-      await expectLater(
-          repo.deleteAllNotifications(userId), says('알림 전체 삭제에 실패했어요.'));
+          offline);
+      await expectLater(repo.deleteAllNotifications(userId), offline);
     });
   });
 }

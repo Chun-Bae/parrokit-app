@@ -9,6 +9,8 @@
 import 'package:flutter/material.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 import 'package:purchases_ui_flutter/purchases_ui_flutter.dart';
+import 'package:parrokit/core/shared/utils/has_internet.dart';
+import 'package:parrokit/core/shared/utils/network_error.dart';
 import 'package:parrokit/core/shared/utils/remote_call_timeout.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 
@@ -19,6 +21,12 @@ const String parrotStoreOfferingId = 'parrokit_coins';
 /// 띄우지 못했을 때 할 말.
 const String adsRemovalNotReadyToast = '지금은 광고 제거를 살 수 없어요. 잠시 뒤 다시 해 주세요.';
 const String parrotStoreNotReadyToast = '지금은 패롯을 충전할 수 없어요. 잠시 뒤 다시 해 주세요.';
+
+/// 가게 화면을 못 띄운 까닭을 말한다. 인터넷이 끊겼으면 [message] 대신 그렇게
+/// 말한다. 전에는 지하철에서 '충전'을 누르면 '지금은 패롯을 충전할 수 없어요',
+/// '구독'을 누르면 '아직 구독 상품이 없어요'라고 했다(손님 눈 목록 28 '포2').
+Future<void> toastStoreFailure(String message) async =>
+    showToast(await hasInternet() ? message : offlineMessage);
 
 /// [offeringId]에 붙은 화면을 띄운다. 그 offering이 없으면 엉뚱한 화면을
 /// 띄우지 않고 까닭을 말한다.
@@ -31,12 +39,12 @@ Future<void> showOfferingPaywall(
     final offerings = await Purchases.getOfferings().timeout(shortCallTimeout);
     final offering = offerings.all[offeringId];
     if (offering == null) {
-      showToast(notReadyToast);
+      await toastStoreFailure(notReadyToast);
       return;
     }
     await RevenueCatUI.presentPaywall(offering: offering);
   } catch (_) {
-    showToast(notReadyToast);
+    await toastStoreFailure(notReadyToast);
   }
 }
 

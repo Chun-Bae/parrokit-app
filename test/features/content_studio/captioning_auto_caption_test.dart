@@ -7,7 +7,7 @@
 // - 영상이 없으면 '먼저 골라 주세요', 길이를 모르면 오류 상태 — 둘 다 서버를 안 부른다
 // - 패롯: 10초마다 1(올림), 모자라면 서버를 안 부르고 처음 상태로, **딱 맞으면 부른다**
 // - 진행이 오면 '번역 중'으로, 초안은 구간 칸에 그대로 채우고, 끝나면 2초 뒤 처음 상태로
-// - 완료 글은 깎은 패롯과 빈 해석·발음을 함께 말한다
+// - 완료 글은 깎은 패롯과 빈 해석을 함께 말한다
 // - 실패 글: 서버 안내·ArgumentError 말은 그대로, 나머지는 뭉뚱그림
 //
 // 실행: flutter test test/features/content_studio/captioning_auto_caption_test.dart
@@ -18,6 +18,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/state/provider/clip_provider.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
+import 'package:parrokit/data/models/user.dart';
 import 'package:parrokit/data/local/app_database.dart';
 import 'package:parrokit/features/content-studio/captioning/data/adapters/asr_engine.dart';
 import 'package:parrokit/features/content-studio/captioning/data/constants/edit_strings.dart';
@@ -33,8 +34,12 @@ import 'package:parrokit/features/content-studio/captioning/presentation/provide
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
+import '../../support/delete_busy_folder.dart';
+
 class _Wallet extends Fake implements UserProvider {
   _Wallet(this.coins);
+  @override
+  AppUser? get currentUser => null;
   @override
   int coins;
 }
@@ -134,7 +139,7 @@ void main() {
     await pumpEventQueue();
     vm.dispose();
     await db.close();
-    root.deleteSync(recursive: true);
+    await deleteBusyFolder(root);
   });
 
   /// 영상을 고르고 길이를 적는다.
@@ -207,12 +212,14 @@ void main() {
       vm.addListener(() => busy.add(vm.isSttProcessing));
       draft.progress = [(1, 3), (2, 3)];
       await vm.startStt(AsrEngine.whisper);
-      expect(states, containsAllInOrder([
-        SttProcessState.extracting,
-        SttProcessState.transcribing,
-        SttProcessState.translating,
-        SttProcessState.done,
-      ]));
+      expect(
+          states,
+          containsAllInOrder([
+            SttProcessState.extracting,
+            SttProcessState.transcribing,
+            SttProcessState.translating,
+            SttProcessState.done,
+          ]));
       expect(vm.sttProgressText, '2/3');
       // 뽑기·받아쓰기·번역 중에는 '만드는 중'이다.
       expect(busy, contains(true));
@@ -234,8 +241,7 @@ void main() {
       expect(vm.isSttProcessing, isFalse);
 
       await Future<void>.delayed(const Duration(milliseconds: 450));
-      expect(vm.toasts,
-          ['자막 생성 완료! (1패롯 소모) 해석·발음이 빈 구간이 있어요. 채워야 저장할 수 있어요.']);
+      expect(vm.toasts, ['자막 생성 완료! (1패롯 소모) 해석이 빈 구간이 있어요. 채워야 저장할 수 있어요.']);
       await Future<void>.delayed(const Duration(seconds: 2));
       expect(vm.sttState, SttProcessState.idle);
     });
@@ -269,7 +275,8 @@ void main() {
     });
 
     test('나머지는 뭉뚱그리고, 2초 뒤 처음 상태로', () async {
-      expect(await failWith(StateError('socket')), EditStrings.sttFailedMessage);
+      expect(
+          await failWith(StateError('socket')), EditStrings.sttFailedMessage);
       await Future<void>.delayed(const Duration(seconds: 2));
       expect(vm.sttState, SttProcessState.idle);
     });

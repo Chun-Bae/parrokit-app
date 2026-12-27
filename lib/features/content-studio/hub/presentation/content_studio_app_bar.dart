@@ -30,7 +30,10 @@ class ContentStudioAppBar extends StatelessWidget
     final fg = theme.colorScheme.onSurface;
 
     return AppBar(
-      title: Text(title),
+      // 자리가 모자라면 자르지 않고 줄인다. 너비 320dp에 큰 글씨면 뒤로 단추와
+      // 패롯 칸 사이가 좁아 '음성 만…'으로 잘렸다(손님 눈 목록 14 '지', 12-24
+      // 에뮬레이터).
+      title: FittedBox(fit: BoxFit.scaleDown, child: Text(title)),
       backgroundColor: bg,
       foregroundColor: fg,
       surfaceTintColor: Colors.transparent,

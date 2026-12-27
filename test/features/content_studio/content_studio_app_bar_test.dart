@@ -8,6 +8,7 @@
 //
 // 실행: flutter test test/features/content_studio/content_studio_app_bar_test.dart
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/shared/widgets/currency_icon.dart';
 import 'package:parrokit/features/content-studio/hub/presentation/content_studio_app_bar.dart';
@@ -72,5 +73,37 @@ void main() {
     expect(find.byIcon(Icons.keyboard_arrow_up), findsOneWidget);
     await tester.tap(find.byTooltip('옵션 닫기'));
     expect(toggles, 2);
+  });
+
+  // 너비 320dp에 큰 글씨(1.3배)면 뒤로 단추와 패롯 칸 사이가 좁아 제목이 '음성
+  // 만…'으로 잘렸다(손님 눈 목록 14 '지', 12-24 에뮬레이터).
+  testWidgets('좁고 글씨가 커도 제목을 자르지 않고 줄여서 다 보인다', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await pump(tester, coins: 9, withToggle: true);
+    expect(tester.takeException(), isNull);
+
+    final title = find.text('음성 만들기');
+    final paragraph = tester.renderObject<RenderParagraph>(title);
+    expect(paragraph.didExceedMaxLines, isFalse, reason: '제목이 …으로 잘렸다');
+    // 줄어든 제목이 뒤로 단추와 패롯 칸 사이에 다 들어 있다.
+    final rect = tester.getRect(title);
+    expect(rect.left,
+        greaterThanOrEqualTo(tester.getRect(find.byTooltip('뒤로')).right - 0.5));
+    expect(
+        rect.right,
+        lessThanOrEqualTo(
+            tester.getRect(find.byType(CurrencyIcon)).left + 0.5));
+  });
+
+  testWidgets('넓으면 제목 크기는 전과 같다', (tester) async {
+    await pump(tester, coins: 9, withToggle: true);
+    final title = find.text('음성 만들기');
+    // 줄이지 않았으면 그려진 크기와 제 크기가 같다.
+    expect(tester.getRect(title).width,
+        closeTo(tester.renderObject<RenderParagraph>(title).size.width, 0.01));
   });
 }

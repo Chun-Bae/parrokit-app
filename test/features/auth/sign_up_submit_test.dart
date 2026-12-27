@@ -128,6 +128,28 @@ void main() {
     expect(find.text('로그인 화면'), findsOneWidget);
   });
 
+  // 빈 채로 누른 뒤 칸을 채워도 '적어 주세요'가 그대로 남아, 적었는데 안 적었다고
+  // 하는 것처럼 보였다(안드로이드 점검 12-23).
+  testWidgets('빈 채로 누르기 전에는 조용하고, 누른 뒤 채운 칸은 안내가 바로 사라진다', (tester) async {
+    await open(tester);
+    await tester.enterText(fieldLabeled('이메일'), 'm');
+    await tester.pump();
+    expect(find.text(emailInvalidMessage), findsNothing,
+        reason: '적는 중에 나무라지 않는다');
+    await tester.enterText(fieldLabeled('이메일'), '');
+
+    await submit(tester);
+    expect(find.text(emailNeededMessage), findsOneWidget);
+    expect(find.text(passwordNeededMessage), findsOneWidget);
+
+    await tester.enterText(fieldLabeled('이메일'), 'me@x.com');
+    await tester.pumpAndSettle();
+    expect(find.text(emailNeededMessage), findsNothing);
+    expect(find.text(passwordNeededMessage), findsOneWidget,
+        reason: '아직 빈 칸은 남는다');
+    expect(user.signUps, isEmpty);
+  });
+
   testWidgets('비밀번호 확인이 다르면 가입하지 않는다', (tester) async {
     await open(tester);
     await fill(tester);
@@ -138,7 +160,7 @@ void main() {
   });
 
   for (final (code, message) in [
-    ('email-already-in-use', '이미 사용 중인 이메일이에요.'),
+    ('email-already-in-use', '이미 가입한 이메일이에요. 로그인하거나 비밀번호를 재설정해 주세요.'),
     ('weak-password', passwordShortMessage),
     ('invalid-email', emailInvalidMessage),
   ]) {

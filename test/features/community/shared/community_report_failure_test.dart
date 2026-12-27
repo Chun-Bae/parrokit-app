@@ -6,6 +6,8 @@
 //   하면 신고한 사람은 운영자가 볼 줄 알고 기다린다
 //
 // 실행: flutter test test/features/community/shared/community_report_failure_test.dart
+import 'dart:async';
+
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,6 +30,9 @@ class _User extends ChangeNotifier implements UserProvider {
 class _Reports extends CommunityReportRepository {
   _Reports() : super(firestore: FakeFirebaseFirestore());
   bool fails = false;
+
+  /// 인터넷이 없을 때처럼 끝나지 않는다.
+  bool silent = false;
   int submits = 0;
 
   @override
@@ -39,6 +44,7 @@ class _Reports extends CommunityReportRepository {
     required ReportReason reason,
   }) async {
     submits++;
+    if (silent) await Completer<void>().future;
     if (fails) throw Exception('network');
   }
 }
@@ -92,5 +98,16 @@ void main() {
     expect(reports.submits, 1);
     expect(find.text('신고하지 못했어요. 잠시 뒤 다시 시도해 주세요.'), findsOneWidget);
     expect(find.textContaining('접수되었어요'), findsNothing);
+  });
+
+  // 끊긴 채 신고하면 이어질 때까지 아무 말도 없었다(손님 눈 목록 31 '후2').
+  testWidgets('인터넷이 안 되면 이어질 때 보낸다고 한다', (tester) async {
+    reports.silent = true;
+    await report(tester, const AppUser(id: 'alice'));
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text(reportQueuedMessage), findsOneWidget);
+    expect(find.textContaining('접수되었어요'), findsNothing);
+    await tester.pump(const Duration(seconds: 5));
   });
 }

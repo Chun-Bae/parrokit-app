@@ -49,8 +49,18 @@ void main() {
       await open(tester);
 
       expect(find.text(hint), findsOneWidget);
-      expect(find.text('자막을 붙일 영상이나 음성을 골라요'), findsOneWidget);
+      expect(find.text('자막을 붙일 영상이나 음성 · 클립 하나에 5분까지'), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
+    });
+
+    // 영상 파일만 없어진 클립을 고칠 때. 자막까지 사라진 것처럼 보이지 않게
+    // 한다(손님 눈 목록 29 '부2', 12-26).
+    testWidgets('적어 둔 자막이 있으면 그대로라고 알린다', (tester) async {
+      await pump(
+          tester,
+          (_) =>
+              EmptyState(keptLines: 6, onPick: () {}, onPickFromPhotos: () {}));
+      expect(find.text('적어 둔 자막 6줄은 그대로예요'), findsOneWidget);
     });
 
     testWidgets('누르면 영상 추가 창이 뜨고 두 가지 길을 보인다', (tester) async {

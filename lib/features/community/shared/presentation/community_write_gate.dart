@@ -85,10 +85,12 @@ class CommunityTermsStore {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_key(uid), DateTime.now().toIso8601String());
     try {
+      // 인터넷이 없으면 이어질 때까지 끝나지 않는다. 적을 것은 기기에 쌓여 있다가
+      // 나중에 가므로 오래 기다리지 않는다.
       await _db.collection('users').doc(uid).set(
         {communityTermsAcceptedField: FieldValue.serverTimestamp()},
         SetOptions(merge: true),
-      );
+      ).timeout(const Duration(seconds: 3));
     } catch (e) {
       AppLogger.w('[CommunityTerms] 동의를 서버에 적지 못함: $e');
     }

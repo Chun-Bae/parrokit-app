@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:parrokit/core/shared/widgets/wrapping_header.dart';
 
+import 'package:parrokit/core/shared/utils/new_day_on_resume.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/core/content/practice_calendar.dart';
 import 'package:parrokit/core/content/practice_goal_text.dart';
+import 'package:parrokit/features/home/dashboard/presentation/widgets/day_practice_list.dart';
 
 class StudyGardenPreview extends StatefulWidget {
   const StudyGardenPreview({
@@ -13,6 +16,7 @@ class StudyGardenPreview extends StatefulWidget {
     required this.practiceGoals,
     required this.dailyGoal,
     this.wordReviewCounts = const {},
+    this.accountId,
     this.now,
   });
 
@@ -26,6 +30,9 @@ class StudyGardenPreview extends StatefulWidget {
   /// 나란히 적기만 한다.
   final Map<String, int> wordReviewCounts;
 
+  /// 고른 날의 문장을 찾을 계정. 비우면 횟수만 보인다.
+  final String? accountId;
+
   /// '오늘'로 볼 때. 테스트에서 고정한다. 비우면 그릴 때마다 지금을 본다.
   final DateTime? now;
 
@@ -33,7 +40,8 @@ class StudyGardenPreview extends StatefulWidget {
   State<StudyGardenPreview> createState() => _StudyGardenPreviewState();
 }
 
-class _StudyGardenPreviewState extends State<StudyGardenPreview> {
+class _StudyGardenPreviewState extends State<StudyGardenPreview>
+    with NewDayOnResume {
   late DateTime month;
   DateTime? selected;
 
@@ -75,6 +83,20 @@ class _StudyGardenPreviewState extends State<StudyGardenPreview> {
     if (ratio >= 0.33) return 2;
     return 1;
   }
+
+  /// 이번 달을 펼쳐 둔 채 달이 바뀌었으면 새 달로 넘긴다. 다른 달을 보던
+  /// 중이면 그대로 둔다.
+  @override
+  void onNewDay(DateTime before) => setState(() {
+        if (month == DateTime(before.year, before.month)) {
+          month = DateTime(today.year, today.month);
+          selected = null;
+        }
+      });
+
+  /// 고른 날을 다시 누르면 닫는다.
+  void pick(DateTime date) =>
+      setState(() => selected = selected == date ? null : date);
 
   void moveMonth(int offset) {
     setState(() {
@@ -118,14 +140,15 @@ class _StudyGardenPreviewState extends State<StudyGardenPreview> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '학습 캘린더',
-                  style: context.texts.headlineSmall.copyWith(color: ink),
-                ),
+          WrappingHeader(
+            leading: [
+              Text(
+                '학습 캘린더',
+                softWrap: false,
+                style: context.texts.headlineSmall.copyWith(color: ink),
               ),
+            ],
+            trailing: [
               Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -228,7 +251,9 @@ class _StudyGardenPreviewState extends State<StudyGardenPreview> {
 
               return Semantics(
                 label: label,
+                button: !future,
                 selected: chosen,
+                onTap: future ? null : () => pick(date),
                 excludeSemantics: true,
                 child: Tooltip(
                   message: label,
@@ -243,8 +268,7 @@ class _StudyGardenPreviewState extends State<StudyGardenPreview> {
                     ),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(AppRadius.md),
-                      onTap:
-                          future ? null : () => setState(() => selected = date),
+                      onTap: future ? null : () => pick(date),
                       child: Center(
                         child: complete
                             ? const Icon(Icons.check_rounded,
@@ -275,8 +299,12 @@ class _StudyGardenPreviewState extends State<StudyGardenPreview> {
             spacing: 14,
             runSpacing: 8,
             children: [
+              // 이 수는 따라 말한 날만 센다(칸 색·목표와 같다). 전에는 '학습 N일'
+              // 이라 적었는데, 바로 아래 그래프의 '학습 N일'은 단어만 복습한
+              // 날도 세어서 같은 말이 2일과 3일로 달랐다(손님 눈 목록 9 '수',
+              // 12-24 에뮬레이터). 무엇을 센 것인지 적는다.
               Text(
-                '학습 $activeDays일 · 목표 완료 $completedDays일',
+                '따라 말한 날 $activeDays일 · 목표 완료 $completedDays일',
                 style: context.texts.bodySmall.copyWith(color: ink),
               ),
               Row(
@@ -315,6 +343,8 @@ class _StudyGardenPreviewState extends State<StudyGardenPreview> {
                     '${selectedCount >= goalFor(selected!) ? ' · 목표 완료' : ''}',
             style: context.texts.labelSmall.copyWith(color: muted, height: 1.5),
           ),
+          if ((widget.accountId, selected) case (final id?, final day?))
+            DayPracticeList(accountId: id, day: day),
         ],
       ),
     );

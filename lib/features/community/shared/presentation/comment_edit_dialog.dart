@@ -12,6 +12,7 @@
 import 'package:flutter/material.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
+import 'package:parrokit/core/shared/utils/short_screen.dart';
 import 'package:parrokit/features/community/shared/presentation/comment_input_text.dart';
 
 /// 고친 글을 돌려준다. 취소했거나 바뀐 것이 없으면 null.
@@ -72,10 +73,16 @@ class _CommentEditDialogState extends State<_CommentEditDialog> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final blocked = _blocked;
+    final short = isShortScreen(context);
     return AlertDialog(
+      // 가로로 눕힌 폰에서 자판이 뜨면 칸이 다 안 들어간다(12-25). 밀리게 하고,
+      // 낮은 화면에서는 칸과 바깥 여백을 줄여 적는 줄이 보이게 한다.
+      scrollable: true,
+      insetPadding:
+          EdgeInsets.symmetric(horizontal: 40, vertical: short ? 8 : 24),
       key: const ValueKey('comment-edit-dialog'),
-      shape:
-          RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.lg)),
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.lg)),
       title: Text('${widget.kind} 수정',
           style: const TextStyle(fontWeight: FontWeight.bold)),
       content: Column(
@@ -86,8 +93,8 @@ class _CommentEditDialogState extends State<_CommentEditDialog> {
             key: const ValueKey('comment-edit-input'),
             controller: _controller,
             autofocus: true,
-            minLines: 2,
-            maxLines: 6,
+            minLines: short ? 1 : 2,
+            maxLines: short ? 2 : 6,
             decoration: InputDecoration(
               hintText: commentInputHint(replying: widget.kind == '답글'),
               filled: true,
@@ -101,16 +108,14 @@ class _CommentEditDialogState extends State<_CommentEditDialog> {
             const SizedBox(height: 8),
             Text(blocked,
                 key: const ValueKey('comment-edit-blocked'),
-                style: TextStyle(
-                    fontSize: 12, color: colors.onSurfaceVariant)),
+                style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant)),
           ],
         ],
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: Text('취소',
-              style: TextStyle(color: colors.onSurfaceVariant)),
+          child: Text('취소', style: TextStyle(color: colors.onSurfaceVariant)),
         ),
         FilledButton(
           key: const ValueKey('comment-edit-save'),

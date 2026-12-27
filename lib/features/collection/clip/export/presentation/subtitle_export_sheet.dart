@@ -9,8 +9,10 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_file_dialog/flutter_file_dialog.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:parrokit/core/shared/utils/user_error_message.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
+import 'package:parrokit/core/shared/utils/keep_screen_on.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
 import 'package:parrokit/data/local/app_database.dart';
@@ -44,6 +46,7 @@ Future<void> showSubtitleExportSheet(
 }) {
   return showAppSheet<void>(
     context: context,
+    scrolls: true,
     dismissible: false,
     builder: (_) => SubtitleExportSheet(
       videoPath: videoPath,
@@ -52,7 +55,12 @@ Future<void> showSubtitleExportSheet(
       videoLength: videoLength,
       service: service,
     ),
-  );
+  ).whenComplete(() {
+    // 안드로이드에서는 시스템이 비우지 않는 곳에 만든다. 공유는 사본으로 나가고
+    // 저장도 끝났으니 창을 닫으면 치운다. 아이폰은 공유 받은 앱이 원본을 아직
+    // 읽을 수 있어 다음에 만들 때 치운다.
+    if (Platform.isAndroid) unawaited(SubtitleBurnService.clearWorkDir());
+  });
 }
 
 class SubtitleExportSheet extends StatefulWidget {
@@ -102,15 +110,20 @@ class SubtitleExportSheetState extends State<SubtitleExportSheet> {
       progress = 0;
       message = null;
     });
-    final result = await service.burn(
-      videoPath: widget.videoPath,
-      segments: widget.segments,
-      clipTitle: widget.clipTitle,
-      videoLength: widget.videoLength,
-      onProgress: (value) {
-        if (mounted) setState(() => progress = value);
-      },
-    );
+    // 몇 분 걸리는데 기다리는 동안 손을 안 댄다. 화면이 꺼지면 아이폰은 만들기도
+    // 멈춘다(손님 눈 목록 30 '주2').
+    KeepScreenOn.set(this, true);
+    final result = await service
+        .burn(
+          videoPath: widget.videoPath,
+          segments: widget.segments,
+          clipTitle: widget.clipTitle,
+          videoLength: widget.videoLength,
+          onProgress: (value) {
+            if (mounted) setState(() => progress = value);
+          },
+        )
+        .whenComplete(() => KeepScreenOn.set(this, false));
     if (!mounted) return;
     if (result.canceled) {
       final navigator = Navigator.of(context);
@@ -140,9 +153,15 @@ class SubtitleExportSheetState extends State<SubtitleExportSheet> {
   Future<void> share() async {
     final path = resultPath;
     if (path == null) return;
-    await SharePlus.instance.share(
-      ShareParams(files: [XFile(path)], text: widget.clipTitle),
-    );
+    try {
+      await SharePlus.instance.share(
+        ShareParams(files: [XFile(path)], text: widget.clipTitle),
+      );
+    } catch (e) {
+      if (mounted) {
+        showToast(userErrorMessage(e, fallback: actionFailedMessage));
+      }
+    }
   }
 
   bool get canSave => widget.canSaveToDevice ?? Platform.isAndroid;
@@ -163,8 +182,8 @@ class SubtitleExportSheetState extends State<SubtitleExportSheet> {
       final saved = await saver(path);
       // 저장 창을 그냥 닫으면 null이 온다. 알리지 않는다.
       if (saved != null && mounted) showToast(subtitleExportSavedText);
-    } catch (_) {
-      if (mounted) showToast(saveFailedMessage);
+    } catch (e) {
+      if (mounted) showToast(userErrorMessage(e, fallback: saveFailedMessage));
     }
   }
 
@@ -267,10 +286,11 @@ class SubtitleExportSheetState extends State<SubtitleExportSheet> {
 
   @override
   void dispose() {
-    // 창을 닫으면 굽던 것도 멈춘다. 만든 파일은 임시 폴더에 남아 다음에 정리된다.
+    // 창을 닫으면 굽던 것도 멈춘다. 만든 파일은 다음에 만들 때 치운다.
     if (stage == SubtitleExportStage.running && !stopped) {
       unawaited(service.cancel());
     }
+    KeepScreenOn.set(this, false);
     super.dispose();
   }
 }

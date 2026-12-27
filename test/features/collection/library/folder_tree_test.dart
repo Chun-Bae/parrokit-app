@@ -18,8 +18,7 @@ void main() {
     expect(trip.directCount, 1);
     expect(trip.totalCount, 6);
     expect(trip.children.map((f) => f.name), ['일본']);
-    expect(byPath['여행/일본/오사카']!.trail.map((f) => f.name),
-        ['여행', '일본', '오사카']);
+    expect(byPath['여행/일본/오사카']!.trail.map((f) => f.name), ['여행', '일본', '오사카']);
   });
 
   test('중간 폴더는 컬렉션이 없어도 생기고, 위치가 달라도 같은 이름이면 합친다', () {
@@ -31,6 +30,24 @@ void main() {
     expect(roots.single.collectionIds, isEmpty);
     expect(byPath['영화/마블']!.collectionIds, {1, 2});
     expect(byPath['영화']!.totalCount, 3);
+  });
+
+  test('숫자는 크기 차례로, 대소문자는 안 보고 늘어놓는다', () {
+    final names = [
+      'trip',
+      'QA',
+      '10화',
+      '2화',
+      'Zoo',
+      '1화',
+      'apple',
+      '시즌 2',
+      '시즌 10'
+    ];
+    expect(names..sort(compareFolderNames),
+        ['1화', '2화', '10화', 'apple', 'QA', 'trip', 'Zoo', '시즌 2', '시즌 10']);
+    expect(compareFolderNames('여행', '여행 2'), lessThan(0));
+    expect(compareFolderNames('여행', '여행'), 0);
   });
 
   test('클립이 없는 폴더는 하위까지 비면 빠진다', () {
@@ -45,8 +62,7 @@ void main() {
 
   group('까다로운 이름', () {
     test('깊은 경로(6단계)도 끝까지 이어지고 수가 맨 위까지 합쳐진다', () {
-      final (roots, byPath) =
-          buildFolderTree([(1, 'a/b/c/d/e/f')], {1: 2});
+      final (roots, byPath) = buildFolderTree([(1, 'a/b/c/d/e/f')], {1: 2});
       expect(roots.single.totalCount, 2);
       expect(byPath['a/b/c/d/e/f']!.trail.map((f) => f.name),
           ['a', 'b', 'c', 'd', 'e', 'f']);
@@ -71,14 +87,12 @@ void main() {
     test('대소문자가 다르면 다른 폴더다(예전 폴더 합치기와 같은 규칙)', () {
       final (_, byPath) =
           buildFolderTree([(1, '여행/Japan'), (2, '여행/japan')], {1: 1, 2: 1});
-      expect(byPath['여행']!.children.map((f) => f.name),
-          ['Japan', 'japan']);
+      expect(byPath['여행']!.children.map((f) => f.name), ['Japan', 'japan']);
     });
 
     test('마지막 클립이 지워져 중간 폴더 컬렉션이 없어져도 하위 클립이 있으면 경로가 남는다', () {
       // '여행/일본' 컬렉션은 정리돼 없고 '여행/일본/오사카'만 남은 경우
-      final (roots, byPath) =
-          buildFolderTree([(1, '여행/일본/오사카')], {1: 1});
+      final (roots, byPath) = buildFolderTree([(1, '여행/일본/오사카')], {1: 1});
       expect(roots.single.name, '여행');
       expect(byPath['여행/일본']!.collectionIds, isEmpty);
       expect(byPath['여행/일본']!.totalCount, 1);

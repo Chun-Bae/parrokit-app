@@ -65,6 +65,9 @@ void main() {
     expect(find.bySemanticsLabel(RegExp('조회 14')), findsOneWidget);
     expect(find.bySemanticsLabel(RegExp('공감 2')), findsOneWidget);
     expect(find.bySemanticsLabel(RegExp('댓글 6')), findsOneWidget);
+    // 아이폰의 화면 읽기는 단추라고 적어 줘야 누를 수 있다고 말한다(12-27).
+    expect(tester.getSemantics(find.bySemanticsLabel(RegExp('조회 14'))),
+        containsSemantics(isButton: true, hasTapAction: true));
 
     handle.dispose();
   });

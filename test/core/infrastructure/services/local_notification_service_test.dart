@@ -9,11 +9,13 @@
 // 열리거나, 예전에 깐 알림과 새로 깐 알림이 같이 울린다.
 //
 // 실행: flutter test test/core/infrastructure/services/local_notification_service_test.dart
+import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/app/router/app_routes.dart';
 import 'package:parrokit/core/content/my_sentence_store.dart';
+import 'package:parrokit/core/content/my_word_store.dart';
 import 'package:parrokit/core/content/practice_reminder.dart';
 import 'package:parrokit/core/infrastructure/services/local_notification_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -185,7 +187,8 @@ void main() {
       await PracticeReminder.saveLines(['묵은 문장']);
       await PracticeReminder.saveLineIds(['old']);
 
-      await applyPracticeReminder(settings: off, candidates: candidates);
+      await applyPracticeReminder(
+          settings: off, candidates: candidates, accountId: 'guest');
 
       expect(of('zonedSchedule'), isEmpty);
       expect(cancelledIds(), hasLength(PracticeReminder.maxPending));
@@ -194,7 +197,8 @@ void main() {
     });
 
     test('켜져 있으면 깔 시각만큼 깔고, 깐 문장과 id를 같은 차례로 적어 둔다', () async {
-      await applyPracticeReminder(settings: on, candidates: candidates);
+      await applyPracticeReminder(
+          settings: on, candidates: candidates, accountId: 'guest');
 
       final scheduled = of('zonedSchedule').toList();
       expect(scheduled, isNotEmpty);
@@ -246,6 +250,93 @@ void main() {
           args(scheduled.first)['body'], reminderContent('See you soon.').body);
       expect(args(scheduled.first)['payload'], practiceReminderPayloadFor(id));
       expect(await PracticeReminder.loadLines(), everyElement('See you soon.'));
+    });
+
+    // 문장 없이 단어만 모으는 사람에게 '따라 말하면 크래커를 받아요'라고 부르고,
+    // 누르면 따라 말할 것이 없는 홈이 열렸다(손님 눈 목록 30 '투2').
+    test('문장이 없고 단어만 있으면 단어 복습을 부르고, 보관함으로 가는 표를 싣는다', () async {
+      await PracticeReminder.save(on);
+      await MyWordStore.add('guest',
+          language: '영어', word: 'apple', meaning: '사과');
+
+      await refreshPracticeReminder('guest');
+
+      final scheduled = of('zonedSchedule').toList();
+      expect(scheduled, isNotEmpty);
+      for (final call in scheduled) {
+        expect(args(call)['title'], '오늘 단어 복습');
+        expect(args(call)['body'], isNot(contains('따라 말하')));
+        expect(args(call)['payload'], wordReminderPayload);
+      }
+      expect(await PracticeReminder.loadWords(), isTrue);
+
+      // 문장을 담으면 다음에 다시 깔 때 그 문장으로 돌아온다.
+      calls.clear();
+      await MySentenceStore.add('guest', language: '영어', text: 'See you soon.');
+      await refreshPracticeReminder('guest');
+      expect(args(of('zonedSchedule').first)['body'],
+          reminderContent('See you soon.').body);
+      expect(await PracticeReminder.loadWords(), isFalse);
+    });
+
+    test('문장도 단어도 없으면 전처럼 부른다', () async {
+      await PracticeReminder.save(on);
+      await refreshPracticeReminder('guest');
+      final first = of('zonedSchedule').first;
+      expect(args(first)['body'], reminderContent(null).body);
+      expect(args(first)['payload'], practiceReminderPayload);
+      expect(await PracticeReminder.loadWords(), isFalse);
+    });
+
+    // 문장을 못 읽은 것과 가리지 않아, 지운 문장이 알림에 계속 떴다.
+    test('문장을 다 지운 사람에게 지운 문장을 띄우지 않는다', () async {
+      await PracticeReminder.save(on);
+      await PracticeReminder.saveLines(['지운 문장']);
+      await PracticeReminder.saveLineIds(['gone']);
+
+      await refreshPracticeReminder('u1');
+
+      for (final call in of('zonedSchedule')) {
+        expect(args(call)['body'], reminderContent(null).body);
+      }
+      expect(await PracticeReminder.loadLines(), isEmpty);
+    });
+
+    // 로그아웃한 뒤에도 떠난 계정의 문장이 알림에 떴다(안드로이드 점검 200번).
+    test('계정이 바뀌면 떠난 계정의 문장으로 깔지 않는다', () async {
+      await PracticeReminder.save(on);
+      await PracticeReminder.saveLines(['떠난 계정의 문장']);
+      await PracticeReminder.saveLineIds(['old']);
+
+      await refreshPracticeReminder('guest', accountChanged: true);
+
+      final scheduled = of('zonedSchedule').toList();
+      expect(scheduled, isNotEmpty);
+      for (final call in scheduled) {
+        expect(args(call)['body'], reminderContent(null).body);
+      }
+      expect(await PracticeReminder.loadLines(), isEmpty);
+    });
+
+    // 떠 있는 알림에는 앞 계정의 문장과 댓글이 적혀 있다(손님 눈 목록 29 '두2').
+    test('계정이 바뀌면 떠 있는 알림을 먼저 치우고 다시 깐다', () async {
+      await LocalNotificationService.clearAll();
+      expect(of('cancelAll'), hasLength(1));
+
+      final app = File('lib/core/app/app.dart').readAsStringSync();
+      final clear = app.indexOf('LocalNotificationService.clearAll()');
+      expect(clear, greaterThan(-1));
+      expect(app.indexOf('accountChanged: true'), greaterThan(clear));
+    });
+
+    // 앱을 새로 켤 때만 다시 채워서, 끄지 않고 쓰면 며칠 뒤 알림이 그쳤다.
+    test('앱은 다음 날 돌아왔을 때와 계정이 바뀔 때 다시 채운다', () {
+      final app = File('lib/core/app/app.dart').readAsStringSync();
+      expect(app, contains('with NewDayOnResume'));
+      expect(app, contains('refreshPracticeReminder(account)'));
+      expect(app,
+          contains('refreshPracticeReminder(account, accountChanged: true)'));
+      expect(app, contains('_syncAccount(uid ?? guestAccountId)'));
     });
   });
 

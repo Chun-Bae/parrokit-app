@@ -1,3 +1,4 @@
+import 'package:parrokit/core/shared/player/preview_video_controller.dart';
 import 'package:parrokit/features/content-studio/captioning/data/constants/edit_strings.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -8,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:video_player/video_player.dart';
+import 'package:parrokit/core/shared/widgets/paused_video.dart';
 
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
@@ -664,18 +666,18 @@ class _VideoPreviewState extends State<_VideoPreview> {
       );
 
       await file.writeAsBytes(bytes, flush: true);
-      return VideoPlayerController.file(file);
+      return PreviewVideoController.file(file);
     }
 
     if (url.startsWith('file://')) {
-      return VideoPlayerController.file(File(Uri.parse(url).toFilePath()));
+      return PreviewVideoController.file(File(Uri.parse(url).toFilePath()));
     }
 
     if (url.startsWith('/')) {
-      return VideoPlayerController.file(File(url));
+      return PreviewVideoController.file(File(url));
     }
 
-    return VideoPlayerController.networkUrl(Uri.parse(url));
+    return PreviewVideoController.networkUrl(Uri.parse(url));
   }
 
   void _initPlayer(String url) async {
@@ -784,33 +786,37 @@ class _VideoPreviewState extends State<_VideoPreview> {
               ] else if (_controller != null &&
                   _controller!.value.isInitialized) ...[
                 Positioned.fill(
-                  child: VideoPlayer(_controller!),
+                  child: PausedVideo(_controller!),
                 ),
                 // Simple play/pause overlay
                 Positioned.fill(
-                  child: GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        if (_controller!.value.isPlaying) {
-                          _controller!.pause();
-                        } else {
-                          _controller!.play();
-                        }
-                      });
-                    },
-                    child: Container(
-                      color: Colors.transparent,
-                      child: _controller!.value.isPlaying
-                          ? const SizedBox.shrink()
-                          : Container(
-                              color: Colors.black26,
-                              child: const Center(
-                                child: Icon(Icons.play_arrow_rounded,
-                                    color: Colors.white, size: 48),
-                              ),
-                            ),
-                    ),
-                  ),
+                  child: Semantics(
+                      container: true,
+                      button: true,
+                      label: _controller!.value.isPlaying ? '일시정지' : '재생',
+                      child: GestureDetector(
+                        onTap: () {
+                          setState(() {
+                            if (_controller!.value.isPlaying) {
+                              _controller!.pause();
+                            } else {
+                              _controller!.play();
+                            }
+                          });
+                        },
+                        child: Container(
+                          color: Colors.transparent,
+                          child: _controller!.value.isPlaying
+                              ? const SizedBox.shrink()
+                              : Container(
+                                  color: Colors.black26,
+                                  child: const Center(
+                                    child: Icon(Icons.play_arrow_rounded,
+                                        color: Colors.white, size: 48),
+                                  ),
+                                ),
+                        ),
+                      )),
                 ),
               ] else if (_playerError != null) ...[
                 Center(
@@ -1300,7 +1306,7 @@ class _InfoPill extends StatelessWidget {
               child: Text(
                 text,
                 style: theme.textTheme.labelMedium?.copyWith(
-                  color: theme.colorScheme.primary,
+                  color: context.tokens.primary,
                   fontWeight: FontWeight.w800,
                 ),
                 overflow: TextOverflow.ellipsis,

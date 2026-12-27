@@ -22,7 +22,7 @@ mixin CommunityRepositoryUserAction {
           .collection(likesCollection)
           .doc(postId);
 
-      await _firestore.runTransaction((transaction) async {
+      await _firestore.transactNow((transaction) async {
         if (isLiked) {
           transaction.set(likeRef, {'createdAt': FieldValue.serverTimestamp()});
           transaction.update(postRef, {'likeCount': FieldValue.increment(1)});
@@ -46,7 +46,7 @@ mixin CommunityRepositoryUserAction {
           .collection(scrapsCollection)
           .doc(postId);
 
-      await _firestore.runTransaction((transaction) async {
+      await _firestore.transactNow((transaction) async {
         if (isScrapped) {
           transaction
               .set(scrapRef, {'createdAt': FieldValue.serverTimestamp()});

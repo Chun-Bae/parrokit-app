@@ -73,6 +73,14 @@ void main() {
     expect(screen.url, 'https://parrokit-support.vercel.app/privacy');
   });
 
+  // 앱 어디에도 문의할 길이 없었다(안드로이드 점검 12-23).
+  testWidgets('자주 묻는 질문·문의 줄은 지원 사이트의 문의 자리를 연다', (tester) async {
+    await open(tester);
+    final screen = await tapRow(tester, '자주 묻는 질문·문의');
+    expect(screen.title, '자주 묻는 질문·문의');
+    expect(screen.url, 'https://parrokit-support.vercel.app/support');
+  });
+
   testWidgets('이용 약관 줄은 약관 문서를 연다', (tester) async {
     await open(tester);
     final screen = await tapRow(tester, '이용 약관');

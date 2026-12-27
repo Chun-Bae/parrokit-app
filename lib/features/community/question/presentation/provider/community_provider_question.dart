@@ -79,13 +79,11 @@ extension CommunityProviderQuestion on CommunityProvider {
         );
       }
 
-      final commentIndex =
-          _currentPostComments.indexWhere((c) => c.id == commentId);
+      final open = _commentsIn(postId);
+      final commentIndex = open.comments.indexWhere((c) => c.id == commentId);
       if (commentIndex != -1) {
-        _currentPostComments[commentIndex] =
-            _currentPostComments[commentIndex].copyWith(
-          isAccepted: true,
-        );
+        open.comments[commentIndex] =
+            open.comments[commentIndex].copyWith(isAccepted: true);
       }
 
       _notifyListenersSafe();

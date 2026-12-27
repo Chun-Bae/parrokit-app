@@ -48,12 +48,16 @@ class SegmentInput {
       pron.isEmpty &&
       ko.isEmpty;
 
-  bool get isComplete =>
-      start.isNotEmpty &&
-      end.isNotEmpty &&
-      original.isNotEmpty &&
-      pron.isNotEmpty &&
-      ko.isNotEmpty;
+  /// 글이 하나도 없는지. 시각은 보지 않는다.
+  bool get hasNoText =>
+      original.trim().isEmpty && pron.trim().isEmpty && ko.trim().isEmpty;
+
+  bool sameAs(SegmentInput other) =>
+      start == other.start &&
+      end == other.end &&
+      original == other.original &&
+      pron == other.pron &&
+      ko == other.ko;
 }
 
 /// 클립 에디터 폼 전체 데이터.
@@ -102,10 +106,13 @@ const _sentinel = Object();
 /// 편집으로 연 클립은 구경만 하고 나가도 '지금 나가면 적은 내용이 모두
 /// 사라져요'가 떴다. 불러온 직후의 이 줄과 나갈 때의 줄을 견줘서, 같으면
 /// 묻지 않는다.
+///
+/// 영상 길이는 넣지 않는다. 사람이 적는 값이 아니라 미리 보기가 열리며 다시 재는
+/// 값이라, 저장해 둔 길이와 조금만 달라도 손대지 않은 클립이 바뀐 것이 됐다
+/// (손님 눈 목록 43 '처3', 12-27 아이폰).
 String clipFormFingerprint(ClipFormData data) => [
       data.collectionName ?? '',
       data.clipTitle,
-      data.durationMs?.toString() ?? '',
       data.filePath ?? '',
       data.tags.join('\u0001'),
       for (final seg in data.segments)

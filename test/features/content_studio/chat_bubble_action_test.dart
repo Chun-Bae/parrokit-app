@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/features/content-studio/chat-bot/domain/entities/ai_chat_message.dart';
+import 'package:parrokit/features/content-studio/chat-bot/presentation/chat_bot_text.dart';
 import 'package:parrokit/features/content-studio/chat-bot/presentation/widgets/chat_bubble.dart';
 import 'package:parrokit/features/content-studio/hub/presentation/content_studio_hub_screen.dart';
 
@@ -27,6 +28,8 @@ void main() {
     WidgetTester tester,
     AiChatMessage message, {
     bool withRoute = true,
+    bool videoEnabled = true,
+    VoidCallback? onRetry,
   }) async {
     final actions = <_Action>[];
     final notices = <String>[];
@@ -48,6 +51,8 @@ void main() {
                           ? (tab, data) => actions.add((tab, data))
                           : null,
                       onNotice: notices.add,
+                      onRetry: onRetry,
+                      videoEnabled: videoEnabled,
                     ),
                   ]),
                 ),
@@ -98,6 +103,57 @@ void main() {
     expect(find.text('챗봇 창'), findsNothing);
     expect(find.text('허브'), findsOneWidget);
     expect(result.notices, isEmpty);
+  });
+
+  testWidgets('영상 만들기를 숨긴 동안에는 영상으로 가는 단추가 없다', (tester) async {
+    for (final action in [
+      chatActionVideoTrigger,
+      chatActionVideoPromptRecommendation,
+    ]) {
+      await open(tester, bot(action, {'prompt': 'a cat'}), videoEnabled: false);
+      expect(find.text(videoLabel), findsNothing);
+      expect(find.text(pairLabel), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  // 전에는 답이 오자마자 고르는 창이 답을 덮었고, 닫으면 다시 열 길이 없었다.
+  testWidgets('써 준 글이 하나면 단추 한 번으로 음성 만들기에 들어간다', (tester) async {
+    final result = await open(
+        tester,
+        bot(chatActionScriptRecommendation, {
+          'scripts': [' Good morning. ']
+        }));
+    await tapLabel(tester, chatBotUseScriptLabel);
+    expect(result.actions.single.$1, ContentStudioHubScreen.voiceTab);
+    expect(result.actions.single.$2, {'text': 'Good morning.'});
+    expect(find.text('챗봇 창'), findsNothing);
+  });
+
+  testWidgets('여럿이면 골라 넣고, 그만두면 답으로 돌아와 다시 고를 수 있다', (tester) async {
+    final result = await open(
+        tester,
+        bot(chatActionScriptRecommendation, {
+          'scripts': ['Hi, what can I get you?', 'A latte, please.', 'Sure.']
+        }));
+    await tapLabel(tester, chatBotUseScriptLabel);
+    await tapLabel(tester, '취소');
+    expect(result.actions, isEmpty);
+    expect(find.text('챗봇 창'), findsOneWidget);
+
+    await tapLabel(tester, chatBotUseScriptLabel);
+    await tapLabel(tester, 'A latte, please.');
+    await tapLabel(tester, '넣기');
+    expect(result.actions.single.$2,
+        {'text': 'Hi, what can I get you?\nA latte, please.'});
+    expect(find.text('챗봇 창'), findsNothing);
+  });
+
+  testWidgets('답을 못 받은 말에는 다시 보내기가 있다', (tester) async {
+    var retried = 0;
+    await open(tester, bot(null), onRetry: () => retried++);
+    await tapLabel(tester, chatBotRetryLabel);
+    expect(retried, 1);
   });
 
   testWidgets('영상을 만들자는 답은 영상 탭에 그 내용을 넣으라고 알린다', (tester) async {
@@ -204,13 +260,11 @@ void main() {
     });
   });
 
-  testWidgets('갈 길이 없는 자리에서는 못 간다고 알리고 창을 닫지 않는다', (tester) async {
-    final result = await open(tester, bot(chatActionTtsTrigger, {'text': 'x'}),
+  testWidgets('갈 길이 없는 자리에서는 단추를 두지 않는다', (tester) async {
+    await open(tester, bot(chatActionTtsTrigger, {'text': 'x'}),
         withRoute: false);
-    await tapLabel(tester, voiceLabel);
 
-    expect(result.notices, [chatbotNoRouteNotice]);
-    expect(result.actions, isEmpty);
+    expect(find.text(voiceLabel), findsNothing);
     expect(find.text('챗봇 창'), findsOneWidget);
   });
 

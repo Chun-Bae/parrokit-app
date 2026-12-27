@@ -45,7 +45,7 @@ void main() {
     expect(question, contains('마감 기한이 지난 질문이에요.'));
 
     final block = File(
-            'lib/features/community/shared/presentation/widgets/community_block_actions.dart')
+            'lib/features/community/shared/presentation/community_block_text.dart')
         .readAsStringSync();
     expect(block, contains('차단할까요?'));
 

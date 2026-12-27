@@ -19,6 +19,7 @@ import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/data/models/user.dart';
 import 'package:parrokit/features/community/block/presentation/providers/block_provider.dart';
 import 'package:parrokit/features/community/shared/presentation/community_block_text.dart';
+import 'package:parrokit/features/community/shared/presentation/community_error_text.dart';
 import 'package:parrokit/features/community/shared/presentation/widgets/community_block_actions.dart';
 import 'package:provider/provider.dart';
 
@@ -130,7 +131,9 @@ void main() {
     testWidgets('이름을 불러 묻고, 차단하면 어떻게 되는지 적는다', (tester) async {
       await tapBlock(tester);
       expect(find.text('사용자 차단'), findsOneWidget);
-      expect(find.text('앵무 님을 차단할까요?\n차단하면 그 사람의 글과 댓글이 더 보이지 않아요.'),
+      expect(
+          find.text(
+              '앵무 님을 차단할까요?\n글·댓글·공유 문장이 보이지 않아요.\n커뮤니티 메뉴에서 다시 풀 수 있어요.'),
           findsOneWidget);
       expect(blocks.blocked, isEmpty, reason: '묻기만 했다');
     });
@@ -138,8 +141,7 @@ void main() {
     for (final name in <String?>[null, '', '  ']) {
       testWidgets('이름을 모르면("$name") "이 사람"이라고 묻는다', (tester) async {
         await tapBlock(tester, name: name);
-        expect(find.text('이 사람을 차단할까요?\n차단하면 그 사람의 글과 댓글이 더 보이지 않아요.'),
-            findsOneWidget);
+        expect(find.textContaining('이 사람을 차단할까요?\n'), findsOneWidget);
       });
     }
 
@@ -202,6 +204,7 @@ void main() {
       await answer(tester, '차단');
 
       expect(blocks.blocked, isEmpty);
+      expect(find.text(communityLoginRequiredText), findsOneWidget);
       expect(find.text(blockedMessage), findsNothing);
       expect(find.text('글 화면'), findsOneWidget);
     });

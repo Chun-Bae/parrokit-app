@@ -5,6 +5,7 @@
 // 두 재화 설명은 ? 버튼 하나로 모았다.
 
 import 'package:parrokit/features/settings/more/presentation/sections/store_paywall.dart';
+import 'package:parrokit/features/content-studio/video/domain/models/video_generation_models.dart';
 import 'package:parrokit/features/settings/shared/store_badges.dart';
 import 'package:flutter/material.dart';
 import 'package:parrokit/core/app/navigation/push_screen.dart';
@@ -15,7 +16,9 @@ import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
+import 'package:parrokit/data/models/user.dart';
 import '../exchange_screen.dart';
+import '../parrot_history_screen.dart';
 import 'ad_reward_button.dart';
 
 final _count = NumberFormat.decimalPattern('ko');
@@ -29,9 +32,19 @@ class WalletSection extends StatelessWidget {
       builder: (context) => AlertDialog(
         title: const Text('패롯과 크래커'),
         content: Text(
-          '패롯은 자막·음성·영상을 만들 때 써요. 광고를 보거나 충전해서 받아요.\n\n'
-          '크래커는 커뮤니티에서 써요. 질문에 보상으로 걸고, 내 답변이 채택되면 받아요.\n\n'
-          '1 패롯은 ${_count.format(exchangeRate)} 크래커로 바꿀 수 있어요.',
+          // 영상 만들기를 숨긴 동안에는 패롯으로 영상을 만든다고 하지 않는다.
+          // 크래커는 거의 다 따라 말하기와 단어 복습으로 받는데 커뮤니티 이야기만
+          // 있었고, 자동 채우기 횟수를 더하는 데도 패롯이 드는 것이 빠져 있었다
+          // (손님 눈 목록 35 '치2', 12-26).
+          '패롯은 ${kVideoStudioEnabled ? '자막·음성·영상' : '자막·음성'}을 만들거나 '
+          '자동 채우기 횟수를 더할 때 써요. 광고를 보거나 충전해서 받아요. '
+          // 결제 화면은 '매달 패롯 100'만 말하고 끝난 뒤는 말하지 않는다
+          // (손님 눈 목록 38 '케2', 12-26).
+          '구독하면 매달 받는 패롯은 구독이 끝나면 사라져요.\n\n'
+          '크래커는 따라 말하거나 단어를 복습하면 받아요. 커뮤니티 질문에 보상으로 걸 수 '
+          '있고, 내 답변이 채택돼도 받아요.\n\n'
+          '패롯 1개는 크래커 ${_count.format(exchangeRate)}개예요. '
+          "'환전'에서 서로 바꿀 수 있어요.",
         ),
         actions: [
           TextButton(
@@ -48,6 +61,7 @@ class WalletSection extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final tokens = context.tokens;
     final user = context.watch<UserProvider>().currentUser;
+    final hasHistory = user != null && isCloudAccountId(user.id);
 
     final buttonStyle = FilledButton.styleFrom(
       backgroundColor: cs.surface,
@@ -64,7 +78,7 @@ class WalletSection extends StatelessWidget {
     );
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(18, 14, 10, 14),
+      padding: EdgeInsets.fromLTRB(18, 14, 10, hasHistory ? 6 : 14),
       decoration: BoxDecoration(
         color: tokens.primary.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(AppRadius.lg),
@@ -72,6 +86,9 @@ class WalletSection extends StatelessWidget {
       child: Column(
         children: [
           Row(
+            // 구독 패롯 줄이 붙으면 왼쪽만 길어져, 가운데로 맞추면 '크래커'가
+            // '패롯'보다 아래로 내려갔다(손님 눈 목록 26 고2, 12-25).
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: _Balance(
@@ -152,7 +169,54 @@ class WalletSection extends StatelessWidget {
               ),
             ),
           ),
+          // 장부는 계정마다 서버에 있다. 로그인하지 않은 사람에게는 없다.
+          if (hasHistory) _HistoryRow(uid: user.id),
         ],
+      ),
+    );
+  }
+}
+
+/// 패롯을 언제 무엇에 썼는지 보는 화면으로 가는 줄.
+class _HistoryRow extends StatelessWidget {
+  const _HistoryRow({required this.uid});
+
+  final String uid;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, right: 8),
+      child: Material(
+        type: MaterialType.transparency,
+        // 따로 묶지 않으면 화면 낭독기가 카드 전체를 한 단추로 읽는다.
+        child: Semantics(
+          container: true,
+          button: true,
+          child: InkWell(
+            key: const ValueKey('parrot-history'),
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            onTap: () => pushAppScreen(context, ParrotHistoryScreen(uid: uid)),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Row(
+                children: [
+                  Icon(Icons.receipt_long_rounded,
+                      size: 18, color: cs.onSurfaceVariant),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text('패롯 기록',
+                        style: context.texts.labelLarge
+                            .copyWith(color: cs.onSurface)),
+                  ),
+                  Icon(Icons.chevron_right_rounded,
+                      size: 20, color: cs.onSurfaceVariant),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -181,7 +245,8 @@ class _Balance extends StatelessWidget {
       children: [
         Row(
           children: [
-            CurrencyIcon(currency, size: 16),
+            // 옆 글이 같은 이름이라 그림 이름은 읽히지 않게 한다('패롯 패롯').
+            ExcludeSemantics(child: CurrencyIcon(currency, size: 16)),
             const SizedBox(width: 4),
             Text(label,
                 style: context.texts.labelMedium
@@ -199,10 +264,14 @@ class _Balance extends StatelessWidget {
           ),
         ),
         if (caption case final text?)
-          Text(text,
-              key: const ValueKey('wallet-sub-parrots'),
-              style: context.texts.labelSmall
-                  .copyWith(color: cs.onSurfaceVariant)),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(text,
+                key: const ValueKey('wallet-sub-parrots'),
+                style: context.texts.labelSmall
+                    .copyWith(color: cs.onSurfaceVariant)),
+          ),
       ],
     );
   }

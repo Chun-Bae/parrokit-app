@@ -28,6 +28,6 @@ void main() {
       'lib/features/content-studio/tts/presentation/widgets/tts_audio_player_widget.dart',
     );
     expect(player.contains('확인합니다'), isFalse);
-    expect(player, contains('읽을 글을 적으면'));
+    expect(player, contains('음성을 만들면 여기서'));
   });
 }

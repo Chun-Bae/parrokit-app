@@ -13,6 +13,8 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:parrokit/features/home/dashboard/presentation/widgets/shared_text_opener.dart';
+import 'package:parrokit/core/shared/widgets/keyboard_focus_above_bar.dart';
 import 'package:parrokit/features/collection/clip/player/presentation/widgets/listening_bar.dart';
 import 'package:parrokit/core/state/provider/background_playback_provider.dart';
 import 'package:parrokit/core/state/provider/clip_playback_holder.dart';
@@ -23,6 +25,7 @@ import 'package:parrokit/core/app/router/tab_reselect.dart';
 import 'package:parrokit/core/shared/theme/system_bars_style.dart';
 import 'package:provider/provider.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
+import 'package:parrokit/core/shared/widgets/shell_cover.dart';
 
 /// 앱 메인 쉘 위젯.
 ///
@@ -65,7 +68,18 @@ class AppShell extends StatelessWidget {
             Theme.of(context).brightness,
             navigationBarColor: Theme.of(context).scaffoldBackgroundColor,
           ),
-          child: child,
+          child: ShellCover(
+            covered: !(ModalRoute.isCurrentOf(context) ?? true),
+            // 자판으로 옮긴 초점이 아래 막대 뒤에 가리지 않게 한다. 막대 바로 위에
+            // 떠 있는 단추(보관함 '오늘 다시 볼 문장' 카드 94dp, 커뮤니티 '글쓰기'
+            // 72dp)도 넘긴다 — 막대 위에 딱 붙여 올리면 줄 오른쪽 끝의 '지우기'가
+            // 그 카드 뒤에 가렸다(손님 눈 목록 14 '리', 12-24 에뮬레이터).
+            child: KeyboardFocusAboveBar(
+              clearance: keyboardFocusFloatingClearance,
+              // 다른 앱에서 공유로 받은 글이 있으면 문장 추가 창을 연다.
+              child: SharedTextOpener(child: child),
+            ),
+          ),
         ),
         // 모달 시트는 useRootNavigator로 띄워서 이 네비바 위를 덮는다.
         // 탭을 숨긴 화면(클립·제작)에서도 아래 시스템 줄(세 단추 48dp·홈 막대

@@ -1,6 +1,8 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:parrokit/core/content/typed_tags.dart';
 import 'package:parrokit/data/models/post.dart';
+import 'package:parrokit/features/community/shared/presentation/photo_view_screen.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
@@ -45,22 +47,37 @@ class BoardPostContentSection extends StatelessWidget {
               itemCount: post.imageUrls.length,
               separatorBuilder: (context, index) => const SizedBox(width: 12),
               itemBuilder: (context, index) {
-                return ClipRRect(
-                  borderRadius: BorderRadius.circular(AppRadius.md),
-                  child: AspectRatio(
-                    aspectRatio: 1,
-                    child: CachedNetworkImage(
-                      imageUrl: post.imageUrls[index],
-                      fit: BoxFit.cover,
-                      placeholder: (context, url) => Shimmer.fromColors(
-                        baseColor: colorScheme.surfaceContainerHigh,
-                        highlightColor: colorScheme.surfaceContainer,
-                        child: Container(color: colorScheme.surface),
-                      ),
-                      errorWidget: (context, url, error) => Container(
-                        color: colorScheme.surfaceContainerHigh,
-                        child: Icon(Icons.broken_image,
-                            color: colorScheme.onSurfaceVariant),
+                return Semantics(
+                  button: true,
+                  label: '사진 ${index + 1} 크게 보기',
+                  child: GestureDetector(
+                    onTap: () => openPhotos(
+                      context,
+                      [
+                        for (final url in post.imageUrls)
+                          CachedNetworkImageProvider(url)
+                      ],
+                      index: index,
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                      child: AspectRatio(
+                        aspectRatio: 1,
+                        child: CachedNetworkImage(
+                          imageUrl: post.imageUrls[index],
+                          fit: BoxFit.cover,
+                          memCacheWidth: 1080,
+                          placeholder: (context, url) => Shimmer.fromColors(
+                            baseColor: colorScheme.surfaceContainerHigh,
+                            highlightColor: colorScheme.surfaceContainer,
+                            child: Container(color: colorScheme.surface),
+                          ),
+                          errorWidget: (context, url, error) => Container(
+                            color: colorScheme.surfaceContainerHigh,
+                            child: Icon(Icons.broken_image,
+                                color: colorScheme.onSurfaceVariant),
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -80,7 +97,7 @@ class BoardPostContentSection extends StatelessWidget {
               children: post.tags
                   .map(
                     (tag) => Text(
-                      '#$tag',
+                      tagLabel(tag),
                       style: context.texts.bodyLarge
                           .copyWith(color: context.tokens.textDisabled),
                     ),

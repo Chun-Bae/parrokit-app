@@ -5,7 +5,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:parrokit/features/content-studio/tts/presentation/widgets/tts_voice_selection_sheet.dart'
+import 'package:parrokit/features/content-studio/tts/presentation/voice_sample.dart'
     show voicePreviewFailed;
 
 String _read(String path) => File(path).readAsStringSync();
@@ -67,10 +67,13 @@ void main() {
   });
 
   test('목소리 고르기 시트는 미리듣기 실패를 시트 안에 적는다', () {
-    final source = _read('lib/features/content-studio/tts/presentation/'
-        'widgets/tts_voice_selection_sheet.dart');
-    expect(_codeLines(source).where((l) => l.contains('showToast')), isEmpty);
-    expect(source.contains("ValueKey('voice-preview-error')"), isTrue);
+    // 구글과 ElevenLabs 창이 같은 샘플 단추를 쓴다(12-26).
+    for (final sheet in ['tts_voice', 'tts_elevenlabs_voice']) {
+      final source = _read('lib/features/content-studio/tts/presentation/'
+          'widgets/${sheet}_selection_sheet.dart');
+      expect(_codeLines(source).where((l) => l.contains('showToast')), isEmpty);
+      expect(source.contains('VoiceSampleError()'), isTrue, reason: sheet);
+    }
     expect(voicePreviewFailed, '미리듣기를 재생하지 못했어요.');
   });
 }

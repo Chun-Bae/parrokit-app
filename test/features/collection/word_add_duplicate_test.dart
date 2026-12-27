@@ -80,6 +80,17 @@ void main() {
     return (await MyWordStore.load('guest')).single;
   }
 
+  testWidgets('여러 줄로 붙여 넣은 뜻은 쉼표로 이어 담는다', (tester) async {
+    await _openAddSheet(tester);
+    await tester.enterText(find.byKey(const ValueKey('word-input')), 'leave');
+    await tester.enterText(
+        find.byKey(const ValueKey('word-meaning')), '1. 떠나다\n2. 출발하다\n');
+    await _save(tester);
+    final words = await MyWordStore.load('guest');
+    expect(words.singleWhere((word) => word.word == 'leave').meaning,
+        '1. 떠나다, 2. 출발하다');
+  });
+
   testWidgets('단어 칸을 떠나면 불러올지 묻고, 불러오면 그 단어를 고쳐 저장한다', (tester) async {
     final before = await saved();
     await _openAddSheet(tester);

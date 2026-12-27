@@ -9,12 +9,14 @@
 
 import 'package:parrokit/core/domain/collection_clip/data/constants/clip_storage_constants.dart';
 
-String? storageStateLabel(String storageMode) {
+/// [onDevice]가 false면 서버에는 있는데 이 기기로 아직 안 받은 것이다. 전에는
+/// 이것도 '백업됨'이라, 인터넷이 없으면 안 열린다는 것을 열어 봐야 알았다.
+String? storageStateLabel(String storageMode, {bool onDevice = true}) {
   if (storageMode == ClipStorageConstants.storageModeLocal) {
     return '이 기기에만';
   }
   if (storageMode == ClipStorageConstants.storageModeServer) {
-    return '백업됨';
+    return onDevice ? '백업됨' : '서버에만';
   }
   if (storageMode == ClipStorageConstants.storageModeGoogleDrive) {
     return 'Drive에 있음';

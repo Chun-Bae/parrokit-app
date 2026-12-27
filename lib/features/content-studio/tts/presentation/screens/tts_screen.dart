@@ -1,4 +1,9 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:parrokit/core/shared/utils/user_error_message.dart';
 import 'package:parrokit/features/content-studio/tts/domain/validators/tts_validator.dart';
+import 'package:parrokit/core/shared/utils/write_draft_keeper.dart';
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
 import 'package:parrokit/features/content-studio/tts/presentation/tts_provider_text.dart';
 import 'package:parrokit/features/content-studio/tts/domain/models/tts_google_models.dart';
@@ -30,6 +35,7 @@ import 'package:parrokit/features/content-studio/tts/presentation/widgets/tts_sl
 import 'package:parrokit/features/content-studio/tts/presentation/widgets/tts_audio_player_widget.dart';
 import 'package:parrokit/features/content-studio/tts/data/repositories/tts_voice_cache.dart';
 import 'package:parrokit/features/content-studio/tts/domain/models/tts_elevenlabs_models.dart';
+import 'package:parrokit/features/content-studio/tts/presentation/voice_choice_store.dart';
 import 'package:parrokit/features/content-studio/tts/presentation/widgets/tts_elevenlabs_model_selection_sheet.dart';
 import 'package:parrokit/features/content-studio/tts/presentation/widgets/tts_elevenlabs_voice_selection_sheet.dart';
 import 'package:parrokit/features/content-studio/tts/presentation/widgets/tts_language_selection_sheet.dart';
@@ -69,19 +75,76 @@ class _TtsScreenContent extends StatefulWidget {
 class _TtsScreenContentState extends State<_TtsScreenContent> {
   late final TextEditingController _textController;
 
+  /// 쓰던 글을 남긴다(안드로이드 점검 221번).
+  late final WriteDraftKeeper _keeper;
+
+  late final TtsProvider _tts;
+  late final String _accountId;
+
+  /// 목소리를 기억해 둔 음성.
+  String? _rememberedFor;
+
   @override
   void initState() {
     super.initState();
     _textController = TextEditingController();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        context.read<TtsProvider>().fetchAvailableVoices();
-      }
-    });
+    _tts = context.read<TtsProvider>();
+    _accountId = context.read<UserProvider?>()?.currentUser?.id ?? '';
+    // 글만 남기면 고른 목소리와 만든 음성이 사라져, 같은 소리를 패롯을 들여
+    // 다시 만들게 됐다(12-26).
+    _keeper = WriteDraftKeeper(
+      kind: 'voice',
+      accountId: _accountId,
+      read: () => _textController.text.trim().isEmpty
+          ? null
+          : {
+              'text': _textController.text,
+              'choices': _tts.choices,
+              'made': _tts.generatedFilePath,
+            },
+      restore: _restoreDraft,
+    );
+    _tts.addListener(_rememberVoice);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openLastVoice());
+  }
+
+  /// 지난번에 쓴 목소리로 열고, 그 언어의 목소리 목록을 받는다.
+  Future<void> _openLastVoice() async {
+    final saved = await loadVoiceChoices(_accountId);
+    if (!mounted) return;
+    if (saved != null && !_tts.choicesTouched) _tts.applyChoices(saved);
+    await _tts.fetchAvailableVoices();
+  }
+
+  void _restoreDraft(Map<String, dynamic> draft) {
+    if (!mounted) return;
+    final language = _tts.language;
+    _tts.updateText(draft['text'] as String);
+    if (draft['choices'] case final Map<String, dynamic> choices) {
+      _tts.applyChoices(choices);
+      if (_tts.language != language) unawaited(_tts.fetchAvailableVoices());
+    }
+    if (draft['made'] case final String path) {
+      // 폰이 임시 파일을 치웠으면 글과 목소리만 돌려준다.
+      final file = File(path);
+      if (!file.existsSync() || file.lengthSync() == 0) return;
+      _rememberedFor = path;
+      _tts.restoreGenerated(path);
+    }
+  }
+
+  /// 음성을 만들었으면 그 목소리를 기억한다. 고르기만 한 것은 남기지 않는다.
+  void _rememberVoice() {
+    final made = _tts.generatedFilePath;
+    if (made == null || made == _rememberedFor) return;
+    _rememberedFor = made;
+    unawaited(saveVoiceChoices(_accountId, _tts.choices));
   }
 
   @override
   void dispose() {
+    _tts.removeListener(_rememberVoice);
+    _keeper.dispose();
     _textController.dispose();
     super.dispose();
   }
@@ -143,7 +206,8 @@ class _TtsScreenContentState extends State<_TtsScreenContent> {
         () =>
             mounted &&
             (_textController.text.trim().isNotEmpty ||
-                provider.generatedFilePath != null));
+                provider.generatedFilePath != null),
+        onDiscard: _keeper.finish);
 
     if (_textController.text != provider.text) {
       final newText = provider.text;
@@ -173,8 +237,12 @@ class _TtsScreenContentState extends State<_TtsScreenContent> {
               title: '읽을 글',
               trailing: Text(
                 '${provider.text.length} / $maxTtsTextLength',
+                key: const ValueKey('tts-length'),
                 style: theme.textTheme.labelMedium?.copyWith(
-                  color: mutedText,
+                  // 긴 글을 붙여 넣으면 한도에서 잘린다. 다 찼으면 알아보게.
+                  color: provider.text.length >= maxTtsTextLength
+                      ? theme.colorScheme.error
+                      : mutedText,
                 ),
               ),
               child: TextField(
@@ -183,13 +251,19 @@ class _TtsScreenContentState extends State<_TtsScreenContent> {
                 maxLines: 10,
                 maxLength: maxTtsTextLength,
                 onChanged: (val) => _onTextChanged(val, provider),
-                decoration: const InputDecoration(
-                  hintText: '예: 오늘 배울 표현은 “Could you give me a hand?”예요.',
+                decoration: InputDecoration(
+                  // 고른 언어의 문장으로 보여 준다. 전에는 영어 목소리를 골라
+                  // 둔 채 한국어 문장을 예로 들었다(12-26).
+                  hintText: '예: '
+                      '${getLanguageByTtsCode(provider.language).previewText}',
                   alignLabelWithHint: true,
                   counterText: '',
                 ),
               ),
             ),
+            // ElevenLabs·Gemini는 글을 보고 읽는다. 구글만 언어를 따른다.
+            if (provider.providerType == TtsProviderType.google)
+              _LanguageChips(provider: provider),
             const SizedBox(height: AppSpacing.lg),
             TtsProviderSelector(
               selectedType: provider.providerType,
@@ -315,21 +389,16 @@ class _TtsScreenContentState extends State<_TtsScreenContent> {
                           TtsOptionRow(
                             icon: Icons.record_voice_over_rounded,
                             title: '목소리',
-                            value: provider.voiceId.isEmpty
-                                // 구글 쪽과 같은 말로(5차 412).
-                                ? '기본 목소리'
-                                : (TtsVoiceCache()
-                                        .elevenLabsVoices
-                                        ?.firstWhere(
-                                          (v) => v.id == provider.voiceId,
-                                          orElse: () => TtsElevenLabsVoice(
-                                              id: provider.voiceId,
-                                              name: provider.voiceId,
-                                              category: '',
-                                              language: ''),
-                                        )
-                                        .name ??
-                                    provider.voiceId),
+                            // 안 골랐어도 목록을 받았으면 실제로 읽을 목소리의
+                            // 이름을 적는다. 목록을 아직 못 받은 채 옛 id를 그대로
+                            // 보여 주지 않는다(12-26).
+                            value: TtsVoiceCache()
+                                    .chosen(provider.voiceId)
+                                    ?.shortName ??
+                                (provider.voiceId.isEmpty
+                                    // 구글 쪽과 같은 말로(5차 412).
+                                    ? '기본 목소리'
+                                    : '고른 목소리'),
                             accentColor: context.tokens.secondary,
                             onTap: () => _showElevenLabsVoiceSelectionSheet(
                                 context, provider),
@@ -411,7 +480,7 @@ class _TtsScreenContentState extends State<_TtsScreenContent> {
                           const SizedBox(height: AppSpacing.md),
                           TtsOptionRow(
                             icon: Icons.record_voice_over_rounded,
-                            title: '목소리 에이전트',
+                            title: '목소리',
                             value: geminiVoices
                                 .firstWhere(
                                   (v) =>
@@ -472,9 +541,13 @@ class _TtsScreenContentState extends State<_TtsScreenContent> {
                                 size: 18, color: theme.colorScheme.primary),
                             const SizedBox(width: AppSpacing.xs),
                             Text(
-                              '예상 ${provider.estimatedCost} 패롯',
+                              // 적기 전에는 '예상 0 패롯'이라 얼마가 드는지
+                              // 알 수 없었다(12-26).
+                              provider.text.isEmpty
+                                  ? '${provider.charsPerParrot}자에 1 패롯'
+                                  : '예상 ${provider.estimatedCost} 패롯',
                               style: theme.textTheme.titleSmall?.copyWith(
-                                color: theme.colorScheme.primary,
+                                color: context.tokens.primary,
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
@@ -613,7 +686,8 @@ class _TtsScreenContentState extends State<_TtsScreenContent> {
                             }
                           } catch (e) {
                             if (context.mounted) {
-                              showToast(saveFailedMessage);
+                              showToast(userErrorMessage(e,
+                                  fallback: saveFailedMessage));
                             }
                           }
                         },
@@ -645,6 +719,41 @@ class _TtsScreenContentState extends State<_TtsScreenContent> {
   }
 }
 
+/// 적은 글이 고른 언어와 다르면 그 언어로 바꾸는 단추(12-26).
+///
+/// 언어가 영어인 채 한국어 글로 만들면 패롯은 들고 못 쓸 소리가 나왔다. 문장
+/// 추가의 '일본어로 바꾸기'와 같은 것이고, 여기는 한국어도 읽는다.
+class _LanguageChips extends StatelessWidget {
+  const _LanguageChips({required this.provider});
+
+  final TtsProvider provider;
+
+  @override
+  Widget build(BuildContext context) {
+    final languages =
+        ttsLanguagesFor(provider.text, ttsCode: provider.language);
+    if (languages.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.sm),
+      child: Wrap(
+        spacing: AppSpacing.sm,
+        children: [
+          for (final language in languages)
+            ActionChip(
+              key: ValueKey('tts-language-${language.mlKitCode}'),
+              avatar: const Icon(Icons.language_rounded),
+              label: Text('${language.name}로 바꾸기'),
+              onPressed: () {
+                provider.updateLanguage(language.ttsCode);
+                provider.fetchAvailableVoices();
+              },
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// 자주 바꾸지 않는 설정을 접어 둔다(5차 411, 사용자 요청).
 ///
 /// 전에는 속도·높낮이·안정성·유사도·스타일·부스트가 모두 펼쳐져 있어서,
@@ -665,11 +774,15 @@ class _MoreOptions extends StatelessWidget {
         tilePadding: EdgeInsets.zero,
         childrenPadding: const EdgeInsets.only(top: AppSpacing.sm),
         expandedCrossAxisAlignment: CrossAxisAlignment.start,
-        title: Text(
-          '자세한 설정',
-          style: theme.textTheme.bodyMedium?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: context.tokens.textSecondary,
+        // 접고 펴는 줄은 단추라고 적어 줘야 아이폰의 화면 읽기가 단추로 읽는다.
+        title: Semantics(
+          button: true,
+          child: Text(
+            '자세한 설정',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: context.tokens.textSecondary,
+            ),
           ),
         ),
         children: children,

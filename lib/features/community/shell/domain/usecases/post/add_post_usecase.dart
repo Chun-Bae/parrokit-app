@@ -25,6 +25,10 @@ class AddPostUseCase {
     List<VoteOption>? voteOptions,
     DateTime? voteEndTime,
     void Function(int current, int total, double progress)? onImageProgress,
+
+    /// 글 id. 답을 못 받아 다시 올릴 때 같은 값을 주면 같은 글이 된다. 비우면
+    /// 새로 만든다.
+    String? postId,
   }) async {
     PostValidator.validateForCreate(
       title: title,
@@ -33,18 +37,18 @@ class AddPostUseCase {
       tags: tags,
     );
 
-    final String postId = _repository.generatePostId();
+    final String newPostId = postId ?? _repository.generatePostId();
 
     final uploadedUrls = await uploadPostImages(
       _imageService,
       imageFiles,
       userId: authorId,
-      postId: postId,
+      postId: newPostId,
       onProgress: onImageProgress,
     );
 
     final newPost = Post(
-      id: postId,
+      id: newPostId,
       postType: postType,
       category: category,
       title: title,

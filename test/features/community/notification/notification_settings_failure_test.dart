@@ -127,6 +127,23 @@ void main() {
     await settle(tester);
   }
 
+  // 끊긴 채 둘을 잇달아 누르면 앞의 실패가 뒤에 누른 것까지 되돌리고, 뒤의
+  // 실패가 앞에 누른 것을 켜진 채로 남겼다(손님 눈 목록 31 '후2').
+  testWidgets('잇달아 누른 둘이 다 실패하면 둘 다 저장된 값으로 돌아온다', (tester) async {
+    await open(tester);
+    final gate = repo.gate = Completer<void>();
+    repo.saveFailure = Exception('network');
+    await toggle(tester, 'pref-post-comment');
+    await toggle(tester, 'pref-vote-end');
+    expect(switchValue(tester, 'pref-post-comment'), isFalse);
+    expect(switchValue(tester, 'pref-vote-end'), isFalse);
+    gate.complete();
+    await settle(tester);
+    expect(switchValue(tester, 'pref-post-comment'), isTrue);
+    expect(switchValue(tester, 'pref-vote-end'), isTrue);
+    await tester.pump(const Duration(seconds: 5));
+  });
+
   group('못 불러왔을 때', () {
     testWidgets('도는 표시 대신 그렇게 알리고, 다시 시도하면 설정이 나온다', (tester) async {
       repo

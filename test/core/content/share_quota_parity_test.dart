@@ -66,7 +66,10 @@ void main() {
   test('날짜 칸을 같은 식으로 만든다', () {
     final day = squish('lib/core/content/kst_day.dart');
     expect(repo, contains('.doc(kstDayKey(now))'));
-    expect(day, contains("const Duration(hours: 9)"));
+    // 9시간은 이름 붙인 값 하나로 두고 날짜 글이 그것을 더한다(12-24 — 한도가
+    // 돌아오는 때를 다른 나라 시각으로 적는 셈도 같은 값을 쓴다).
+    expect(day, contains('const Duration kstOffset = Duration(hours: 9);'));
+    expect(day, contains('now.toUtc().add(kstOffset)'));
     expect(day, contains(r"'${kst.year}-${kst.month}-${kst.day}'"));
 
     expect(rules, contains("duration.value(9, 'h')"));

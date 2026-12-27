@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:parrokit/core/app/router/app_router.dart';
 import 'package:parrokit/core/app/router/broken_link_screen.dart';
+import 'package:parrokit/core/shared/widgets/second_tap_guard.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/features/collection/clip/player/presentation/clip_player_screen.dart';
 import 'package:parrokit/features/community/activity/presentation/activity_screen.dart';
@@ -75,6 +76,12 @@ void main() {
     final player = build(context, AppRoutes.clipsPlay, '/clips/play?clipId=7')
         as ClipPlayerScreen;
     expect(player.clipId, 7);
+    expect(player.initialIndex, isNull, reason: '보던 자리에서 잇는다');
+    // 쇼츠에서 '연습'을 누르면 보던 줄에서 연다(12-26).
+    final line =
+        build(context, AppRoutes.clipsPlay, '/clips/play?clipId=7&segment=23')
+            as ClipPlayerScreen;
+    expect(line.initialIndex, 23);
   });
 
   testWidgets('클립 고치기는 id와 폴더 이름을 넘긴다', (tester) async {
@@ -145,5 +152,17 @@ void main() {
     expect(auth.redirect!(context, state(AppRoutes.authPath)),
         AppRoutes.signInFullPath);
     expect(auth.redirect!(context, state(AppRoutes.signInFullPath)), isNull);
+  });
+
+  // 하나라도 빠지면 그 내비게이터에 뜨는 창은 단추를 두 번 누를 때 바로 닫힌다
+  // (손님 눈 목록 24 '버2', 12-25).
+  test('내비게이터마다 두 번 누르기를 막는 눈이 붙어 있다', () {
+    expect(router.routerDelegate.builder.observers,
+        contains(isA<SecondTapObserver>()));
+    final shells = router.configuration.routes.whereType<ShellRoute>();
+    expect(shells, isNotEmpty);
+    for (final shell in shells) {
+      expect(shell.observers, contains(isA<SecondTapObserver>()));
+    }
   });
 }

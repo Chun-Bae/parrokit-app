@@ -13,14 +13,15 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  // 줄바꿈은 코드 정리 도구가 바꾸므로 빈칸을 다 떼고 본다.
   final source = File(
     'lib/features/settings/more/presentation/profile_edit_screen.dart',
-  ).readAsStringSync();
+  ).readAsStringSync().replaceAll(RegExp(r'\s'), '');
 
   test('옛 사진 지우기는 기다리지 않는다', () {
     expect(
       source.contains(
-        'unawaited(UserFileStorage.instance.deleteQuietly(url: previousPhotoUrl))',
+        'unawaited(UserFileStorage.instance.deleteQuietly(url:previousPhotoUrl))',
       ),
       isTrue,
     );
@@ -28,6 +29,10 @@ void main() {
 
   test('새 사진 올리기는 기다린다', () {
     // 올리기까지 띄워 보내면 주소 없이 저장된다.
-    expect(source.contains('await UserFileStorage.instance.uploadFile('), isTrue);
+    // 찍은 곳을 뺀 사진으로 올린다(손님 눈 목록 43 '커3', 12-27).
+    expect(
+        source.contains('awaitwithCleanPhoto(file,(photo)=>'
+            'UserFileStorage.instance.uploadFile(photo,'),
+        isTrue);
   });
 }

@@ -4,8 +4,8 @@
 // 돌지 않았다. 틀리면 뜻을 고쳤는데 낱말이 바뀌거나, 고친 것이 다시 열면 사라진다.
 //
 // - 언어·낱말·뜻·발음·유의어·예문을 고치면 **그 칸만** 바뀐다 / 지우기는 문서를 지운다
-// - **지금 동작(결함 후보)**: 예문을 모두 지워도 예전 칸(`example`·`exampleTranslation`)이 남아,
-//   다시 읽으면 지운 첫 예문이 되살아난다(`parseWordExamples`가 빈 목록이면 예전 칸으로 돌아간다)
+// - 예문을 모두 지우면 예전 칸(`example`·`exampleTranslation`)도 비고, 다시 읽어도 없다. 예전 칸만
+//   남은 문서(고치기 전에 지운 단어)도 되살아나지 않는다
 //
 // 실행: flutter test test/core/content/word_cloud_store_setters_test.dart
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
@@ -73,12 +73,19 @@ void main() {
         ['An apple a day.', 'Apples are red.']);
   });
 
-  test('지금 동작(결함 후보): 예문을 모두 지우면 예전 칸의 첫 예문이 되살아난다', () async {
+  test('예문을 모두 지우면 다시 읽어도 되살아나지 않는다', () async {
     await cloud.setExamples(id, const []);
     final data = await doc();
     expect(data['examples'], isEmpty);
-    expect(data['example'], 'I like apples.', reason: '예전 칸은 그대로 남는다');
-    expect((await loaded()).examples.map((e) => e.text), ['I like apples.']);
+    expect(data['example'], '', reason: '예전 칸도 비운다');
+    expect(data['exampleTranslation'], '');
+    expect((await loaded()).examples, isEmpty);
+  });
+
+  test('예전 칸만 남은 단어도 지운 예문이 되살아나지 않는다', () async {
+    await fs.collection('words').doc(id).update({'examples': <Object>[]});
+    expect((await doc())['example'], 'I like apples.');
+    expect((await loaded()).examples, isEmpty);
   });
 
   test('지우기는 문서를 지운다', () async {

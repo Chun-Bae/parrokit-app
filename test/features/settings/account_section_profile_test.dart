@@ -35,8 +35,9 @@ void main() {
     final router = GoRouter(routes: [
       GoRoute(
         path: '/',
-        builder: (_, __) =>
-            Scaffold(body: AccountSection(emailVerified: () => true)),
+        builder: (_, __) => Scaffold(
+            body: AccountSection(
+                emailVerified: () => true, socialName: () => null)),
         routes: [
           GoRoute(
             path: AppRoutes.profileEditPath,

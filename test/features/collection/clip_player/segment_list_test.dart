@@ -7,6 +7,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:parrokit/core/app/config/app_config.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/data/local/app_database.dart';
 import 'package:parrokit/features/collection/clip/player/presentation/clip_time_format.dart';
@@ -66,6 +67,16 @@ void main() {
       .widget<Icon>(find.descendant(
           of: row(original), matching: find.byIcon(Icons.play_arrow_rounded)))
       .color;
+
+  testWidgets("'발음 보기'를 끄면 발음 줄이 없다", (tester) async {
+    addTearDown(() => AppConfig.showPronunciation.value = true);
+    await open(tester);
+    expect(find.text('굿 모닝'), findsOneWidget);
+    AppConfig.showPronunciation.value = false;
+    await tester.pump();
+    expect(find.text('굿 모닝'), findsNothing);
+    expect(find.text('좋은 아침이에요.'), findsOneWidget);
+  });
 
   testWidgets('구간마다 번호·시각·원문이 보이고, 발음·해석은 적은 것만 보인다', (tester) async {
     await open(tester);
@@ -138,5 +149,114 @@ void main() {
     await open(tester, segments: const []);
 
     expect(find.byType(ListTile), findsNothing);
+  });
+
+  // 줄이 열 개만 돼도 재생이 화면 밖 줄로 내려가, 손으로 밀며 쫓아가야 했다
+  // (손님 눈 목록 28 '초2', 12-26).
+  group('재생이 넘어가면 지금 줄이 보이게 따라간다', () {
+    final many = [
+      for (var i = 0; i < 60; i++)
+        Segment(
+            id: i,
+            clipId: 1,
+            startMs: i * 1000,
+            endMs: i * 1000 + 900,
+            original: 'Line ${i + 1}',
+            pron: '',
+            // 줄마다 높이가 다르다.
+            trans: i % 3 == 0 ? '긴 해석 ' * 20 : '해석'),
+    ];
+
+    Future<ValueNotifier<int>> play(WidgetTester tester,
+        {int from = 0, bool screenReader = false}) async {
+      final current = ValueNotifier(from);
+      addTearDown(current.dispose);
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: MediaQuery(
+          data: MediaQueryData(accessibleNavigation: screenReader),
+          child: Scaffold(
+            body: SingleChildScrollView(
+              key: const ValueKey('page'),
+              child: Column(children: [
+                const SizedBox(height: 280, child: Text('영상')),
+                SizedBox(
+                  height: 300,
+                  child: ValueListenableBuilder(
+                    valueListenable: current,
+                    builder: (_, now, __) => SegmentList(
+                      segments: many,
+                      currentIndex: now,
+                      onTapItem: (i) => current.value = i,
+                    ),
+                  ),
+                ),
+              ]),
+            ),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      return current;
+    }
+
+    /// 그 줄이 목록 안에 다 보이는지.
+    bool shown(WidgetTester tester, int index) {
+      final line = find.widgetWithText(ListTile, 'Line ${index + 1}');
+      if (line.evaluate().isEmpty) return false;
+      final list = tester.getRect(find.byType(SegmentList));
+      final rect = tester.getRect(line);
+      return rect.top >= list.top - 1 && rect.bottom <= list.bottom + 1;
+    }
+
+    testWidgets('다음 줄로, 먼 줄로, 처음으로 가도 보인다', (tester) async {
+      final current = await play(tester);
+      for (final to in [1, 2, 3, 4, 40, 59, 0, 30]) {
+        current.value = to;
+        await tester.pumpAndSettle();
+        expect(shown(tester, to), isTrue, reason: '${to + 1}째 줄');
+      }
+      // 목록만 움직인다. 바깥까지 밀면 짧은 창에서 영상이 사라진다.
+      expect(tester.getTopLeft(find.text('영상')).dy, 0);
+    });
+
+    testWidgets('가운데 줄부터 열려도 보인다', (tester) async {
+      await play(tester, from: 35);
+      expect(shown(tester, 35), isTrue);
+    });
+
+    testWidgets('손으로 밀어 찾는 동안은 기다렸다가 따라간다', (tester) async {
+      final current = await play(tester);
+      await tester.drag(find.byType(SegmentList), const Offset(0, -1500));
+      await tester.pumpAndSettle();
+      expect(shown(tester, 0), isFalse);
+      current.value = 1;
+      await tester.pumpAndSettle();
+      expect(shown(tester, 1), isFalse, reason: '찾는 중에 끌고 가지 않는다');
+      await tester.pump(SegmentList.holdAfterTouch);
+      await tester.pumpAndSettle();
+      expect(shown(tester, 1), isTrue);
+    });
+
+    testWidgets('찾던 줄을 누르면 거기서부터 바로 따라간다', (tester) async {
+      final current = await play(tester);
+      await tester.drag(find.byType(SegmentList), const Offset(0, -1500));
+      await tester.pumpAndSettle();
+      final picked =
+          [for (var i = 0; i < 60; i++) i].firstWhere((i) => shown(tester, i));
+      await tester.tap(find.text('Line ${picked + 1}'));
+      await tester.pumpAndSettle();
+      expect(current.value, picked);
+      current.value = picked + 5;
+      await tester.pumpAndSettle();
+      expect(shown(tester, picked + 5), isTrue);
+    });
+
+    testWidgets('화면 읽기를 쓰면 저절로 움직이지 않는다', (tester) async {
+      final current = await play(tester, screenReader: true);
+      current.value = 30;
+      await tester.pumpAndSettle();
+      expect(shown(tester, 0), isTrue);
+    });
   });
 }

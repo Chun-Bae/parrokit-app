@@ -27,8 +27,7 @@ class _Repo extends Fake implements CommunityNotificationRepository {
   bool deleteFails = true;
   int deleteCalls = 0;
 
-  final _stream =
-      StreamController<List<CommunityNotificationItem>>.broadcast();
+  final _stream = StreamController<List<CommunityNotificationItem>>.broadcast();
 
   @override
   Future<List<CommunityNotificationItem>> fetchNotifications(String userId) =>
@@ -78,6 +77,8 @@ class _Messaging extends Fake implements FirebaseMessagingService {
   Future<void> syncUserToken(String userId) async {}
   @override
   Future<void> clearUserToken(String userId) async {}
+  @override
+  Future<void> requestPermission() async {}
   @override
   void dispose() {}
 }
@@ -142,6 +143,25 @@ void main() {
     // 지운 것이 아니니 '지웠어요'도 띄우지 않는다. `context.mounted && deleted`를
     // `||`로 바꿔도 통과했다(정리 잡 반복 671).
     expect(find.text('알림을 지웠어요.'), findsNothing);
+  });
+
+  // 하나만 지우려면 줄을 밀어야만 했다(손님 눈 목록 32 '으2').
+  testWidgets('밀지 않고 단추를 눌러도 그 알림 하나만 지운다', (tester) async {
+    final repo = _Repo([_item('n1'), _item('n2')])..deleteFails = false;
+    final vm = _provider(repo);
+    addTearDown(vm.dispose);
+    vm.syncUser('u1');
+    await vm.activate();
+    await tester.pumpAndSettle();
+
+    await _pumpList(tester, vm);
+    await tester.tap(find.byKey(const ValueKey('delete-notification-n1')));
+    await tester.pumpAndSettle();
+
+    expect(repo.deleteCalls, 1);
+    expect(find.text('알림 n1'), findsNothing);
+    expect(find.text('알림 n2'), findsOneWidget);
+    expect(find.text('알림을 지웠어요.'), findsOneWidget);
   });
 
   testWidgets('지워지면 목록에서 사라진다', (tester) async {

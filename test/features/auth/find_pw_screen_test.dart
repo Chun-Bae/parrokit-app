@@ -58,6 +58,7 @@ class _User extends ChangeNotifier implements UserProvider {
 void main() {
   late _User user;
   late GoRouter router;
+  String? cameBackWith;
 
   setUp(() => user = _User());
 
@@ -69,7 +70,8 @@ void main() {
         builder: (context, state) => Scaffold(
           body: Center(
             child: TextButton(
-              onPressed: () => context.push('/find-pw'),
+              onPressed: () async =>
+                  cameBackWith = await context.push<String>('/find-pw'),
               child: const Text('로그인 화면'),
             ),
           ),
@@ -137,14 +139,48 @@ void main() {
       expect(user.sent, ['parrot@example.com']);
     });
 
-    testWidgets('보냈다고 알리고 로그인 화면으로 돌아간다', (tester) async {
+    // 전에는 잠깐 뜨는 알림만 남기고 로그인 화면으로 돌아갔다. 서버는 가입하지
+    // 않은 이메일에도 '보냈다'고 답해서, 오지 않는 메일을 기다렸다(12-26).
+    testWidgets('화면에 남아 안 올 수 있는 까닭을 적고, 로그인하러 갈 수 있다', (tester) async {
       await open(tester);
       await submit(tester, 'parrot@example.com');
       await tester.pumpAndSettle();
 
       expect(find.text(resetMailSentMessage), findsOneWidget);
+      expect(find.text(resetMailMissingHint), findsOneWidget);
+      expect(find.text('메일 전송'), findsNothing);
+
+      await tester.tap(find.text('로그인하러 가기'));
+      await tester.pumpAndSettle();
       expect(find.byType(FindPwScreen), findsNothing);
-      expect(find.text('로그인 화면'), findsOneWidget);
+      expect(cameBackWith, 'parrot@example.com');
+    });
+
+    testWidgets('다시 보낼 수 있고, 이메일을 고치면 새로 보내는 화면이 된다', (tester) async {
+      await open(tester);
+      await submit(tester, 'parrot@example.com');
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('메일 다시 보내기'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(user.sent, ['parrot@example.com', 'parrot@example.com']);
+      expect(find.text(resetMailSentAgainMessage), findsOneWidget);
+
+      await tester.enterText(find.byType(TextFormField), 'other@example.com');
+      await tester.pump();
+      expect(find.text(resetMailMissingHint), findsNothing);
+      expect(find.widgetWithText(ElevatedButton, '메일 전송'), findsOneWidget);
+    });
+
+    testWidgets('로그인 화면에서 적던 이메일이 들어 있다', (tester) async {
+      await tester.pumpWidget(ChangeNotifierProvider<UserProvider>.value(
+        value: user,
+        child: MaterialApp(
+            theme: AppTheme.light,
+            home: const FindPwScreen(initialEmail: 'me@x.com')),
+      ));
+      expect(find.text('me@x.com'), findsOneWidget);
     });
   });
 

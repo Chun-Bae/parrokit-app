@@ -58,6 +58,9 @@ abstract class ClipRepository {
   /// '이 문장이 나오는 클립' 검색에 쓴다.
   Future<List<Clip>> getAllVisibleClips();
 
+  /// [clip]이 지금 계정에서 보이는지. 다른 계정이 서버에 둔 것은 안 보인다.
+  Future<bool> isClipVisible(Clip clip);
+
   /// 특정 저장위치의 모든 클립(콜렉션 소속 여부 무관)을 반환합니다.
   /// "모든 클립" 가상 뷰에서 사용합니다.
   Future<List<Clip>> getVisibleClipsForStorageMode(String storageMode);

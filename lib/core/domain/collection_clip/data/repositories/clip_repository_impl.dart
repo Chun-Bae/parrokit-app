@@ -10,6 +10,9 @@
 // Core > Collection Media > Data > Repositories
 // ============================================================================
 
+import 'package:parrokit/core/domain/collection_clip/data/utils/missing_clip_file.dart';
+import 'package:parrokit/core/content/cloud_write.dart';
+import 'package:parrokit/core/domain/collection_clip/data/utils/clip_content.dart';
 import 'package:parrokit/core/domain/collection_clip/data/utils/clip_row_deletion.dart';
 import 'package:parrokit/core/domain/collection_clip/data/utils/clip_tagging.dart';
 import 'package:parrokit/core/domain/collection_clip/data/utils/collection_pruning.dart';
@@ -65,6 +68,10 @@ class ClipRepositoryImpl implements ClipRepository {
   Future<List<Clip>> getAllVisibleClips() => sourceRefDatasource.visibleClips();
 
   @override
+  Future<bool> isClipVisible(Clip clip) =>
+      sourceRefDatasource.isClipVisible(clip);
+
+  @override
   Future<List<Clip>> getVisibleClipsForCollections(
     List<int> collectionIds,
   ) async {
@@ -109,10 +116,13 @@ class ClipRepositoryImpl implements ClipRepository {
           ..orderBy([(s) => OrderingTerm.asc(s.startMs)]))
         .get();
 
-    final abs = await fileSyncDatasource.ensurePlayableClipFile(clip);
-    final clipAbs = clip.copyWith(filePath: abs);
-
-    return ClipView(clip: clipAbs, segments: segments);
+    ClipView viewAt(String path) =>
+        ClipView(clip: clip.copyWith(filePath: path), segments: segments);
+    try {
+      return viewAt(await fileSyncDatasource.ensurePlayableClipFile(clip));
+    } on MissingClipFileError catch (e) {
+      throw MissingClipFileError(e.path, view: viewAt(e.path));
+    }
   }
 
   @override
@@ -284,13 +294,13 @@ class ClipRepositoryImpl implements ClipRepository {
     required List<String>? tags,
     String? storageMode,
   }) async {
-    // 이전 collectionId 확보
     final prevClip = await (db.select(db.clips)
           ..where((c) => c.id.equals(clipId)))
         .getSingle();
-    final oldCollectionId = prevClip.collectionId;
 
+    var changes = const <String, Object>{};
     await db.transaction(() async {
+      final before = await ClipContent.onDevice(db, clipId);
       // 새 컬렉션 결정 (클립의 현재 storageMode에 맞는 콜렉션으로 스코프)
       final newCollectionId =
           await _collectionIdFor(collectionName, prevClip.storageMode);
@@ -302,7 +312,8 @@ class ClipRepositoryImpl implements ClipRepository {
         videoPath: keepsFile
             ? (prevClip.sourceFilePath ?? prevClip.filePath)
             : filePath,
-        existingThumbnailPath: prevClip.thumbnailFilePath,
+        // 영상을 바꿨으면 표지도 새로 만든다. 전에는 예전 영상의 그림이 남았다.
+        existingThumbnailPath: keepsFile ? prevClip.thumbnailFilePath : null,
       );
       final storageBytes =
           keepsFile ? null : await ClipPathUtils.fileSizeFor(filePath);
@@ -336,11 +347,35 @@ class ClipRepositoryImpl implements ClipRepository {
           await attachTagToClip(db, clipId, name);
         }
       }
-    });
 
-    // 이전 컬렉션 고아 정리 (트랜잭션 밖에서, 원격 문서도 함께 정리)
-    if (oldCollectionId != null) {
-      await _pruneCollectionIfEmpty(oldCollectionId);
+      final after = await ClipContent.onDevice(db, clipId);
+      if (before != null && after != null) changes = after.changesFrom(before);
+    });
+    if (prevClip.storageMode == ClipStorageConstants.storageModeServer) {
+      await _sendToServer(prevClip, changes);
+    }
+
+    // 마지막 클립을 다른 폴더로 옮겨도 폴더는 남긴다. 전에는 말없이 함께 지워,
+    // 폴더를 정리하던 사람의 빈 폴더가 사라졌다(손님 눈 목록 38 '헤2'). 빈 폴더는
+    // '새 폴더'로도 만들 수 있고, 폴더 메뉴에서 직접 지운다.
+  }
+
+  /// 고친 칸을 서버의 클립 문서에도 적는다. 인터넷이 없으면 이어질 때 올라간다.
+  ///
+  /// 못 적어도 고치기는 이미 끝났으니 던지지 않는다. 다음에 서버 목록을 받을 때
+  /// 다른 것을 알아보고 다시 보낸다(`pullServerClips`).
+  Future<void> _sendToServer(Clip clip, Map<String, Object> changes) async {
+    if (changes.isEmpty) return;
+    try {
+      final ref = await sourceRefDatasource.getCurrentClipSourceRef(clip);
+      if (ref == null) return;
+      await settleCloudWrite(firestoreMetadataDatasource.updateLibraryClipDoc(
+        firestoreMetadataDatasource.libraryClipDocRef(
+            ref.ownerKey, ref.remoteDocId),
+        changes,
+      ));
+    } catch (e) {
+      AppLogger.w('[ClipRepository] 고친 것을 서버에 못 적음 clipId=${clip.id}: $e');
     }
   }
 

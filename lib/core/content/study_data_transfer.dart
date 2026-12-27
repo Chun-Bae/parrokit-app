@@ -9,8 +9,12 @@
 
 import 'dart:convert';
 
+import 'package:parrokit/core/content/sentence_topic_label.dart';
+import 'package:parrokit/core/content/default_conversation_sentences.dart';
 import 'package:parrokit/core/content/my_sentence_store.dart';
 import 'package:parrokit/core/content/my_word_store.dart';
+import 'package:parrokit/core/content/pasted_text.dart';
+import 'package:parrokit/core/content/sentence_cloud_store.dart';
 
 /// 백업 안의 공부 자료 파일 이름.
 const String studyDataFileName = 'study.json';
@@ -22,10 +26,14 @@ const int studyDataVersion = 1;
 typedef StudyRestoreCount = ({int sentences, int words});
 
 /// 내 문장·단어를 백업에 담을 글로 만든다.
+///
+/// [ids]면 id도 적는다. 백업은 연습 기록을 함께 담는데 기록이 id에 묶여 있어,
+/// 새로 들어온 문장·단어에 그 기록을 이어 주려면 있어야 한다([studyIdMap]).
 Future<String> exportStudyData(
   String accountId, {
   bool sentences = true,
   bool words = true,
+  bool ids = false,
 }) async {
   final sentenceList = sentences ? await MySentenceStore.load(accountId) : [];
   final wordList = words ? await MyWordStore.load(accountId) : [];
@@ -35,17 +43,25 @@ Future<String> exportStudyData(
     'sentences': [
       for (final s in sentenceList)
         {
+          if (ids) 'id': s.id,
           'language': s.language,
           'text': s.text,
           'translation': s.translation,
           'pronunciation': s.pronunciation,
           'topic': s.topic,
           'author': s.author,
+          // 남의 공개 문장을 저장한 것이면 누구 것인지도. 안 적으면 불러온 뒤
+          // 내가 만든 문장이 되어 내 이름으로 다시 공유할 수 있었다.
+          if (s.authorId.isNotEmpty && s.authorId != accountId) ...{
+            SentenceCloudStore.authorIdField: s.authorId,
+            if (s.sourceSharedId.isNotEmpty) 'sourceSharedId': s.sourceSharedId,
+          },
         },
     ],
     'words': [
       for (final w in wordList)
         {
+          if (ids) 'id': w.id,
           'language': w.language,
           'word': w.word,
           'meaning': w.meaning,
@@ -69,7 +85,8 @@ Future<String> exportStudyData(
 /// 전에는 못 읽어도 0을 돌려줘서, 엉뚱한 파일을 골랐을 때도 '새로 들어온
 /// 문장과 단어는 없어요.'가 떴다. 사용자 눈에는 **이미 다 들어 있는 파일**을
 /// 고른 것과 똑같이 보인다. 그래서 잘못 골랐다는 것을 모르고 넘어간다.
-const String studyFileUnreadableMessage = '이 파일에서 문장과 단어를 찾지 못했어요. 내보내기로 만든 파일이 맞는지 봐 주세요.';
+const String studyFileUnreadableMessage =
+    '이 파일에서 문장과 단어를 찾지 못했어요. 내보내기로 만든 파일이 맞는지 봐 주세요.';
 
 /// 백업에서 읽은 글을 내 문장·단어로 되돌린다. 이미 있는 것은 건너뛴다.
 ///
@@ -98,41 +115,47 @@ Future<StudyRestoreCount> importStudyData(
     throw Exception(studyFileUnreadableMessage);
   }
 
+  // 하나씩 넣지 않고 모아서 한 번에 넣는다. 하나씩 넣으면 그때마다 가진 것을
+  // 서버에서 모두 다시 읽는다(손님 눈 목록 3 '더', 12-24).
   var addedSentences = 0;
   if (sentences) {
+    final items = <DefaultConversationSentence>[];
     for (final item in (data['sentences'] as List? ?? const [])) {
       if (item is! Map) continue;
       final text = (item['text'] as String? ?? '').trim();
       final language = (item['language'] as String? ?? '').trim();
       if (text.isEmpty || language.isEmpty) continue;
-      final ok = await MySentenceStore.add(
-        accountId,
+      items.add(DefaultConversationSentence(
+        id: '',
         language: language,
         text: text,
         translation: item['translation'] as String? ?? '',
         pronunciation: item['pronunciation'] as String? ?? '',
         topic: item['topic'] as String? ?? '내 문장',
         author: item['author'] as String? ?? '',
-      );
-      if (ok) addedSentences++;
+        authorId: item[SentenceCloudStore.authorIdField] as String? ?? '',
+        sourceSharedId: item['sourceSharedId'] as String? ?? '',
+      ));
     }
+    addedSentences = await MySentenceStore.addMany(accountId, items);
   }
 
   var addedWords = 0;
   if (words) {
+    final drafts = <MyWord>[];
     for (final item in (data['words'] as List? ?? const [])) {
       if (item is! Map) continue;
       final word = (item['word'] as String? ?? '').trim();
       final language = (item['language'] as String? ?? '').trim();
       if (word.isEmpty || language.isEmpty) continue;
-      final result = await MyWordStore.add(
-        accountId,
+      drafts.add(MyWord(
+        id: '',
         language: language,
         word: word,
         meaning: item['meaning'] as String? ?? '',
         // 예전 파일에는 이 칸이 없다. 없으면 빈 값으로 둔다.
         pronunciation: item['pronunciation'] as String? ?? '',
-        topic: item['topic'] as String? ?? '내 단어',
+        topic: item['topic'] as String? ?? myOwnWordTopic,
         synonyms: [
           for (final s in (item['synonyms'] as List? ?? const []))
             if (s is String) s,
@@ -145,20 +168,75 @@ Future<StudyRestoreCount> importStudyData(
                 translation: e['translation'] as String? ?? '',
               ),
         ],
-      );
-      // savedOnDevice도 들어온 것이다. 서버에 못 올렸을 뿐(규칙 배포 전이거나
-      // 오프라인) 단어는 이 기기에 저장돼 '내 단어'에 보인다. 전에는 added만
-      // 세서, 단어가 멀쩡히 들어왔는데도 '새로 들어온 문장과 단어는 없어요'라고
-      // 알렸다(5차).
-      if (result != WordAddResult.duplicate) addedWords++;
+      ));
     }
+    // 서버에 못 올려 이 기기에만 남은 것도 들어온 것이다(규칙 배포 전이거나
+    // 오프라인). 전에는 그것을 안 세서, 단어가 멀쩡히 들어왔는데도 '새로 들어온
+    // 문장과 단어는 없어요'라고 알렸다(5차).
+    addedWords = await MyWordStore.addMany(accountId, drafts);
   }
 
   return (sentences: addedSentences, words: addedWords);
 }
 
+/// 백업에 적힌 문장·단어 id를 지금 이 계정에서 같은 문장·단어가 가진 id로
+/// 잇는 표. id가 그대로면 넣지 않는다. [importStudyData] 뒤에 부른다.
+///
+/// 서버에 다시 넣은 문장은 id가 새로 생긴다. 그대로 두면 연습 기록은 옛 id에
+/// 남고 문장은 처음 보는 것처럼 친밀도 0이었다(손님 눈 목록 29 '루2', 12-26).
+Future<Map<String, String>> studyIdMap(
+  String accountId,
+  String source, {
+  bool sentences = true,
+  bool words = true,
+}) async {
+  try {
+    final data = jsonDecode(source);
+    if (data is! Map) return const {};
+    String keyOf(Object? language, String text) => '$language|$text';
+    String wordOf(String word) =>
+        clipToLength(word.trim(), wordMaxLength).toLowerCase();
+
+    final map = <String, String>{};
+    void match(Object? list, String field, String Function(String) tidy,
+        Map<String, String> now) {
+      final alive = now.values.toSet();
+      for (final item in (list as List? ?? const [])) {
+        if (item case {'id': final String id} when !alive.contains(id)) {
+          final to =
+              now[keyOf(item['language'], tidy(item[field] as String? ?? ''))];
+          if (to != null) map[id] = to;
+        }
+      }
+    }
+
+    if (sentences) {
+      match(data['sentences'], 'text', tidyPastedText, {
+        for (final s in await MySentenceStore.load(accountId))
+          keyOf(s.language, tidyPastedText(s.text)): s.id,
+      });
+    }
+    if (words) {
+      match(data['words'], 'word', wordOf, {
+        for (final w in await MyWordStore.load(accountId))
+          keyOf(w.language, wordOf(w.word)): w.id,
+      });
+    }
+    return map;
+  } catch (_) {
+    return const {};
+  }
+}
+
 /// 백업에 든 것을 사람 말로 적는다('문장 12개 · 단어 3개').
-String studyRestoreSummary(StudyRestoreCount count) {
+///
+/// [levelLeft]는 다른 계정의 백업이라 레벨을 두고 왔을 때다.
+String studyRestoreSummary(StudyRestoreCount count, {bool levelLeft = false}) {
+  final summary = _studyRestoreCounts(count);
+  return levelLeft ? '$summary 레벨은 계정마다 따로예요.' : summary;
+}
+
+String _studyRestoreCounts(StudyRestoreCount count) {
   final parts = <String>[
     if (count.sentences > 0) '문장 ${count.sentences}개',
     if (count.words > 0) '단어 ${count.words}개',

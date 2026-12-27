@@ -113,8 +113,8 @@ void main() {
       final id = MyWordStore.idFor('영어', 'apple');
 
       await rename(id, 'a' * (wordMaxLength + 30));
-      expect((await MyWordStore.load('guest')).single.word.length,
-          wordMaxLength);
+      expect(
+          (await MyWordStore.load('guest')).single.word.length, wordMaxLength);
     });
 
     test('낱말과 나머지를 한 번에 저장한다', () async {
@@ -129,7 +129,9 @@ void main() {
         meaning: ' 사과 ',
         pronunciation: ' 애플 ',
         synonyms: const ['fruit'],
-        examples: const [WordExample(text: 'An apple a day', translation: '하루 사과 하나')],
+        examples: const [
+          WordExample(text: 'An apple a day', translation: '하루 사과 하나')
+        ],
       );
       expect(result, WordEditResult.saved);
 
@@ -165,8 +167,7 @@ void main() {
     // 반복 71이 언어를 고칠 수 있게 만든 뒤로, **id가 품은 언어와 실제
     // language가 어긋날 수 있다.** 반복 70의 id 겹침 가드는 '그 언어의
     // 낱말'만 보고 있어서 어긋난 낱말을 그냥 지나갔다(반복 92에서 찾았다).
-    test('언어를 옮긴 뒤 옛 언어에 그 낱말을 다시 넣어도 id가 겹치지 않는다',
-        () async {
+    test('언어를 옮긴 뒤 옛 언어에 그 낱말을 다시 넣어도 id가 겹치지 않는다', () async {
       await MyWordStore.add('guest', language: '영어', word: 'aple');
       final id = MyWordStore.idFor('영어', 'aple');
 
@@ -226,8 +227,8 @@ void main() {
       await MyWordStore.add('guest', language: '영어', word: 'apple');
       final id = MyWordStore.idFor('영어', 'apple');
 
-      expect(await rename(id, 'apple', language: '일본어'),
-          WordEditResult.duplicate);
+      expect(
+          await rename(id, 'apple', language: '일본어'), WordEditResult.duplicate);
       // 막혔으면 그대로 영어에 남는다.
       expect((await MyWordStore.loadFor('guest', '영어')).single.word, 'apple');
     });
@@ -264,12 +265,15 @@ void main() {
           .replaceAll(RegExp(r'\s+'), ' ');
       expect(source, contains("'pronunciation': word.pronunciation"),
           reason: '추가할 때 발음을 올리지 않는다');
-      expect(source,
-          contains("pronunciation: doc.data()['pronunciation'] as String? ?? ''"),
+      expect(
+          source,
+          contains(
+              "pronunciation: doc.data()['pronunciation'] as String? ?? ''"),
           reason: '읽을 때 발음을 읽지 않는다');
       expect(source, contains("_words.doc(id).update({'word': word})"),
           reason: '낱말을 고치는 길이 없다');
-      expect(source, contains("_words.doc(id).update({languageField: language})"),
+      expect(
+          source, contains("_words.doc(id).update({languageField: language})"),
           reason: '언어를 고치는 길이 없다');
     });
   });
@@ -295,7 +299,9 @@ void main() {
       expect(call, isNot(contains('widget.word.language')));
       // 이미 있는 낱말은 다시 눌러도 안 된다. 저장 실패와 같은 말을 쓰면
       // 사용자가 계속 누른다.
-      expect(sheet, contains('WordEditResult.duplicate'));
+      expect(sheet, contains('wordEditFailedText(result)'));
+      expect(wordEditFailedText(WordEditResult.duplicate),
+          isNot(wordEditFailedText(WordEditResult.failed)));
     });
 
     // 영어 목소리로 일본어를 읽으면 엉뚱하게 들린다. 상세가 고친 언어를

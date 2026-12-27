@@ -112,28 +112,31 @@ class _ShortsPageControlSectionState extends State<ShortsPageControlSection> {
                       : SliderComponentShape.noThumb,
                   overlayShape: SliderComponentShape.noOverlay,
                 ),
-                child: Slider(
-                  value: uiProgress.isNaN ? 0.0 : uiProgress,
-                  // 화면 읽기가 '34%'라고만 읽던 것을 시각으로 읽어 준다.
-                  semanticFormatterCallback: (value) =>
-                      '${clipPlayClock((value * totalMs).round(), totalMs: totalMs)}'
-                      ' / ${clipPlayClock(totalMs, totalMs: totalMs)}',
-                  onChangeStart: (_) {
-                    setState(() => _isDragging = true);
-                    widget.onDragStart();
-                  },
-                  onChanged: (v) {
-                    setState(() => _dragProgress = v);
-                  },
-                  onChangeEnd: (v) async {
-                    await widget.onSeek(v);
-                    if (!mounted) return;
-                    setState(() {
-                      _isDragging = false;
-                      _dragProgress = null;
-                    });
-                    widget.onDragEnd();
-                  },
+                child: Semantics(
+                  label: '재생 위치',
+                  child: Slider(
+                    value: uiProgress.isNaN ? 0.0 : uiProgress,
+                    // 화면 읽기가 '34%'라고만 읽던 것을 시각으로 읽어 준다.
+                    semanticFormatterCallback: (value) =>
+                        '${clipPlayClock((value * totalMs).round(), totalMs: totalMs)}'
+                        ' / ${clipPlayClock(totalMs, totalMs: totalMs)}',
+                    onChangeStart: (_) {
+                      setState(() => _isDragging = true);
+                      widget.onDragStart();
+                    },
+                    onChanged: (v) {
+                      setState(() => _dragProgress = v);
+                    },
+                    onChangeEnd: (v) async {
+                      await widget.onSeek(v);
+                      if (!mounted) return;
+                      setState(() {
+                        _isDragging = false;
+                        _dragProgress = null;
+                      });
+                      widget.onDragEnd();
+                    },
+                  ),
                 ),
               ),
             ],

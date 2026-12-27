@@ -1,4 +1,5 @@
 // lib/data/models/comment.dart
+import 'package:parrokit/core/content/kst_day.dart';
 import 'package:parrokit/data/models/post.dart';
 
 /// 지운 댓글 자리에 **서버에 적어 두는** 글.
@@ -131,15 +132,15 @@ class Comment {
       'likeCount': likeCount,
       'status': status,
       'isAccepted': isAccepted,
-      'createdAt': createdAt?.toIso8601String(),
-      'updatedAt': updatedAt?.toIso8601String(),
+      'createdAt': createdAt == null ? null : kstStamp(createdAt!),
+      'updatedAt': updatedAt == null ? null : kstStamp(updatedAt!),
     };
   }
 
   static DateTime? _parseDateTime(dynamic value) {
     if (value == null) return null;
     if (value is DateTime) return value;
-    if (value is String) return DateTime.tryParse(value);
+    if (value is String) return parseKstStamp(value);
     if (value is num) return DateTime.fromMillisecondsSinceEpoch(value.toInt());
     return null;
   }

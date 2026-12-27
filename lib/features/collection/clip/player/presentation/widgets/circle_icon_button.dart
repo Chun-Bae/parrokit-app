@@ -46,6 +46,11 @@ class CircleIconButton extends StatelessWidget {
       ),
     );
 
-    return tooltip == null ? btn : Tooltip(message: tooltip!, child: btn);
+    // '재생' 같은 이름만 읽히고 단추라는 말이 빠졌다(손님 눈 목록 42 '러3',
+    // 12-27 아이폰 시뮬레이터).
+    return Semantics(
+      button: true,
+      child: tooltip == null ? btn : Tooltip(message: tooltip!, child: btn),
+    );
   }
 }

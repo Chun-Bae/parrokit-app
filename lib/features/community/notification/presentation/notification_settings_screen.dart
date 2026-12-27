@@ -77,6 +77,12 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
       widget.repository ?? NotificationPrefsRepository();
 
   NotificationPrefs? _prefs;
+
+  /// 서버에 저장된 값. 저장이 안 되면 이것으로 되돌린다.
+  NotificationPrefs? _saved;
+
+  /// 마지막에 누른 것. 앞서 누른 것의 결과가 늦게 와도 화면을 바꾸지 않는다.
+  int _turn = 0;
   bool _loadFailed = false;
   bool? _osAllowed;
   String? _uid;
@@ -115,7 +121,7 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
     setState(() => _loadFailed = false);
     try {
       final prefs = await _repository.load(uid);
-      if (mounted) setState(() => _prefs = prefs);
+      if (mounted) setState(() => _saved = _prefs = prefs);
     } catch (e, st) {
       AppLogger.e('알림 설정 불러오기 실패', error: e, stackTrace: st);
       if (mounted) setState(() => _loadFailed = true);
@@ -136,13 +142,16 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
     final uid = _uid;
     final previous = _prefs;
     if (uid == null || previous == null || next == previous) return;
+    final turn = ++_turn;
     setState(() => _prefs = next);
     try {
       await _repository.save(uid, next);
+      _saved = next;
     } catch (e, st) {
       AppLogger.e('알림 설정 저장 실패', error: e, stackTrace: st);
-      if (!mounted) return;
-      setState(() => _prefs = previous);
+      // 그 뒤에 또 눌렀으면 그 저장에 이번 것도 들어 있다. 결과는 거기서 말한다.
+      if (!mounted || turn != _turn) return;
+      setState(() => _prefs = _saved);
       showToast(userErrorMessage(e, fallback: settingsSaveFailedMessage));
     }
   }

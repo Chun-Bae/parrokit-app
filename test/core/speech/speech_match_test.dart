@@ -44,4 +44,25 @@ void main() {
     expect(speechMatchScore('', 'hello'), 0);
     expect(speechMatchScore('?!', 'hello'), 0);
   });
+
+  // 음성 인식은 'café'를 'cafe'로도 적는다. 'Café?'를 바르게 말해도 75점이라
+  // 통과하지 못했다(손님 눈 목록 47 '후3', 12-27).
+  test('악센트는 가리지 않는다', () {
+    for (final (target, heard) in [
+      ('Café?', 'cafe'),
+      ('cafe', 'Café'),
+      ('Cafe\u0301?', 'cafe'), // e 뒤에 표를 따로 붙인 é
+      ('He sent his résumé.', 'he sent his resume'),
+      (
+        'My naïve fiancé ordered jalapeños.',
+        'my naive fiance ordered jalapenos'
+      ),
+    ]) {
+      final match = matchSpeech(target, heard, locale: 'en_US');
+      expect(match.score, 1, reason: '$target / $heard');
+      expect(match.said, everyElement(isTrue), reason: target);
+    }
+    // 가나의 탁점은 다른 소리다.
+    expect(speechMatchScore('が', 'か', locale: 'ja'), 0);
+  });
 }

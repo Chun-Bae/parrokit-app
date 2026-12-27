@@ -1,3 +1,4 @@
+import 'package:parrokit/core/shared/utils/photo_metadata.dart';
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
 import 'package:parrokit/core/shared/utils/user_error_message.dart';
 import 'dart:async';
@@ -89,6 +90,13 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
       return;
     }
 
+    // 쓸 수 없는 글자가 든 이름은 서버에 묻지 않는다(손님 눈 목록 31 '느2').
+    final problem = nicknameProblem(nickname);
+    if (problem != null) {
+      showToast(problem);
+      return;
+    }
+
     setState(() => _isCheckingDuplicate = true);
     try {
       final isAvailable =
@@ -144,11 +152,15 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                 finalPhotoUrl.startsWith('file://'))) {
           final file = File(finalPhotoUrl);
           // 파일명에 타임스탬프를 붙여 중복 방지 (확장자는 편의상 jpg 처리, 원한다면 추출 로직 추가 가능)
-          final uploaded = await UserFileStorage.instance.uploadFile(
+          // 찍은 곳은 빼고 올린다. 프로필 사진은 커뮤니티에서 누구나 본다.
+          final uploaded = await withCleanPhoto(
             file,
-            path:
-                'users/${currentUser!.id}/profile_${DateTime.now().millisecondsSinceEpoch}.jpg',
-            contentType: 'image/jpeg',
+            (photo) => UserFileStorage.instance.uploadFile(
+              photo,
+              path:
+                  'users/${currentUser!.id}/profile_${DateTime.now().millisecondsSinceEpoch}.jpg',
+              contentType: 'image/jpeg',
+            ),
           );
           finalPhotoUrl = uploaded.url;
         }
@@ -167,8 +179,10 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
         // (5차 511). 결과는 화면에 쓰이지 않고 deleteQuietly는 던지지도
         // 않으니, 띄워 두고 저장을 끝낸다.
         final previousPhotoUrl = currentUser?.photoUrl;
-        if (previousPhotoUrl != null && previousPhotoUrl.startsWith('https://')) {
-          unawaited(UserFileStorage.instance.deleteQuietly(url: previousPhotoUrl));
+        if (previousPhotoUrl != null &&
+            previousPhotoUrl.startsWith('https://')) {
+          unawaited(
+              UserFileStorage.instance.deleteQuietly(url: previousPhotoUrl));
         }
       }
 
@@ -250,7 +264,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                     style: context.texts.titleMedium.copyWith(
                         color: !canSave
                             ? cs.onSurface.withValues(alpha: 0.3)
-                            : cs.primary),
+                            : context.tokens.primary),
                   ),
           ),
           const SizedBox(width: 8),
@@ -259,7 +273,9 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
       body: Stack(
         children: [
           SafeArea(
-            child: Padding(
+            // 자판이 뜨거나 폰을 눕히면 다 안 들어간다. 전에는 밀리지 않아
+            // 닉네임 칸이 잘렸다(12-25).
+            child: SingleChildScrollView(
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

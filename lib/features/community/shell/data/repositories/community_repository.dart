@@ -1,8 +1,13 @@
+import 'package:parrokit/core/content/kst_day.dart';
+import 'package:parrokit/core/shared/utils/server_clock.dart';
 import 'package:parrokit/features/community/shell/data/community_collections.dart';
+import 'package:parrokit/core/shared/utils/firestore_write_now.dart';
 import 'package:parrokit/core/shared/utils/remote_call_timeout.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
+import 'package:parrokit/core/shared/utils/list_query.dart';
+import 'package:parrokit/core/shared/utils/network_error.dart';
 import 'package:parrokit/data/models/comment.dart';
 import 'package:parrokit/data/models/post.dart';
 import 'package:parrokit/data/models/user.dart';
@@ -37,6 +42,27 @@ class CommunityRepository
   @override
   FirebaseFunctions get _functions =>
       _functionsOverride ?? FirebaseFunctions.instance;
+
+  /// 글·댓글을 서버에 바로 적는다. 닿지 못하면 실패로 끝난다.
+  ///
+  /// `set`·`update`·배치는 인터넷이 없으면 기기에 쌓아 두고, 다시 이어질 때까지
+  /// 끝나지 않는다. 그래서 끊긴 채 글을 올리면 '글을 올리는 중이에요…' 창이 닫을
+  /// 길 없이 떠 있었고, 앱을 끄고 다시 쓴 글이 두 번 올라갈 수 있었다(손님 눈
+  /// 목록 30 '푸2', 12-26). 트랜잭션은 쌓아 두지 않는다.
+  ///
+  /// [on]은 있어야 하는 문서다. 그 사이 지워졌으면 적지 않고 던진다.
+  @override
+  Future<void> _writeNow(
+    void Function(Transaction transaction) write, {
+    DocumentReference? on,
+  }) =>
+      _firestore.transactNow((transaction) async {
+        if (on != null && !(await transaction.get(on)).exists) {
+          throw StateError('${on.path} 문서가 없습니다.');
+        }
+        write(transaction);
+      });
+
   final Map<String, String> _authorNicknameCache = {};
 
   /// 글쓴이들의 지금 닉네임. 공개 프로필(`profiles/{uid}`)에서 읽는다.

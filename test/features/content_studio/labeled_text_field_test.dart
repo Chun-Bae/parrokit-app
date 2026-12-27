@@ -133,4 +133,30 @@ void main() {
     expect(tester.getTopLeft(find.byType(TextField)).dy,
         greaterThan(tester.getBottomLeft(find.text('이름')).dy - 0.01));
   });
+
+  // 지우기 단추가 사이에 있어, 자판의 '다음'이 그리로 가면 자판이 닫힌다.
+  testWidgets("자판의 '다음'은 지우기를 건너 다음 글칸으로 간다", (tester) async {
+    final original = _Ctl('hi'), ko = _Ctl();
+    addTearDown(original.dispose);
+    addTearDown(ko.dispose);
+    await pump(
+        tester,
+        Column(children: [
+          LabeledTextField(
+              label: '원문',
+              hint: '원문 적기',
+              controller: original,
+              clearable: true,
+              horizontal: true,
+              hasNext: true),
+          LabeledTextField(
+              label: '해석', hint: '해석 적기', controller: ko, horizontal: true),
+        ]));
+    await tester.tap(find.byType(TextField).first);
+    await tester.pump();
+    await tester.testTextInput.receiveAction(TextInputAction.next);
+    await tester.pump();
+    final focused = tester.widgetList<EditableText>(find.byType(EditableText));
+    expect(focused.map((e) => e.focusNode.hasFocus), [false, true]);
+  });
 }

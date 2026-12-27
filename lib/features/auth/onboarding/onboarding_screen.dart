@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import 'package:parrokit/core/app/router/app_routes.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
+import 'package:parrokit/core/shared/utils/user_error_message.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/core/shared/utils/nickname_rule.dart';
@@ -78,8 +80,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       context.go('/');
     } catch (e) {
       if (!mounted) return;
-      showToast(nicknameSaveFailedMessage);
+      // 그 사이 남이 가져갔거나 인터넷이 끊겼으면 그렇게 말한다.
+      showToast(userErrorMessage(e, fallback: nicknameSaveFailedMessage));
     }
+  }
+
+  /// 쓰던 계정이 따로 있는데 다른 단추를 누른 사람이 돌아갈 길. 전에는 이
+  /// 화면에 뒤로 갈 길이 없어, 닉네임을 새로 만들어 빈 앱에 들어가야만
+  /// 로그아웃할 수 있었다(손님 눈 목록 37 '에2', 12-26).
+  Future<void> _useOtherAccount() async {
+    await context.read<UserProvider>().signOut();
+    if (mounted) context.go(AppRoutes.signInFullPath);
   }
 
   @override
@@ -225,6 +236,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                               style: context.texts.titleMedium
                                   .copyWith(color: Colors.white),
                             ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextButton(
+                    onPressed: _isLoading ? null : _useOtherAccount,
+                    style:
+                        TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                    child: Text(
+                      '다른 계정으로 로그인',
+                      style: context.texts.labelMedium
+                          .copyWith(color: context.tokens.primary),
                     ),
                   ),
                 ],

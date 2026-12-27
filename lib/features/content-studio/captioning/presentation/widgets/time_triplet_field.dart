@@ -65,7 +65,19 @@ class _TimeTripletFieldState extends State<TimeTripletField> {
     if (oldWidget.target != widget.target) {
       oldWidget.target.removeListener(_targetListener);
       widget.target.addListener(_targetListener);
-      _syncFromTarget();
+      // 치던 칸도 새 구간의 숫자로 바꾼다. 전에는 초를 치다가 다른 구간을
+      // 누르면 앞 구간의 초가 남아, 칸을 나갈 때 새 구간의 시각을 덮었다(손님
+      // 눈 목록 32 '츠2', 12-26).
+      final typing = _mFn.hasFocus || _sFn.hasFocus || _msFn.hasFocus;
+      final p = _fromMMSsMs(widget.target.text);
+      _setIfDiff(_mCtl, _pad2(p.m));
+      _setIfDiff(_sCtl, _pad2(p.s));
+      _setIfDiff(_msCtl, _pad3(p.ms));
+      if (typing) {
+        // 치던 구간은 그 구간대로 앞뒤와 맞춘다.
+        WidgetsBinding.instance
+            .addPostFrameCallback((_) => oldWidget.onCommitted?.call());
+      }
     }
   }
 
@@ -156,35 +168,43 @@ class _TimeTripletFieldState extends State<TimeTripletField> {
     required String label,
     required String hint,
     required int maxLen,
+    FocusNode? next,
     double width = 72,
   }) {
     ColorScheme cs = Theme.of(context).colorScheme;
     return SizedBox(
       width: widget.compact ? width * 0.7 : width,
-      child: TextField(
-        controller: ctl,
-        focusNode: fn,
-        keyboardType: TextInputType.number,
-        inputFormatters: [
-          FilteringTextInputFormatter.digitsOnly,
-          LengthLimitingTextInputFormatter(maxLen),
-        ],
-        onChanged: (_) => _syncToTarget(),
-        // 타이핑 중 실시간 동기화
-        onEditingComplete: _syncToTarget,
-        // 키보드 완료
-        onSubmitted: (_) => _syncToTarget(),
-        // 제출(엔터)
-        onTapOutside: (_) => _syncToTarget(),
-        // 필드 밖 탭
-        decoration: _dec(label, hint, cs),
-        textInputAction: TextInputAction.next,
-        textAlign: TextAlign.center,
-        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-          fontWeight: FontWeight.w700,
-          fontFeatures: const [FontFeature.tabularFigures()],
-        ),
-      ),
+      child: Semantics(
+          // 좁은 꼴은 칸에 이름이 없다. 시작의 분인지 끝의 초인지 화면 읽기로 말한다.
+          label: widget.compact ? '${widget.label} $label' : null,
+          child: TextField(
+            controller: ctl,
+            focusNode: fn,
+            keyboardType: TextInputType.number,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(maxLen),
+            ],
+            onChanged: (_) => _syncToTarget(),
+            // 타이핑 중 실시간 동기화
+            // 자판의 '다음'은 분 → 초 → 밀리초로 간다. 전에는 눌러도 아무 일이 없었다.
+            onEditingComplete: () {
+              _syncToTarget();
+              next != null ? next.requestFocus() : fn.unfocus();
+            },
+            onSubmitted: (_) => _syncToTarget(),
+            // 제출(엔터)
+            onTapOutside: (_) => _syncToTarget(),
+            // 필드 밖 탭
+            decoration: _dec(label, hint, cs),
+            textInputAction:
+                next != null ? TextInputAction.next : TextInputAction.done,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          )),
     );
   }
 
@@ -211,14 +231,24 @@ class _TimeTripletFieldState extends State<TimeTripletField> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 _numField(_mCtl,
-                    fn: _mFn, label: '분', hint: '00', maxLen: 2, width: 64),
+                    fn: _mFn,
+                    next: _sFn,
+                    label: '분',
+                    hint: '00',
+                    maxLen: 2,
+                    width: 64),
                 SizedBox(width: widget.compact ? 2 : 8),
-                const Text(':'),
+                const ExcludeSemantics(child: Text(':')),
                 SizedBox(width: widget.compact ? 2 : 8),
                 _numField(_sCtl,
-                    fn: _sFn, label: '초', hint: '00', maxLen: 2, width: 64),
+                    fn: _sFn,
+                    next: _msFn,
+                    label: '초',
+                    hint: '00',
+                    maxLen: 2,
+                    width: 64),
                 SizedBox(width: widget.compact ? 2 : 8),
-                const Text('.'),
+                const ExcludeSemantics(child: Text('.')),
                 SizedBox(width: widget.compact ? 2 : 8),
                 _numField(_msCtl,
                     fn: _msFn, label: '밀리초', hint: '000', maxLen: 3, width: 84),

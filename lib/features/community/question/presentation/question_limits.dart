@@ -35,3 +35,20 @@ const int questionMinDeadlineDays = 1;
 /// 마감 슬라이더의 눈금 수.
 int get questionDeadlineDivisions =>
     questionMaxDeadlineDays - questionMinDeadlineDays;
+
+/// 서버가 받는 제목·내용 글자 수. 넘기면 서버가 거절하는데, 전에는 '올리지
+/// 못했어요. 잠시 뒤 다시 해 주세요.'라고만 해서 몇 번을 눌러도 까닭을 알 수
+/// 없었다(손님 눈 목록 30 '푸2').
+const int questionMaxTitleLength = 200;
+const int questionMaxContentLength = 20000;
+
+/// 글자 수 때문에 못 올리는 까닭. 괜찮으면 null.
+String? questionLengthReason({required String title, required String content}) {
+  if (title.length > questionMaxTitleLength) {
+    return '제목은 $questionMaxTitleLength글자까지 쓸 수 있어요.';
+  }
+  if (content.length > questionMaxContentLength) {
+    return '내용은 $questionMaxContentLength글자까지 쓸 수 있어요.';
+  }
+  return null;
+}

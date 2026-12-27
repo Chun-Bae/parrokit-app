@@ -44,6 +44,13 @@ void main() {
         const SentenceAssistUnavailable().reason);
   });
 
+  test('글이 길면 몇 글자까지인지 적는다', () {
+    expect(
+        assistErrorNote(const SentenceAssistTooLong(80), fallback: fallback),
+        assistTooLongMessage(80));
+    expect(assistTooLongMessage(80), contains('80글자'));
+  });
+
   test('그 밖의 실패는 화면이 준 말을 적는다', () {
     expect(assistErrorNote(Exception('network'), fallback: fallback), fallback);
     expect(assistErrorNote('문자열도 온다', fallback: fallback), fallback);

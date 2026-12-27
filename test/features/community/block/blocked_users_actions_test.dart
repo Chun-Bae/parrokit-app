@@ -53,6 +53,9 @@ class _Blocks extends ChangeNotifier implements BlockProvider {
   bool _loading = false;
 
   @override
+  bool get loadFailed => false;
+
+  @override
   List<BlockedUser> get blockedUsers => list;
 
   @override

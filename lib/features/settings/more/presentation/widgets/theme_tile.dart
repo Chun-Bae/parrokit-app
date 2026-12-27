@@ -31,22 +31,28 @@ class ThemeTile extends StatelessWidget {
         const LeadingIcon(icon: Icons.dark_mode_outlined),
         // 아이콘과 글자 사이는 같은 칸의 다른 줄과 같게 둔다(5차).
         const SizedBox(width: AppSpacing.md),
-        Expanded(
-          child: Text(
-            '테마',
-            style:
-                context.texts.bodyLarge.copyWith(fontWeight: FontWeight.w700),
-          ),
+        Text(
+          '테마',
+          style: context.texts.bodyLarge.copyWith(fontWeight: FontWeight.w700),
         ),
         const SizedBox(width: AppSpacing.md),
-        SizedBox(
-          width: _controlWidth,
-          child: AppSegmentedTabs(
-            selectedIndex: _modes.indexOf(value),
-            onChanged: (index) => onChanged(_modes[index]),
-            segments: [
-              for (final label in _labels) AppSegment(label: label),
-            ],
+        // 글자 크기 줄과 같이 고르개가 남은 자리를 받는다. 전에는 고르개가 늘
+        // 240을 차지해, 폭 360 폰에서 글자를 키우면 '테마'가 두 줄로 쪼개졌다
+        // (안드로이드 점검 193번).
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: _controlWidth),
+              child: AppSegmentedTabs(
+                semanticLabel: '테마',
+                selectedIndex: _modes.indexOf(value),
+                onChanged: (index) => onChanged(_modes[index]),
+                segments: [
+                  for (final label in _labels) AppSegment(label: label),
+                ],
+              ),
+            ),
           ),
         ),
       ],

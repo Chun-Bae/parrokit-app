@@ -11,14 +11,15 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('dispose가 저장 중이 아닐 때만 스테이징 영상을 지운다', () {
+  test('dispose가 저장 중이거나 만들던 것을 남길 때는 스테이징 영상을 안 지운다', () {
     final source = File(
             'lib/features/content-studio/captioning/presentation/providers/captioning_provider.dart')
         .readAsStringSync();
     final at = source.indexOf('void dispose() {');
     expect(at, greaterThan(0));
     final body = source.substring(at, source.indexOf('\n  }', at));
-    expect(body, contains('if (!isSaving) discardStagedOnClose();'));
+    expect(
+        body, contains('discardStagedOnClose(keepPicked: isSaving || kept);'));
   });
 
   // 앱이 편집 중에 죽으면 닫을 때 지우는 길을 못 탄다. 오래된 것은 편집기를
@@ -30,6 +31,6 @@ void main() {
     final at = source.indexOf('void _init() {');
     expect(at, greaterThan(0));
     final body = source.substring(at, source.indexOf('\n  }', at));
-    expect(body, contains('unawaited(staging.sweepOld());'));
+    expect(body, contains('_swept = staging.sweepOld();'));
   });
 }

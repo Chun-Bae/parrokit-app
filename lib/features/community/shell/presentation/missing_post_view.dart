@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/core/shared/utils/korean_josa.dart';
 import 'package:parrokit/core/shared/widgets/app_empty_state.dart';
+import 'package:parrokit/core/shared/widgets/load_failed_state.dart';
 import 'package:parrokit/data/models/post.dart';
 
 /// 글 종류에 맞는 이름. 알림·목록에서 쓰는 말과 같게.
@@ -26,6 +27,9 @@ String missingPostTitle(String boardType) =>
     '${eulReul(missingPostWord(boardType))} 볼 수 없어요';
 
 const String missingPostDescription = '지워졌거나 비공개로 바뀌었어요.';
+
+/// 스크랩해 둔 글이나 옛 알림을 눌렀는데 차단한 사람이 쓴 글일 때.
+const String blockedPostDescription = '차단한 사람이 쓴 글이에요.';
 const String missingPostBackLabel = '뒤로 가기';
 
 /// 게시판·질문·투표 상세가 글을 못 찾았을 때 그리는 화면.
@@ -34,6 +38,8 @@ class MissingPostView extends StatelessWidget {
     super.key,
     required this.boardType,
     required this.appBarTitle,
+    this.onRetry,
+    this.blocked = false,
   });
 
   /// 'board' | 'question' | 'vote'
@@ -41,6 +47,13 @@ class MissingPostView extends StatelessWidget {
 
   /// 위 바에 쓰는 화면 이름('게시판'·'질문'·'투표').
   final String appBarTitle;
+
+  /// 인터넷이 끊겨 못 읽은 것이면 준다. 그때는 '지워졌다'고 하지 않는다. 전에는
+  /// 지하철 터널에서 알림을 누른 사람에게 글이 지워졌다고 했다(손님 눈 목록 28 '포2').
+  final VoidCallback? onRetry;
+
+  /// 차단한 사람이 쓴 글이라 안 보여 주는 것인지. 지워진 글이 아니다.
+  final bool blocked;
 
   @override
   Widget build(BuildContext context) {
@@ -62,14 +75,17 @@ class MissingPostView extends StatelessWidget {
               context.texts.titleMedium.copyWith(color: colorScheme.onSurface),
         ),
       ),
-      body: AppEmptyState(
-        key: const ValueKey('missing-post'),
-        icon: Icons.search_off_rounded,
-        title: missingPostTitle(boardType),
-        description: missingPostDescription,
-        actionLabel: missingPostBackLabel,
-        onAction: () => Navigator.maybePop(context),
-      ),
+      body: onRetry != null
+          ? LoadFailedState(offline: true, onRetry: onRetry!)
+          : AppEmptyState(
+              key: const ValueKey('missing-post'),
+              icon: blocked ? Icons.block_rounded : Icons.search_off_rounded,
+              title: missingPostTitle(boardType),
+              description:
+                  blocked ? blockedPostDescription : missingPostDescription,
+              actionLabel: missingPostBackLabel,
+              onAction: () => Navigator.maybePop(context),
+            ),
     );
   }
 }

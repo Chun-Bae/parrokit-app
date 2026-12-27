@@ -1,3 +1,5 @@
+import 'package:parrokit/core/shared/utils/write_whole_file.dart';
+import 'package:parrokit/core/shared/utils/user_error_message.dart';
 import 'package:parrokit/core/infrastructure/services/backup_file_name.dart';
 import 'package:parrokit/data/models/user.dart' show guestAccountId;
 // ============================================================================
@@ -157,6 +159,9 @@ class BackupService {
   /// 마지막 복원에서 들어온 문장·단어 수(화면에서 알려 줄 때 쓴다, 5차 345).
   StudyRestoreCount lastStudyRestore = (sentences: 0, words: 0);
 
+  /// 마지막 복원이 다른 계정의 백업이라 레벨을 두고 왔는지.
+  bool lastRestoreLeftLevel = false;
+
   /// 파일의 SHA256 해시 계산 (무결성 검증용).
   Future<String> _sha256OfFile(File f) async {
     if (!await f.exists()) return '';
@@ -243,15 +248,19 @@ class BackupService {
     // 문장·단어는 기기(또는 서버)에 따로 있어서 글로 만들어 함께 담는다(5차 345).
     final studyJson = parts.needsStudyFile
         ? await exportStudyData(accountId,
-            sentences: parts.sentences, words: parts.words)
+            sentences: parts.sentences, words: parts.words, ids: true)
         : null;
 
     // 진도는 문장을 담을 때 함께 담는다. 문장 없이 친밀도만 있어도
     // 쓸 데가 없다(5차 566).
     final progressJson = parts.needsStudyFile
         ? await exportProgress(
-            sentences: parts.sentences, words: parts.words)
+            sentences: parts.sentences,
+            words: parts.words,
+            accountId: accountId)
         : null;
+
+    final backupZip = File(backupZipPath);
 
     // compute()로 별도 Isolate에서 압축 실행
     await compute(
@@ -268,9 +277,12 @@ class BackupService {
         mediaRelativeDir: mediaRelativeDir,
         timestamp: ts.toIso8601String(),
       ),
-    );
-
-    final backupZip = File(backupZipPath);
+    ).catchError((Object error, StackTrace stack) async {
+      // 반쯤 만든 zip을 두면 꽉 찬 폰을 더 채운 채 다음 백업까지 남는다
+      // ('마3', 12-26).
+      await deleteFileQuietly(backupZip);
+      Error.throwWithStackTrace(error, stack);
+    });
 
     // 3단계: 파일 저장
     onProgress?.call(BackupProgress(state: BackupProgressState.saving));
@@ -286,7 +298,9 @@ class BackupService {
       } catch (_) {}
       // 스스로 닫은 것은 실패가 아니다(5차 362).
       if (saved == BackupSaveResult.cancelled) throw const BackupCancelled();
-      throw Exception('파일을 저장하지 못했어요.');
+      throw Exception(saved == BackupSaveResult.diskFull
+          ? diskFullMessage
+          : '파일을 저장하지 못했어요.');
     }
 
     return backupZip;
@@ -355,35 +369,37 @@ class BackupService {
     for (final filePath in params.filePaths) {
       if (filePath == params.dbPath) continue;
       final file = File(filePath);
+      final rel =
+          p.relative(filePath, from: params.mediaPath).replaceAll('\\', '/');
+      final inZip = p.join(params.mediaRelativeDir, rel).replaceAll('\\', '/');
 
+      // 같은 이름을 두 번 담지 않는다. manifest에 sha256이 둘 적히면
+      // 되돌릴 때 하나는 반드시 어긋나 전체가 막힌다(5차).
+      if (!addedPaths.add(inZip)) continue;
+
+      final Uint8List bytes;
       try {
-        final rel =
-            p.relative(filePath, from: params.mediaPath).replaceAll('\\', '/');
-        final inZip =
-            p.join(params.mediaRelativeDir, rel).replaceAll('\\', '/');
-
-        // 같은 이름을 두 번 담지 않는다. manifest에 sha256이 둘 적히면
-        // 되돌릴 때 하나는 반드시 어긋나 전체가 막힌다(5차).
-        if (!addedPaths.add(inZip)) continue;
-
         if (!file.existsSync()) continue;
-
         // 대용량 파일일 수 있지만, 확실한 저장을 위해 바이트로 읽음
-        final bytes = file.readAsBytesSync();
-        encoder.addArchiveFile(a.ArchiveFile(inZip, bytes.length, bytes));
-
-        // 실제로 담은 것만 적는다. 전에는 담기 실패한 파일도 manifest에
-        // 들어가서 복원이 "Missing file from archive"로 넘어졌다.
-        entries.add({
-          'path': inZip,
-          'sha256': sha256.convert(bytes).toString(),
-          'bytes': bytes.length,
-        });
+        bytes = file.readAsBytesSync();
       } catch (_) {
         // 미디어 파일 하나를 못 읽어도 나머지는 백업한다. manifest에 안 적으니
         // 복원할 때 없는 파일을 찾지 않는다.
         continue;
       }
+
+      // 쓰다 실패한 것은 넘기지 않는다. 전에는 읽기와 함께 넘겨서, 폰이 꽉 차
+      // 영상을 못 담았는데도 뒤의 작은 파일이 들어가면 백업이 '완료'될 수 있었다
+      // ('마3', 12-26).
+      encoder.addArchiveFile(a.ArchiveFile(inZip, bytes.length, bytes));
+
+      // 실제로 담은 것만 적는다. 전에는 담기 실패한 파일도 manifest에
+      // 들어가서 복원이 "Missing file from archive"로 넘어졌다.
+      entries.add({
+        'path': inZip,
+        'sha256': sha256.convert(bytes).toString(),
+        'bytes': bytes.length,
+      });
     }
 
     // 문장·단어 파일. 무결성 검사는 다른 파일과 같게 entries에 적는다.
@@ -461,8 +477,11 @@ class BackupService {
         );
         return BackupSaveResult.saved;
       }
-    } catch (_) {
-      return BackupSaveResult.failed;
+    } catch (e) {
+      AppLogger.w('[Backup] 저장 창에서 실패: $e');
+      return isDiskFullError(e)
+          ? BackupSaveResult.diskFull
+          : BackupSaveResult.failed;
     }
   }
 
@@ -484,6 +503,7 @@ class BackupService {
     // 되돌리기 뒤에 화면이 '문장 3개를 불러왔어요' 같은 지난번 숫자를 그대로
     // 보여 준다(5차).
     lastStudyRestore = (sentences: 0, words: 0);
+    lastRestoreLeftLevel = false;
 
     // 1단계: 파일 분석
     onProgress?.call(BackupProgress(state: BackupProgressState.analyzing));
@@ -636,13 +656,22 @@ class BackupService {
     }
 
     // 문장·단어 되돌리기. 파일 옮기기 전에 해 둔다(앱이 다시 켜지기 때문).
+    var idMap = const <String, String>{};
     if (restoring.needsStudyFile) {
       final studyFile = File(p.join(manifestDir.path, studyDataFileName));
       if (await studyFile.exists()) {
         try {
+          final source = await studyFile.readAsString();
           lastStudyRestore = await importStudyData(
             accountId,
-            await studyFile.readAsString(),
+            source,
+            sentences: restoring.sentences,
+            words: restoring.words,
+          );
+          // 새로 들어온 문장·단어의 id에 아래 진도를 잇는다.
+          idMap = await studyIdMap(
+            accountId,
+            source,
             sentences: restoring.sentences,
             words: restoring.words,
           );
@@ -657,11 +686,16 @@ class BackupService {
       final progressFile = File(p.join(manifestDir.path, progressDataFileName));
       if (await progressFile.exists()) {
         try {
+          final raw = await progressFile.readAsString();
           await importProgress(
-            await progressFile.readAsString(),
+            raw,
             sentences: restoring.sentences,
             words: restoring.words,
+            accountId: accountId,
+            idMap: idMap,
           );
+          lastRestoreLeftLevel =
+              restoring.sentences && progressLeavesLevel(raw, accountId);
         } catch (_) {
           // 진도를 못 읽어도 나머지 되돌리기는 이어 간다.
         }
@@ -685,6 +719,7 @@ class BackupService {
         await dbFileNow.copy(dbBackupPath);
       }
     } catch (_) {
+      if (dbBackupPath != null) await deleteFileQuietly(File(dbBackupPath));
       try {
         await _deleteDir(tmpDir);
       } catch (_) {}
@@ -765,7 +800,8 @@ class BackupService {
       if (dbBackupPath != null) {
         try {
           final bak = File(dbBackupPath);
-          if (await bak.exists()) await bak.copy(dbFileNow.path);
+          // 옮긴다. 베끼면 폰이 꽉 찼을 때 제자리 DB를 비운 채 멈춘다.
+          if (await bak.exists()) await bak.rename(dbFileNow.path);
         } catch (error) {
           AppLogger.e('[Backup] 되돌리기 실패 뒤 DB 복구도 실패', error: error);
         }

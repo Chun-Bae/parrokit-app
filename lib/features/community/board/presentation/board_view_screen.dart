@@ -1,5 +1,6 @@
 import 'package:parrokit/features/community/shared/presentation/comment_list_scroll.dart';
 import 'package:parrokit/features/community/shared/presentation/comment_submit.dart';
+import 'package:parrokit/core/shared/utils/short_screen.dart';
 import 'package:parrokit/core/shared/widgets/draft_pop_scope.dart';
 import 'package:flutter/material.dart';
 import 'package:parrokit/features/community/shell/presentation/utils/community_post_ui_utils.dart';
@@ -36,8 +37,7 @@ class BoardViewScreen extends StatefulWidget {
 }
 
 class _BoardViewScreenState extends State<BoardViewScreen>
-    with CommentListScroll<BoardViewScreen>,
-        CommentSubmit<BoardViewScreen> {
+    with CommentListScroll<BoardViewScreen>, CommentSubmit<BoardViewScreen> {
   final TextEditingController _commentController = TextEditingController();
   final FocusNode _commentFocusNode = FocusNode();
 
@@ -85,7 +85,6 @@ class _BoardViewScreenState extends State<BoardViewScreen>
     );
   }
 
-
   /// 댓글 옵션. 투표·질문과 **같은 시트**를 쓴다(6차 반복 93).
   ///
   /// 전에는 게시판만 제 핸들러에 따로 두었다(반복 96에 지웠다). 셋이 같은 다섯 가지를
@@ -129,8 +128,8 @@ class _BoardViewScreenState extends State<BoardViewScreen>
     final sendAccent = context.tokens.primary;
 
     final provider = context.watch<CommunityProvider>();
-    final liked = provider.isCurrentPostLiked;
-    final scrapped = provider.isCurrentPostScrapped;
+    final liked = provider.isPostLiked(widget.postId);
+    final scrapped = provider.isPostScrapped(widget.postId);
 
     // 지워졌거나 못 여는 글은 가짜 글로 그리지 않는다(5차). 전에는 제목이
     // 없는 글을 글처럼 보여 줘서 공감·스크랩·댓글칸이
@@ -138,7 +137,7 @@ class _BoardViewScreenState extends State<BoardViewScreen>
     final found = provider.posts.where((p) => p.id == widget.postId).toList();
     final post = found.isEmpty ? null : found.first;
 
-    final comments = provider.currentPostComments;
+    final comments = provider.commentsOf(widget.postId);
     if (_isFetchingDetails) {
       return Scaffold(
         backgroundColor: backgroundColor,
@@ -149,13 +148,25 @@ class _BoardViewScreenState extends State<BoardViewScreen>
     }
 
     if (post == null) {
-      return const MissingPostView(boardType: boardPostType, appBarTitle: '게시판');
+      return MissingPostView(
+        boardType: boardPostType,
+        appBarTitle: '게시판',
+        blocked: provider.isPostByBlocked(widget.postId),
+        onRetry: provider.postFailed
+            ? () => provider.retryPost(widget.postId,
+                userId: context.read<UserProvider>().currentUser?.id)
+            : null,
+      );
     }
 
     final currentUser = context.watch<UserProvider>().currentUser;
     final isMe = currentUser != null && post.authorId == currentUser.id;
     final cachedAuthor = provider.getCachedUser(post.authorId);
 
+    // 가로로 눕힌 폰에서 답글을 적을 때 머리줄·답글 줄·적는 칸이 자판 위에 다
+    // 들어가게 머리줄을 낮춘다(12-25).
+    final short = isShortScreen(context);
+    final density = short ? VisualDensity.compact : null;
     // 댓글을 적다 뒤로를 누르면 버릴지 묻는다(안드로이드 점검 139).
     final page = Scaffold(
       backgroundColor: backgroundColor,
@@ -164,11 +175,12 @@ class _BoardViewScreenState extends State<BoardViewScreen>
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(8, 10, 8, 0),
+              padding: EdgeInsets.fromLTRB(8, short ? 0 : 10, 8, 0),
               child: Row(
                 children: [
                   IconButton(
                     tooltip: '뒤로',
+                    visualDensity: density,
                     onPressed: () => Navigator.maybePop(context),
                     icon:
                         const Icon(Icons.arrow_back_ios_new_rounded, size: 24),
@@ -186,6 +198,7 @@ class _BoardViewScreenState extends State<BoardViewScreen>
                   // 있었고, 글자도 없어 무엇인지 알 수 없었다(원칙 3·5).
                   IconButton(
                     tooltip: '글 옵션',
+                    visualDensity: density,
                     onPressed: () => _showPostOptionsSheet(post),
                     icon: const Icon(Icons.more_vert_rounded, size: 24),
                   ),
@@ -251,8 +264,8 @@ class _BoardViewScreenState extends State<BoardViewScreen>
               ),
             ),
             BoardCommentInputBar(
-              replyingTo: provider.replyingTo,
-              onCancelReply: () => provider.setReplyingTo(null),
+              replyingTo: provider.replyingToIn(widget.postId),
+              onCancelReply: () => provider.setReplyingTo(widget.postId, null),
               controller: _commentController,
               focusNode: _commentFocusNode,
               onFocusInput: _focusCommentInput,
@@ -260,7 +273,7 @@ class _BoardViewScreenState extends State<BoardViewScreen>
               onSubmit: _submitComment,
               onBlocked: () => showToast(commentBlockedReason(
                     hasText: _canSubmitComment,
-                    replying: provider.replyingTo != null,
+                    replying: provider.replyingToIn(widget.postId) != null,
                   ) ??
                   ''),
               canSubmit: _canSubmitComment,

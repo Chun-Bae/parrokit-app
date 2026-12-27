@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'package:parrokit/core/shared/widgets/keyboard_focus_ring.dart';
+import 'package:parrokit/core/shared/utils/new_day_on_resume.dart';
 import 'package:parrokit/core/content/my_word_store.dart';
 import 'package:parrokit/core/content/word_review_store.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
@@ -21,8 +23,11 @@ class WordHistoryDashboard extends StatefulWidget {
     required this.accountId,
     required this.language,
     this.onViewAll,
+    this.onLoaded,
   });
 
+  /// 단어를 새로 읽었을 때.
+  final VoidCallback? onLoaded;
   final String accountId;
   final String language;
   final VoidCallback? onViewAll;
@@ -106,7 +111,8 @@ class WordHistorySummary {
   int get mastered => counts[WordFamiliarity.mastered] ?? 0;
 }
 
-class _WordHistoryDashboardState extends State<WordHistoryDashboard> {
+class _WordHistoryDashboardState extends State<WordHistoryDashboard>
+    with NewDayOnResume {
   WordHistorySummary? summary;
   Map<String, WordReview> reviews = const {};
 
@@ -133,21 +139,29 @@ class _WordHistoryDashboardState extends State<WordHistoryDashboard> {
     }
   }
 
+  @override
+  void onNewDay(DateTime before) => load();
+
   Future<void> load() async {
     final accountId = widget.accountId;
     final language = widget.language;
     try {
-      final words = await MyWordStore.loadFor(accountId, language);
-      final loaded = await WordReviewStore.loadAll(accountId);
-      if (!mounted ||
-          accountId != widget.accountId ||
-          language != widget.language) {
-        return;
+      await for (final all
+          in MyWordStore.loadInSteps(accountId, empty: summary == null)) {
+        final words = all.where((w) => w.language == language).toList();
+        final loaded = await WordReviewStore.loadAll(accountId);
+        if (!mounted ||
+            accountId != widget.accountId ||
+            language != widget.language) {
+          return;
+        }
+        setState(() {
+          reviews = loaded;
+          summary =
+              WordHistorySummary.build(words, loaded, now: DateTime.now());
+        });
+        widget.onLoaded?.call();
       }
-      setState(() {
-        reviews = loaded;
-        summary = WordHistorySummary.build(words, loaded, now: DateTime.now());
-      });
     } catch (_) {
       // 기록을 못 읽으면 빈 상태로 보여 준다.
       if (mounted) {
@@ -241,8 +255,22 @@ class _Stat extends StatelessWidget {
     final palette = HomeTokens.of(context);
     return Expanded(
         child: Column(children: [
-      Text(value,
-          style: context.texts.headlineSmall.copyWith(color: palette.ink)),
+      // 많이 쌓이면 '12340회'가 두 줄로 갈라져 옆 칸과 높이가 어긋났다(손님 눈
+      // 목록 26 고2, 12-25). 한 줄로 두고, 모자라면 줄인다.
+      // 높이는 그대로 둬서 옆 칸과 이름 줄이 어긋나지 않게 한다.
+      Container(
+        height: MediaQuery.textScalerOf(context)
+                .scale(context.texts.headlineSmall.fontSize!) *
+            (context.texts.headlineSmall.height ?? 1.3),
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        alignment: Alignment.center,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(value,
+              maxLines: 1,
+              style: context.texts.headlineSmall.copyWith(color: palette.ink)),
+        ),
+      ),
       const SizedBox(height: 2),
       Text(label,
           style: context.texts.labelSmall.copyWith(color: palette.muted)),
@@ -307,44 +335,51 @@ class _WordRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = HomeTokens.of(context);
-    return InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Row(children: [
-              Container(
-                  width: 4,
-                  height: 34,
-                  decoration: BoxDecoration(
-                      color: familiarityColor(context, familiarity),
-                      borderRadius: BorderRadius.circular(AppRadius.track))),
-              const SizedBox(width: 12),
-              Expanded(
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                    Text(word.word,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: context.texts.bodyMedium
-                            .copyWith(color: palette.ink)),
-                    if (word.meaning.trim().isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(word.meaning,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: context.texts.labelSmall
-                              .copyWith(color: palette.muted)),
-                    ],
-                  ])),
-              Text(familiarity.label,
-                  style: context.texts.labelSmall.copyWith(
-                      color: familiarity == WordFamiliarity.fresh
-                          ? palette.muted
-                          : familiarity == WordFamiliarity.learning
-                              ? palette.primary
-                              : palette.good)),
-            ])));
+    // 문장 기록의 줄과 같다 — 카드 바탕색에 초점 덮개가 깔려 안 보였다.
+    return KeyboardFocusRing(
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      child: Semantics(
+          button: true,
+          child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(children: [
+                    Container(
+                        width: 4,
+                        height: 34,
+                        decoration: BoxDecoration(
+                            color: familiarityColor(context, familiarity),
+                            borderRadius:
+                                BorderRadius.circular(AppRadius.track))),
+                    const SizedBox(width: 12),
+                    Expanded(
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                          Text(word.word,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: context.texts.bodyMedium
+                                  .copyWith(color: palette.ink)),
+                          if (word.meaning.trim().isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            Text(word.meaning,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: context.texts.labelSmall
+                                    .copyWith(color: palette.muted)),
+                          ],
+                        ])),
+                    Text(familiarity.label,
+                        style: context.texts.labelSmall.copyWith(
+                            color: familiarity == WordFamiliarity.fresh
+                                ? palette.muted
+                                : familiarity == WordFamiliarity.learning
+                                    ? palette.primary
+                                    : palette.good)),
+                  ])))),
+    );
   }
 }

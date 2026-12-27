@@ -2,6 +2,7 @@ import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
+import 'package:parrokit/core/shared/theme/app_tokens.dart';
 
 /// 건너뛸 초를 사람이 읽는 말로: 3 → '3초', 3.5 → '3.5초'(소수는 한 자리).
 ///
@@ -104,6 +105,9 @@ class _VideoControlsBarState extends State<VideoControlsBar> {
         isDark ? cs.surfaceContainerHigh : cs.surface; // 화이트 모드에서는 기본 배경색 사용
 
     return Container(
+      // 화면 끝까지 칠한다. 단추 줄만큼만 칠하면 넓은 폰의 어두운 화면에서
+      // 가운데에 회색 네모가 따로 떠 보였다.
+      width: double.infinity,
       color: bgColor,
       padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
       // 좁은 화면(안드로이드 '디스플레이 크기' 가장 크게, 약 320dp)에선 오른쪽
@@ -146,7 +150,8 @@ class _VideoControlsBarState extends State<VideoControlsBar> {
 
             // -n초
             _ControlButton(
-              icon: Icons.replay_5_rounded,
+              // 5가 적힌 그림이라 '3초 전'과 어긋났다. 초는 글자가 말한다.
+              icon: Icons.fast_rewind_rounded,
               label: '${skipSecondsText(widget.skipSeconds)} 전',
               onTap: _isInitialized
                   ? () => _seekRelative(Duration(
@@ -173,7 +178,7 @@ class _VideoControlsBarState extends State<VideoControlsBar> {
 
             // +n초
             _ControlButton(
-              icon: Icons.forward_5_rounded,
+              icon: Icons.fast_forward_rounded,
               label: '${skipSecondsText(widget.skipSeconds)} 후',
               onTap: _isInitialized
                   ? () => _seekRelative(Duration(
@@ -313,7 +318,7 @@ class _ControlButton extends StatelessWidget {
                 icon,
                 size: size,
                 color: enabled
-                    ? (isActive ? cs.primary : cs.onSurfaceVariant)
+                    ? (isActive ? context.tokens.primary : cs.onSurfaceVariant)
                     : cs.onSurface.withValues(alpha: 0.3),
               ),
             ),
@@ -325,7 +330,7 @@ class _ControlButton extends StatelessWidget {
             label,
             style: context.texts.labelSmall.copyWith(
                 color: enabled
-                    ? (isActive ? cs.primary : cs.onSurfaceVariant)
+                    ? (isActive ? context.tokens.primary : cs.onSurfaceVariant)
                     : cs.onSurface.withValues(alpha: 0.3)),
           ),
         ),

@@ -21,6 +21,7 @@
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:video_player/video_player.dart';
 
 import 'package:parrokit/core/shared/utils/app_logger.dart';
 
@@ -62,6 +63,40 @@ class AppAudioSession {
     final session = await AudioSession.instance;
     await session.configure(configuration);
   }
+
+  static bool get _isAndroid =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  /// 앱을 내린 뒤에도 이어지는 클립 소리를 내기 직전에 부른다.
+  ///
+  /// '말소리'라고 알려 둔다. 음악으로 알려 두면 길 안내나 알림음이 끼어들 때
+  /// 안드로이드가 소리만 줄이고 계속 틀어서, 그동안 지나간 줄을 못 들었다.
+  /// 말소리는 그동안 멈췄다가 그 자리부터 잇는다(손님 눈 목록 28 '토2', 12-26
+  /// 에뮬레이터). 아이폰은 제 플레이어가 따로 정한다.
+  static Future<void> useClip() async {
+    if (!_isAndroid) return;
+    try {
+      await apply(const AudioSessionConfiguration.speech());
+    } catch (error) {
+      AppLogger.w('[AppAudioSession] 오디오 세션 설정 실패: $error');
+    }
+  }
+
+  /// 안드로이드에서 영상 소리가 다른 앱의 음악과 겹쳐 날지([mixed]) 음악을 멈출지.
+  ///
+  /// 정해 주지 않으면 안드로이드는 영상을 트는 순간 음악을 아주 멈춘다. 음악을
+  /// 틀어 둔 채 쇼츠에 한 번 들렀다 나오면 음악이 다시 나오지 않았다(손님 눈 목록
+  /// 30 '추2', 12-26 에뮬레이터). 쇼츠는 아이폰처럼 겹쳐 낸다. 클립 플레이어와
+  /// 자막 편집기는 주인공 소리라 음악을 멈춘다.
+  ///
+  /// 플러그인은 마지막에 정한 값을 그 뒤의 영상에도 쓴다. 그래서 영상을 만드는
+  /// 곳마다 적는다. 아이폰은 세션([mixed], NativePlayer.swift)으로 정한다.
+  static VideoPlayerOptions? videoOptions({required bool mixed}) =>
+      _isAndroid ? VideoPlayerOptions(mixWithOthers: mixed) : null;
+
+  /// 짧은 미리 듣기(음성 만들기)가 소리 차례를 잡을지. 안드로이드에서 잡으면
+  /// 몇 초 듣고 나서 음악이 다시 나오지 않는다.
+  static bool get previewTakesTurn => !_isAndroid;
 
   static bool get _isIos =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;

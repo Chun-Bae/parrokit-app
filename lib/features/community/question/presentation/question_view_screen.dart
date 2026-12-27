@@ -1,3 +1,8 @@
+import 'package:parrokit/features/community/shared/presentation/photo_view_screen.dart';
+import 'package:parrokit/features/community/shared/presentation/widgets/community_avatar.dart';
+import 'package:parrokit/core/shared/utils/server_clock.dart';
+import 'package:parrokit/features/community/shared/presentation/widgets/reply_cancel_button.dart';
+import 'package:parrokit/features/community/shared/presentation/widgets/comments_load_failed.dart';
 import 'package:parrokit/features/community/shared/presentation/comment_list_scroll.dart';
 import 'package:parrokit/features/community/shared/presentation/comment_submit.dart';
 import 'package:parrokit/core/shared/widgets/draft_pop_scope.dart';
@@ -35,7 +40,8 @@ class QuestionViewScreen extends StatefulWidget {
 }
 
 class _QuestionViewScreenState extends State<QuestionViewScreen>
-    with CommentListScroll<QuestionViewScreen>,
+    with
+        CommentListScroll<QuestionViewScreen>,
         CommentSubmit<QuestionViewScreen> {
   final TextEditingController _replyController = TextEditingController();
   final FocusNode _replyFocusNode = FocusNode();
@@ -74,13 +80,15 @@ class _QuestionViewScreenState extends State<QuestionViewScreen>
     super.dispose();
   }
 
-
   /// 보내는 일은 게시판·투표와 같은 곳에서 한다([CommentSubmit], 반복 363).
   /// 못 올렸을 때 여기는 답변이든 답글이든 '답글'이라 한다(지금 동작).
   void _submitReply() {
     if (_replyController.text.trim().isEmpty) {
       showToast(questionBlockedReason(
-          replying: context.read<CommunityProvider>().replyingTo != null));
+          replying: context
+                  .read<CommunityProvider>()
+                  .replyingToIn(widget.questionId) !=
+              null));
       return;
     }
     submitComment(
@@ -213,10 +221,18 @@ class _QuestionViewScreenState extends State<QuestionViewScreen>
     if (question == null) {
       // 전에는 글자 한 줄뿐이라 왜 못 보는지도, 어디로 가야 할지도
       // 알 수 없었다(5차).
-      return const MissingPostView(boardType: questionPostType, appBarTitle: '질문');
+      return MissingPostView(
+        boardType: questionPostType,
+        appBarTitle: '질문',
+        blocked: provider.isPostByBlocked(widget.questionId),
+        onRetry: provider.postFailed
+            ? () => provider.retryPost(widget.questionId,
+                userId: context.read<UserProvider>().currentUser?.id)
+            : null,
+      );
     }
 
-    final answers = provider.currentPostComments;
+    final answers = provider.commentsOf(widget.questionId);
 
     return Stack(
       children: [
@@ -263,8 +279,8 @@ class _QuestionViewScreenState extends State<QuestionViewScreen>
     final authorName = author.name;
     final avatarUrl = author.photoUrl;
 
-    final isLiked = provider.isCurrentPostLiked;
-    final isBookmarked = provider.isCurrentPostScrapped;
+    final isLiked = provider.isPostLiked(widget.questionId);
+    final isBookmarked = provider.isPostScrapped(widget.questionId);
 
     return Padding(
       padding: const EdgeInsets.all(16.0),
@@ -273,14 +289,11 @@ class _QuestionViewScreenState extends State<QuestionViewScreen>
         children: [
           Row(
             children: [
-              CircleAvatar(
+              CommunityAvatar(
+                photoUrl: avatarUrl,
                 radius: 22,
                 backgroundColor: context.tokens.surfaceContainerHigh,
-                backgroundImage:
-                    avatarUrl != null ? NetworkImage(avatarUrl) : null,
-                child: avatarUrl == null
-                    ? Icon(Icons.person, color: colorScheme.onSurfaceVariant)
-                    : null,
+                iconColor: colorScheme.onSurfaceVariant,
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -289,10 +302,14 @@ class _QuestionViewScreenState extends State<QuestionViewScreen>
                   children: [
                     Row(
                       children: [
-                        Text(
-                          authorName,
-                          style: context.texts.titleMedium
-                              .copyWith(color: colorScheme.onSurface),
+                        Flexible(
+                          child: Text(
+                            authorName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: context.texts.titleMedium
+                                .copyWith(color: colorScheme.onSurface),
+                          ),
                         ),
                         if (question.questionStatus == questionResolved) ...[
                           const SizedBox(width: 4),
@@ -357,17 +374,26 @@ class _QuestionViewScreenState extends State<QuestionViewScreen>
           ),
           const SizedBox(height: 16),
           if (question.hasImage && question.imageUrls.isNotEmpty)
-            Container(
-              width: double.infinity,
-              height: 250,
-              color: colorScheme.surfaceContainerHigh,
-              margin: const EdgeInsets.only(bottom: 12),
-              child: Image.network(
-                question.imageUrls.first,
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) => Icon(
-                    Icons.image_not_supported,
-                    color: colorScheme.onSurfaceVariant),
+            Semantics(
+              button: true,
+              label: '사진 크게 보기',
+              child: GestureDetector(
+                onTap: () => openPhotos(context,
+                    [for (final url in question.imageUrls) NetworkImage(url)]),
+                child: Container(
+                  width: double.infinity,
+                  height: 250,
+                  color: colorScheme.surfaceContainerHigh,
+                  margin: const EdgeInsets.only(bottom: 12),
+                  child: Image.network(
+                    question.imageUrls.first,
+                    fit: BoxFit.cover,
+                    cacheWidth: 1080,
+                    errorBuilder: (context, error, stackTrace) => Icon(
+                        Icons.image_not_supported,
+                        color: colorScheme.onSurfaceVariant),
+                  ),
+                ),
               ),
             ),
           Text(
@@ -376,7 +402,7 @@ class _QuestionViewScreenState extends State<QuestionViewScreen>
               '조회 ${question.viewCount}회',
               // 답을 기다리는 동안만 마감까지 남은 때를 붙인다(5차).
               if (question.questionStatus == questionWaiting)
-                questionDeadlineLabel(question.expireAt, DateTime.now()),
+                questionDeadlineLabel(question.expireAt, serverNow()),
             ].whereType<String>().join(' · '),
             style: context.texts.bodyMedium
                 .copyWith(color: colorScheme.onSurfaceVariant),
@@ -396,7 +422,8 @@ class _QuestionViewScreenState extends State<QuestionViewScreen>
               // 붙어 있고 커뮤니티 메뉴도 '작성한 답변'과 '작성한 답글'을
               // 따로 센다.
               Text(
-                  questionAnswerCountLabel(provider.currentPostComments
+                  questionAnswerCountLabel(provider
+                      .commentsOf(widget.questionId)
                       .where((c) => c.parentId == null)
                       .length),
                   style: context.texts.bodyMedium
@@ -454,6 +481,9 @@ class _QuestionViewScreenState extends State<QuestionViewScreen>
 
   Widget _buildRepliesSection(Post question, List<Comment> answers) {
     final colorScheme = Theme.of(context).colorScheme;
+    if (context.read<CommunityProvider>().commentsFailedIn(widget.questionId)) {
+      return CommentsLoadFailed(postId: widget.questionId);
+    }
     if (answers.isEmpty) {
       return Padding(
         padding: EdgeInsets.symmetric(vertical: 40),
@@ -468,8 +498,8 @@ class _QuestionViewScreenState extends State<QuestionViewScreen>
 
     // 채택된 답변을 맨 위로 올린다. 답글은 제 답변을 따라간다.
     final threads = threadComments(answers)
-      ..sort((a, b) => (b.parent.isAccepted ? 1 : 0)
-          .compareTo(a.parent.isAccepted ? 1 : 0));
+      ..sort((a, b) =>
+          (b.parent.isAccepted ? 1 : 0).compareTo(a.parent.isAccepted ? 1 : 0));
 
     final List<Widget> widgets = [];
     for (var i = 0; i < threads.length; i++) {
@@ -529,17 +559,13 @@ class _QuestionViewScreenState extends State<QuestionViewScreen>
         children: [
           Column(
             children: [
-              CircleAvatar(
+              CommunityAvatar(
+                photoUrl: isBlocked || isDeleted ? null : answererAvatar,
                 radius: isReply ? 14 : 18,
                 backgroundColor: context.tokens.surfaceContainerHigh,
-                backgroundImage: (!isBlocked && answererAvatar != null)
-                    ? NetworkImage(answererAvatar)
-                    : null,
-                child: answererAvatar == null || isBlocked
-                    ? Icon(isBlocked ? Icons.block_rounded : Icons.person,
-                        size: isReply ? 14 : 18,
-                        color: colorScheme.onSurfaceVariant)
-                    : null,
+                icon: isBlocked ? Icons.block_rounded : Icons.person,
+                iconSize: isReply ? 14 : 18,
+                iconColor: colorScheme.onSurfaceVariant,
               ),
               if (!isReply)
                 Container(
@@ -694,7 +720,7 @@ class _QuestionViewScreenState extends State<QuestionViewScreen>
                           const SizedBox(width: 12),
                           CommentReplyButton(
                             onTap: () {
-                              provider.setReplyingTo(answer);
+                              provider.setReplyingTo(widget.questionId, answer);
                               FocusScope.of(context)
                                   .requestFocus(_replyFocusNode);
                             },
@@ -706,20 +732,23 @@ class _QuestionViewScreenState extends State<QuestionViewScreen>
                           isMe &&
                           question.questionStatus == questionWaiting &&
                           answer.authorId != currentUser.id)
-                        GestureDetector(
-                          onTap: () => _acceptAnswer(question, answer),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: context.tokens.primarySoft,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text('채택하기',
-                                style: context.texts.bodySmall
-                                    .copyWith(color: context.tokens.primary)),
-                          ),
-                        ),
+                        Semantics(
+                            container: true,
+                            button: true,
+                            child: GestureDetector(
+                              onTap: () => _acceptAnswer(question, answer),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: context.tokens.primarySoft,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text('채택하기',
+                                    style: context.texts.bodySmall.copyWith(
+                                        color: context.tokens.primary)),
+                              ),
+                            )),
                     ],
                   ),
               ],
@@ -744,25 +773,24 @@ class _QuestionViewScreenState extends State<QuestionViewScreen>
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (provider.replyingTo != null)
+          if (provider.replyingToIn(widget.questionId) != null)
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 1),
               color: colorScheme.surfaceContainerHigh,
               child: Row(
                 children: [
                   Text(
-                    replyingToLabel(provider.replyingTo!.authorNickname),
+                    replyingToLabel(provider
+                        .replyingToIn(widget.questionId)!
+                        .authorNickname),
                     style: context.texts.labelMedium
                         .copyWith(color: colorScheme.onSurfaceVariant),
                   ),
                   const Spacer(),
-                  GestureDetector(
-                    onTap: () {
-                      provider.setReplyingTo(null);
-                    },
-                    child: Icon(Icons.close,
-                        size: 16, color: context.tokens.textDisabled),
-                  ),
+                  ReplyCancelButton(
+                      onTap: () =>
+                          provider.setReplyingTo(widget.questionId, null),
+                      color: context.tokens.textDisabled),
                 ],
               ),
             ),
@@ -773,16 +801,12 @@ class _QuestionViewScreenState extends State<QuestionViewScreen>
               top: false,
               child: Row(
                 children: [
-                  CircleAvatar(
+                  CommunityAvatar(
+                    photoUrl: currentUser?.photoUrl,
                     radius: 14,
                     backgroundColor: context.tokens.surfaceContainerHigh,
-                    backgroundImage: currentUser?.photoUrl != null
-                        ? NetworkImage(currentUser!.photoUrl!)
-                        : null,
-                    child: currentUser?.photoUrl == null
-                        ? Icon(Icons.person,
-                            size: 14, color: colorScheme.onSurfaceVariant)
-                        : null,
+                    iconSize: 14,
+                    iconColor: colorScheme.onSurfaceVariant,
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -791,7 +815,9 @@ class _QuestionViewScreenState extends State<QuestionViewScreen>
                       focusNode: _replyFocusNode,
                       decoration: InputDecoration(
                         hintText: questionInputHint(
-                            replying: provider.replyingTo != null),
+                            replying:
+                                provider.replyingToIn(widget.questionId) !=
+                                    null),
                         hintStyle: context.texts.bodyMedium
                             .copyWith(color: colorScheme.onSurfaceVariant),
                         border: InputBorder.none,

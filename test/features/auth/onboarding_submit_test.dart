@@ -10,6 +10,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:parrokit/core/app/router/app_routes.dart';
 import 'package:parrokit/core/shared/utils/nickname_rule.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
@@ -19,8 +20,13 @@ import 'package:provider/provider.dart';
 class _User extends ChangeNotifier implements UserProvider {
   bool available = true;
   bool saveFails = false;
+  Object saveError = Exception('network');
   bool loading = false;
   final saved = <String>[];
+  int signOuts = 0;
+
+  @override
+  Future<void> signOut() async => signOuts++;
 
   @override
   bool get isLoading => loading;
@@ -30,7 +36,7 @@ class _User extends ChangeNotifier implements UserProvider {
 
   @override
   Future<void> updateDisplayName(String? name) async {
-    if (saveFails) throw Exception('network');
+    if (saveFails) throw saveError;
     saved.add(name!);
   }
 
@@ -51,6 +57,9 @@ void main() {
           path: '/', builder: (_, __) => const Scaffold(body: Text('메인 화면'))),
       GoRoute(
           path: '/onboarding', builder: (_, __) => const OnboardingScreen()),
+      GoRoute(
+          path: AppRoutes.signInFullPath,
+          builder: (_, __) => const Scaffold(body: Text('로그인 화면'))),
     ]);
     addTearDown(router.dispose);
     await tester.pumpWidget(ChangeNotifierProvider<UserProvider>.value(
@@ -78,6 +87,15 @@ void main() {
     await tester.pump();
     await tester.pumpAndSettle();
   }
+
+  testWidgets('다른 단추를 잘못 누른 사람은 로그인 화면으로 돌아간다', (tester) async {
+    await pump(tester);
+    await tester.tap(find.text('다른 계정으로 로그인'));
+    await tester.pumpAndSettle();
+    expect(user.signOuts, 1);
+    expect(user.saved, isEmpty);
+    expect(find.text('로그인 화면'), findsOneWidget);
+  });
 
   testWidgets('비었으면 닉네임을 적으라고 하고 저장하지 않는다', (tester) async {
     await pump(tester);
@@ -134,6 +152,17 @@ void main() {
     expect(find.text(nicknameSaveFailedMessage), findsOneWidget);
     expect(find.byType(OnboardingScreen), findsOneWidget);
     expect(find.text('메인 화면'), findsNothing);
+  });
+
+  testWidgets('그 사이 남이 가져간 이름이면 그렇게 말한다', (tester) async {
+    user.saveFails = true;
+    user.saveError = Exception('이미 사용 중인 닉네임이에요.');
+    await pump(tester);
+    await type(tester, '춘배');
+    await check(tester);
+    await submit(tester);
+    expect(find.text('이미 사용 중인 닉네임이에요.'), findsOneWidget);
+    expect(find.byType(OnboardingScreen), findsOneWidget);
   });
 
   testWidgets('처리 중이면 시작하기를 막고 도는 표시를 보인다', (tester) async {

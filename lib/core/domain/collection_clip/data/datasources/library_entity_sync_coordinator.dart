@@ -302,14 +302,12 @@ class LibraryEntitySyncCoordinator {
   }
 
   Future<int> reconcileCloudAfterClips() async {
-    final groupEntities =
-        await remoteSyncDatasource.listCloudEntities(_kindGroups);
-    final collectionEntities =
-        await remoteSyncDatasource.listCloudEntities(_kindCollections);
     return _reconcileGoneEntities(
       storageMode: ClipStorageConstants.storageModeGoogleDrive,
-      remoteGroupIds: groupEntities.keys.toSet(),
-      remoteCollectionIds: collectionEntities.keys.toSet(),
+      remoteGroupIds:
+          await remoteSyncDatasource.listCloudEntityIds(_kindGroups),
+      remoteCollectionIds:
+          await remoteSyncDatasource.listCloudEntityIds(_kindCollections),
     );
   }
 

@@ -50,7 +50,14 @@ void main() {
           GoRoute(
               path: AppRoutes.findPwPath,
               name: AppRoutes.findPw,
-              builder: (_, __) => const Scaffold(body: Text('비밀번호 찾기 화면'))),
+              builder: (context, state) => Scaffold(
+                      body: Column(children: [
+                    const Text('비밀번호 찾기 화면'),
+                    Text('받은 이메일: ${state.extra}'),
+                    TextButton(
+                        onPressed: () => context.pop('fixed@x.com'),
+                        child: const Text('로그인하러 가기')),
+                  ]))),
           GoRoute(
               path: AppRoutes.signUpPath,
               name: AppRoutes.signUp,
@@ -98,6 +105,18 @@ void main() {
     await tester.tap(find.text('비밀번호를 잊으셨나요?'));
     await tester.pumpAndSettle();
     expect(find.text('비밀번호 찾기 화면'), findsOneWidget);
+  });
+
+  // 두 화면에서 같은 이메일을 다시 쳐야 했다(12-26).
+  testWidgets('적던 이메일을 들고 가고, 거기서 고친 것을 들고 온다', (tester) async {
+    await open(tester);
+    await tester.enterText(find.byType(TextFormField).first, ' me@x.com ');
+    await tester.tap(find.text('비밀번호를 잊으셨나요?'));
+    await tester.pumpAndSettle();
+    expect(find.text('받은 이메일: me@x.com'), findsOneWidget);
+    await tester.tap(find.text('로그인하러 가기'));
+    await tester.pumpAndSettle();
+    expect(find.text('fixed@x.com'), findsOneWidget);
   });
 
   testWidgets('회원가입은 가입 화면으로 간다', (tester) async {

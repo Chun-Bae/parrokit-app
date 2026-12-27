@@ -11,10 +11,6 @@
 // Core > Collection Media > Data > Constants
 // ============================================================================
 
-import 'package:firebase_auth/firebase_auth.dart' as fb;
-import 'package:flutter/foundation.dart' show visibleForTesting;
-import 'package:parrokit/core/shared/utils/operator_access.dart';
-
 class ClipStorageConstants {
   ClipStorageConstants._();
 
@@ -47,36 +43,8 @@ class ClipStorageConstants {
   /// (`cleanupLegacyLibraryClipDocs`가 이 칸으로 **같은 클립의 옛 메타 문서**를
   /// 찾아 지운다). 이름이 어긋나면 옛 문서를 못 찾아 같은 클립의 메타가
   /// 겹겹이 쌓인다 - 복원할 때 같은 클립이 여러 번 나온다.
+  ///
+  /// 기기마다 1번부터 매겨 **다른 기기의 다른 클립과 겹친다.** 이 칸만 보고 같은
+  /// 클립이라 여기면 안 된다.
   static const String localIdField = 'localId';
-
-  /// 서버 스토리지 유료화 준비 중 — 결제 연동 전까지 UI에서 잠가둔다.
-  /// 결제가 붙으면 이 값을 false로 바꾼다.
-  static const bool isServerStorageLocked = true;
-
-  /// 구독한 사람인지. SubscriptionProvider가 티어를 읽을 때마다 갱신한다.
-  ///
-  /// 구독 화면은 '서버 백업 5GB·30GB'를 혜택으로 내걸었는데, 이 잠금이
-  /// 티어를 보지 않아서 **구독해도 서버에 둔 클립을 불러오지도 못했다**
-  /// (5차 457). 실제로 한도를 막는 것은 서버(checkStorageQuota)이고,
-  /// 앱은 보여 줄지 말지만 정한다.
-  static bool isSubscriber = false;
-
-  /// 현재 로그인된 계정 기준으로 서버 스토리지가 실제로 잠겨있는지 여부.
-  /// 운영자 계정은 유료화 전에도 테스트/디버깅을 위해 예외로 둔다. 서버
-  /// 탭/전환 시트 등 잠금이 필요한 모든 곳이 이 메서드 하나만 참조하도록
-  /// 통일한다.
-  static bool isServerStorageLockedForCurrentUser() {
-    if (!isServerStorageLocked) return false;
-    if (isSubscriber) return false;
-    return !isOperatorUid(currentUid());
-  }
-
-  /// 지금 로그인한 계정의 uid를 읽는 길. 기본은 Firebase다(지금 동작).
-  ///
-  /// 전에는 위에서 `FirebaseAuth.instance`를 바로 읽어서 '운영자면 열고,
-  /// 아니면 잠근다' 갈래를 테스트로 볼 수 없었다(정리 잡 반복 415).
-  @visibleForTesting
-  static String? Function() currentUid = _firebaseUid;
-
-  static String? _firebaseUid() => fb.FirebaseAuth.instance.currentUser?.uid;
 }

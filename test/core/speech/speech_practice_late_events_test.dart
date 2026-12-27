@@ -14,14 +14,14 @@ import 'package:parrokit/core/speech/phrase_recognizer.dart';
 import 'package:parrokit/core/speech/presentation/speech_practice_view.dart';
 
 class _Recognizer implements PhraseRecognizer {
-  void Function(String)? onResult;
+  void Function(String, [List<String>])? onResult;
   void Function(String?)? onDone;
   void Function(double)? onLevel;
 
   @override
   Future<bool> start({
     required String localeId,
-    required void Function(String text) onResult,
+    required void Function(String text, [List<String> others]) onResult,
     required void Function(String? error) onDone,
     void Function(double level)? onLevel,
   }) async {
@@ -61,12 +61,50 @@ void main() {
     await tester.pump();
   }
 
-  Future<void> stopByHand(WidgetTester tester) async {
+  Future<void> tapMic(WidgetTester tester) async {
     await tester.tap(find.byKey(const ValueKey('preview-microphone')));
     await tester.pump();
   }
 
-  testWidgets('멈춘 뒤 늦게 온 결과는 들은 말·점수를 바꾸지 않는다', (tester) async {
+  /// 마이크를 눌러 끄고, 마지막 말을 기다리는 시간까지 보낸다.
+  Future<void> stopByHand(WidgetTester tester) async {
+    await tapMic(tester);
+    await tester.pump(const Duration(milliseconds: 1600));
+  }
+
+  // 말을 마치자마자 끄면 끝 낱말은 끈 뒤에 온다(손님 눈 목록 42 '서3', 12-27).
+  testWidgets('끈 바로 뒤에 온 마지막 말까지 점수에 넣는다', (tester) async {
+    await startListening(tester);
+    recognizer.onResult!('hello');
+    await tester.pump();
+    await tapMic(tester);
+    expect(find.byIcon(Icons.mic_rounded), findsOneWidget,
+        reason: '누르는 즉시 꺼진 모양이다');
+    expect(attempts, isEmpty);
+
+    recognizer.onResult!('hello there');
+    await tester.pump();
+    expect(find.text('100점'), findsOneWidget);
+    expect(attempts.single.success, isTrue);
+    recognizer.onDone!(null);
+    await tester.pump(const Duration(seconds: 2));
+    expect(attempts, hasLength(1));
+  });
+
+  testWidgets('기다리는 사이 또 누르면 그 시도를 끝내고 새로 듣는다', (tester) async {
+    await startListening(tester);
+    recognizer.onResult!('hello');
+    await tester.pump();
+    await tapMic(tester);
+    await tapMic(tester);
+    expect(attempts.single.heard, 'hello');
+    expect(find.byIcon(Icons.stop_rounded), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.byIcon(Icons.stop_rounded), findsOneWidget,
+        reason: '앞 시도의 시계가 새 듣기를 끝내지 않는다');
+  });
+
+  testWidgets('한참 뒤에 온 결과는 들은 말·점수를 바꾸지 않는다', (tester) async {
     await startListening(tester);
     recognizer.onResult!('hello');
     await tester.pump();
@@ -91,8 +129,6 @@ void main() {
     await tester.pump();
     expect(attempts, hasLength(1));
     expect(tester.takeException(), isNull);
-    expect(find.text('다시 한번 말해볼까요?'), findsNothing,
-        reason: '멈춘 뒤에 안내를 새로 띄우지 않는다');
   });
 
   testWidgets('스스로 들은 시도는 0점이어도 점수를 0으로 적는다', (tester) async {

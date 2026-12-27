@@ -12,6 +12,7 @@ import 'package:parrokit/features/collection/clip/player/presentation/engine/cli
 import 'package:parrokit/data/local/app_database.dart';
 import 'package:parrokit/features/collection/clip/player/domain/player_state.dart';
 import 'package:parrokit/features/collection/clip/player/domain/resume_target.dart';
+import 'package:parrokit/features/collection/clip/player/domain/segment_lines.dart';
 
 /// 오디오 전용 모드 믹스인.
 ///
@@ -27,12 +28,15 @@ mixin AudioModeMixin on ChangeNotifier {
   BgAudioHandlerOf get bgAudioHandlerOf;
   Clip? get clip;
   Segment get currentSegment;
+  List<Segment> get segments;
   bool get isBackground;
   PlayScope get scope;
   bool get loopSegment;
   double get playbackRate;
 
   // Setters
+  set mutableSegIndex(int value);
+  set movingSegment(bool value);
   set mutableIsBackground(bool value);
   set mutableBgPlaying(bool value);
 
@@ -91,8 +95,9 @@ mixin AudioModeMixin on ChangeNotifier {
         loop: loopSegment,
         title: (clip?.title ?? '').isNotEmpty ? clip!.title : '클립',
         artUri: artUri,
+        lines: clipLinesOf(segments),
       );
-      await h.seek(pos);
+      await h.seekInFile(pos);
       if (autoPlay) {
         await h.play();
         mutableBgPlaying = true;
@@ -118,14 +123,21 @@ mixin AudioModeMixin on ChangeNotifier {
     try {
       final h = await bgAudioHandlerOf();
       Duration bgPos;
+      Duration? heardFrom;
       try {
         bgPos = (h as LocalSourceAudioHandler).position;
+        heardFrom = h.clipBegin;
       } catch (_) {
         bgPos = Duration.zero;
       }
 
       await h.stop();
       mutableBgPlaying = false;
+
+      // 잠금 화면에서 다음 줄로 넘겼으면 화면도 그 줄로 간다.
+      movingSegment = true;
+      final heard = segmentIndexStartingAt(segments, heardFrom);
+      if (heard != null) mutableSegIndex = heard;
 
       if (engine.isReady) {
         final target = resumeTargetAfterBackground(
@@ -142,6 +154,8 @@ mixin AudioModeMixin on ChangeNotifier {
       mutableIsBackground = true;
       mutableBgPlaying = true;
       notifyListeners();
+    } finally {
+      movingSegment = false;
     }
   }
 }

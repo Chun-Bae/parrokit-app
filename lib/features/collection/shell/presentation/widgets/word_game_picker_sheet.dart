@@ -61,7 +61,7 @@ enum WordGame {
   /// 단어를 보고 적어 둔 뜻을 그대로 적는다.
   typeMeaning(
     title: '뜻 그대로 쓰기',
-    description: '단어를 보고 뜻을 빠짐없이 적어요.',
+    description: '단어를 보고 뜻을 적어요. 하나만 적어도 돼요.',
     icon: Icons.edit_note_rounded,
     inputHint: '뜻을 적어요',
   ),
@@ -294,12 +294,14 @@ String wordGameNotReadyMessage(WordGame game) =>
     '${eunNeun(game.title)} 아직 준비 중이에요.';
 
 /// 단어 게임 고르기 시트를 연다. 고른 게임과 그 문제를 돌려주고, 그냥 닫으면
-/// null. [words]는 지금 보고 있는 언어의 단어다.
+/// null. [words]는 지금 보고 있는 언어의 단어고, [topic]은 단어 탭에서 보던 주제다.
 Future<WordGameStart?> openWordGamePicker(
   BuildContext context, {
   required List<MyWord> words,
   required Map<String, WordReview> reviews,
   required String language,
+  String topic = '',
+  bool missedOnly = false,
 }) =>
     showAppSheet<WordGameStart>(
       context: context,
@@ -307,6 +309,8 @@ Future<WordGameStart?> openWordGamePicker(
         words: words,
         reviews: reviews,
         language: language,
+        topic: topic,
+        missedOnly: missedOnly,
       ),
     );
 
@@ -316,12 +320,20 @@ class WordGamePickerSheet extends StatefulWidget {
     required this.words,
     required this.reviews,
     required this.language,
+    this.topic = '',
+    this.missedOnly = false,
     this.games = WordGame.values,
   });
 
   final List<MyWord> words;
   final Map<String, WordReview> reviews;
   final String language;
+
+  /// 처음에 걸어 둘 주제. 비어 있으면 모든 주제다.
+  final String topic;
+
+  /// 처음부터 틀린 단어만 낼지. 단어 탭에서 틀린 단어를 보다가 열었을 때다.
+  final bool missedOnly;
   final List<WordGame> games;
 
   @override
@@ -332,8 +344,10 @@ class WordGamePickerSheet extends StatefulWidget {
 class _WordGamePickerSheetState extends State<WordGamePickerSheet>
     with NoticeState {
   /// 낼 단어를 거르는 조건. 톱니바퀴에서 바꾸고 모든 게임에 적용한다.
-  WordGameFilter _filter = WordGameFilter.none;
+  late WordGameFilter _filter =
+      WordGameFilter(topic: widget.topic, missedOnly: widget.missedOnly);
   bool _showSettings = false;
+  static const _missedOnlyLabel = '$wordMissedLabel만';
 
   /// 단어가 모자라 게임을 할 수 없는지.
   bool get _locked => widget.words.length < wordGameMinWords;
@@ -342,7 +356,9 @@ class _WordGamePickerSheetState extends State<WordGamePickerSheet>
   void initState() {
     super.initState();
     WordGameFilterStore.load().then((saved) {
-      if (mounted && saved != _filter) setState(() => _filter = saved);
+      final next =
+          saved.copyWith(topic: _filter.topic, missedOnly: _filter.missedOnly);
+      if (mounted && next != _filter) setState(() => _filter = next);
     });
   }
 
@@ -392,6 +408,40 @@ class _WordGamePickerSheetState extends State<WordGamePickerSheet>
     Navigator.of(context).pop(start);
   }
 
+  /// 조건 칸을 접어 둔 동안 걸려 있는 조건. 칩의 ×로 바로 뺀다.
+  ///
+  /// 조건은 다음에 열 때도 남는다. 전에는 톱니바퀴 색만 달라서, 저번에 걸어 둔 것을
+  /// 잊으면 단어가 왜 적은지, 게임이 왜 안 열리는지 알 길이 없었다(손님 눈 목록 35
+  /// '티2', 12-26).
+  Widget _activeConditions() {
+    Widget chip(String id, String label, WordGameFilter without) => InputChip(
+          key: ValueKey('word-game-on-$id'),
+          label: Text(label),
+          // 칩을 누르면 조건 칸을 펼친다. 없으면 화면 읽기가 못 쓰는 단추로 읽는다.
+          onPressed: () => setState(() => _showSettings = true),
+          deleteButtonTooltipMessage: '$label 조건 빼기',
+          onDeleted: () => _setFilter(without),
+        );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: Wrap(
+        key: const ValueKey('word-game-active-conditions'),
+        spacing: AppSpacing.sm,
+        children: [
+          if (_filter.topic.isNotEmpty)
+            chip('topic', _filter.topic, _filter.copyWith(topic: '')),
+          if (_filter.dueOnly)
+            chip('due', '복습할 단어만', _filter.copyWith(dueOnly: false)),
+          if (_filter.missedOnly)
+            chip('missed', _missedOnlyLabel,
+                _filter.copyWith(missedOnly: false)),
+          for (final level in _filter.levels.toList()..sort())
+            chip('level-$level', 'Lv.$level', _filter.toggleLevel(level)),
+        ],
+      ),
+    );
+  }
+
   /// 톱니바퀴를 누르면 펼치는 조건 칸. 글 없이 스위치 하나와 등급 칩, 문제 수
   /// 칩만 둔다.
   Widget _settings(BuildContext context) {
@@ -402,6 +452,7 @@ class _WordGamePickerSheetState extends State<WordGamePickerSheet>
       ..._filter.levels,
     }.toList()
       ..sort();
+    final topics = wordTopicsIn(widget.words);
     return Container(
       key: const ValueKey('word-game-settings-panel'),
       margin: const EdgeInsets.only(bottom: AppSpacing.md),
@@ -421,6 +472,31 @@ class _WordGamePickerSheetState extends State<WordGamePickerSheet>
             value: _filter.dueOnly,
             onChanged: (on) => _setFilter(_filter.copyWith(dueOnly: on)),
           ),
+          if (_filter.missedOnly ||
+              widget.words.any((w) => widget.reviews[w.id]?.isMissed ?? false))
+            SwitchListTile.adaptive(
+              key: const ValueKey('word-game-filter-missed'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(_missedOnlyLabel, style: context.texts.bodyMedium),
+              value: _filter.missedOnly,
+              onChanged: (on) => _setFilter(_filter.copyWith(missedOnly: on)),
+            ),
+          if (topics.isNotEmpty) ...[
+            Wrap(
+              spacing: AppSpacing.sm,
+              children: [
+                for (final topic in topics)
+                  FilterChip(
+                    key: ValueKey('word-game-filter-topic-$topic'),
+                    label: Text(topic),
+                    selected: _filter.topic == topic,
+                    onSelected: (on) =>
+                        _setFilter(_filter.copyWith(topic: on ? topic : '')),
+                  ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+          ],
           Wrap(
             spacing: AppSpacing.sm,
             children: [
@@ -496,10 +572,14 @@ class _WordGamePickerSheetState extends State<WordGamePickerSheet>
                   style: context.texts.titleLarge
                       .copyWith(fontWeight: FontWeight.w800)),
             ),
-            // 조건을 걸었으면 낼 단어가 몇 개인지 톱니바퀴 옆에 적는다.
+            // 조건을 걸었으면 낼 단어가 전체에서 몇 개인지 톱니바퀴 옆에 적는다.
+            // '1개'만 적었더니 조건을 걸어 둔 것을 잊은 사람은 단어가 사라진 줄
+            // 안다(손님 눈 목록 35 '티2', 12-26).
             if (!_locked && _filter.isActive)
-              Text('$_askedCount개',
-                  key: const ValueKey('word-game-filter-count'), style: muted),
+              Text('$_askedCount / ${widget.words.length}개',
+                  key: const ValueKey('word-game-filter-count'),
+                  semanticsLabel: '전체 ${widget.words.length}개 중 $_askedCount개',
+                  style: muted),
             if (!_locked)
               IconButton(
                 key: const ValueKey('word-game-settings'),
@@ -520,7 +600,10 @@ class _WordGamePickerSheetState extends State<WordGamePickerSheet>
           ],
           const SizedBox(height: AppSpacing.sm),
           // 잠긴 동안에는 톱니바퀴가 없어 펼쳐질 일이 없다.
-          if (_showSettings) _settings(context),
+          if (_showSettings)
+            _settings(context)
+          else if (!_locked && _filter.isActive)
+            _activeConditions(),
           for (final (index, game) in widget.games.indexed) ...[
             if (index > 0) const SizedBox(height: AppSpacing.sm),
             _GameTile(game: game, enabled: !_locked, onTap: () => _pick(game)),
@@ -550,48 +633,55 @@ class _GameTile extends StatelessWidget {
     final ready = game.isReady && enabled;
     final foreground = ready ? cs.onSurface : cs.onSurfaceVariant;
 
-    return Material(
-      color: cs.surfaceContainerHighest.withValues(alpha: ready ? 0.6 : 0.3),
-      borderRadius: BorderRadius.circular(AppRadius.md),
-      child: InkWell(
-        key: ValueKey('word-game-${game.name}'),
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        onTap: enabled ? onTap : null,
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          child: Row(
-            children: [
-              Icon(game.icon,
-                  color: ready ? context.tokens.primary : foreground),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(game.title,
-                        style: context.texts.titleMedium.copyWith(
-                            fontWeight: FontWeight.w700, color: foreground)),
-                    const SizedBox(height: 2),
-                    // 좁은 폰에서 글자를 키우면 '…골라/요.'로 줄이 바뀐다.
-                    // 띄어쓰기에서만 바뀌게 한다.
-                    WordGameText(game.description,
-                        style: context.texts.bodySmall
+    return Semantics(
+        container: true,
+        button: true,
+        enabled: enabled,
+        child: Material(
+          color:
+              cs.surfaceContainerHighest.withValues(alpha: ready ? 0.6 : 0.3),
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          child: InkWell(
+            key: ValueKey('word-game-${game.name}'),
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            onTap: enabled ? onTap : null,
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              child: Row(
+                children: [
+                  Icon(game.icon,
+                      color: ready ? context.tokens.primary : foreground),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(game.title,
+                            style: context.texts.titleMedium.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: foreground)),
+                        const SizedBox(height: 2),
+                        // 좁은 폰에서 글자를 키우면 '…골라/요.'로 줄이 바뀐다.
+                        // 띄어쓰기에서만 바뀌게 한다.
+                        WordGameText(game.description,
+                            style: context.texts.bodySmall
+                                .copyWith(color: cs.onSurfaceVariant)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  if (ready)
+                    Icon(Icons.chevron_right_rounded,
+                        color: cs.onSurfaceVariant)
+                  else if (!game.isReady)
+                    Text('준비 중',
+                        key: ValueKey('word-game-soon-${game.name}'),
+                        style: context.texts.labelMedium
                             .copyWith(color: cs.onSurfaceVariant)),
-                  ],
-                ),
+                ],
               ),
-              const SizedBox(width: AppSpacing.sm),
-              if (ready)
-                Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant)
-              else if (!game.isReady)
-                Text('준비 중',
-                    key: ValueKey('word-game-soon-${game.name}'),
-                    style: context.texts.labelMedium
-                        .copyWith(color: cs.onSurfaceVariant)),
-            ],
+            ),
           ),
-        ),
-      ),
-    );
+        ));
   }
 }

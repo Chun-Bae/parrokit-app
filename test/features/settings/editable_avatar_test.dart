@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:parrokit/core/shared/widgets/keyboard_focus_ring.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/features/settings/more/presentation/widgets/editable_avatar.dart';
 
@@ -209,5 +210,31 @@ void main() {
 
       expect(selected, ['/photos/new.jpg']);
     });
+  });
+
+  // 전에는 이름 없는 `GestureDetector`라 Tab이 건너뛰고, 화면 읽기로는 무엇을
+  // 하는 단추인지 알 수 없었다(손님 눈 목록 17 '제', 12-25 에뮬레이터).
+  testWidgets('이름이 있는 단추고, Tab이 서면 띠가 보이며 Enter로 창이 열린다', (tester) async {
+    await open(tester);
+    expect(tester.getSemantics(find.bySemanticsLabel('프로필 사진 바꾸기')),
+        containsSemantics(isButton: true, hasTapAction: true));
+
+    BoxDecoration ring() => tester
+        .widget<DecoratedBox>(find.descendant(
+            of: find.byType(KeyboardFocusRing),
+            matching: find.byWidgetPredicate((w) =>
+                w is DecoratedBox &&
+                w.position == DecorationPosition.foreground)))
+        .decoration as BoxDecoration;
+    expect(ring().border, isNull);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(ring().border, isNotNull);
+    expect(find.text(pickFromPhotos), findsNothing);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text(pickFromPhotos), findsOneWidget);
   });
 }

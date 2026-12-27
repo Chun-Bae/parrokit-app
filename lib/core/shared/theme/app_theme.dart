@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'app_colors.dart';
 import 'app_tokens.dart';
+import 'han_shape.dart';
 
 // Navigation
 import 'components/navigation/app_appbar_theme.dart';
@@ -52,6 +53,14 @@ class AppTheme {
 
   static ThemeData light = _buildTheme(Brightness.light);
   static ThemeData dark = _buildTheme(Brightness.dark);
+
+  static final _learning = <(Brightness, String), ThemeData>{};
+
+  /// 한자를 배우는 언어([languageCode])의 모양으로 그리는 테마([hanShapeStyle]).
+  /// 앱이 다시 그려질 때마다 새로 만들지 않게 만들어 둔 것을 돌려준다.
+  static ThemeData learning(Brightness brightness, String languageCode) =>
+      _learning[(brightness, languageCode)] ??= themeWithHanShape(
+          brightness == Brightness.dark ? dark : light, languageCode);
 
   static ThemeData _buildTheme(Brightness brightness) {
     final isDark = brightness == Brightness.dark;

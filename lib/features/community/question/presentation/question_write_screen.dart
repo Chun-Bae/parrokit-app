@@ -10,7 +10,11 @@
 // Presentation Layer > Screens
 // ============================================================================
 
+import 'dart:async';
+import 'package:parrokit/core/shared/utils/server_clock.dart';
 import 'package:flutter/material.dart';
+import 'package:parrokit/features/community/shared/presentation/widgets/named_when_filled.dart';
+import 'package:parrokit/features/community/notification/presentation/providers/community_notification_provider.dart';
 import 'package:parrokit/features/community/shared/presentation/comment_input_text.dart';
 import 'package:parrokit/features/community/question/presentation/question_limits.dart';
 import 'package:parrokit/features/community/shared/presentation/write_blocked_reason.dart';
@@ -19,16 +23,24 @@ import 'package:parrokit/core/shared/widgets/currency_icon.dart';
 import 'package:provider/provider.dart';
 import 'package:parrokit/features/community/shared/presentation/write_failed_message.dart';
 import 'package:parrokit/features/community/shared/presentation/community_write_gate.dart';
+import 'package:parrokit/core/content/practice_reward.dart'
+    show practiceRewardShortInvite;
 import 'package:parrokit/core/shared/utils/show_toast.dart';
+import 'package:parrokit/core/shared/utils/write_draft_keeper.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/features/community/shell/presentation/providers/community_provider.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
+import 'package:parrokit/features/community/question/domain/question_about.dart';
 import 'package:parrokit/features/community/question/domain/question_post_id.dart';
+import 'package:parrokit/data/models/post.dart';
 
 class QuestionWriteScreen extends StatefulWidget {
-  const QuestionWriteScreen({super.key});
+  const QuestionWriteScreen({super.key, this.about});
+
+  /// 문장 상세에서 왔으면 그 문장. 제목과 내용에 미리 적어 둔다.
+  final QuestionAbout? about;
 
   @override
   State<QuestionWriteScreen> createState() => _QuestionWriteScreenState();
@@ -38,8 +50,10 @@ class _QuestionWriteScreenState extends State<QuestionWriteScreen> {
   // ─────────────────────────────────────────────────────────────────
   // 상태 & 컨트롤러
   // ─────────────────────────────────────────────────────────────────
-  final TextEditingController _titleController = TextEditingController();
-  final TextEditingController _contentController = TextEditingController();
+  late final TextEditingController _titleController =
+      TextEditingController(text: widget.about?.title);
+  late final TextEditingController _contentController =
+      TextEditingController(text: widget.about?.content);
 
   /// 다시 눌러도 크래커가 두 번 깎이지 않게 같은 글 id를 다시 쓴다
   /// (6차 반복 55). 규칙은 [QuestionPostId]에 있고 시험도 거기 붙어 있다.
@@ -49,15 +63,21 @@ class _QuestionWriteScreenState extends State<QuestionWriteScreen> {
   int _deadlineDays = 3;
   bool _isSubmitting = false;
 
+  /// 쓴 것이 있는지. 미리 적어 둔 그대로면 쓴 것이 아니다.
   bool get _hasDraft =>
-      _titleController.text.trim().isNotEmpty ||
-      _contentController.text.trim().isNotEmpty;
+      _titleController.text.trim() != (widget.about?.title ?? '').trim() ||
+      _contentController.text.trim() != (widget.about?.content ?? '').trim();
 
   bool get _isValid => _blockedReason == null;
 
-  String? get _blockedReason => writeBlockedReason(
+  String? get _blockedReason =>
+      writeBlockedReason(
         hasTitle: _titleController.text.trim().isNotEmpty,
         hasContent: _contentController.text.trim().isNotEmpty,
+      ) ??
+      questionLengthReason(
+        title: _titleController.text.trim(),
+        content: _contentController.text.trim(),
       );
 
   @override
@@ -65,6 +85,48 @@ class _QuestionWriteScreenState extends State<QuestionWriteScreen> {
     super.initState();
     _titleController.addListener(_updateState);
     _contentController.addListener(_updateState);
+    _keeper = WriteDraftKeeper(
+      // 문장을 들고 온 질문은 따로 남긴다. 같이 두면 쓰다 만 다른 질문이 이 문장을
+      // 덮거나, 이 질문이 그것을 지운다.
+      kind:
+          widget.about == null ? questionPostType : '${questionPostType}_about',
+      accountId: context.read<UserProvider?>()?.currentUser?.id ?? '',
+      read: _readDraft,
+      restore: _restoreDraft,
+      canRestore: (draft) => !_hasDraft && draft['about'] == widget.about?.text,
+    );
+  }
+
+  late final WriteDraftKeeper _keeper;
+
+  Map<String, Object?>? _readDraft() => _hasDraft
+      ? {
+          'title': _titleController.text,
+          'content': _contentController.text,
+          'reward': _rewardCrackers,
+          'days': _deadlineDays,
+          'postId': _postId.current,
+          if (widget.about case final about?) 'about': about.text,
+        }
+      : null;
+
+  void _restoreDraft(Map<String, dynamic> draft) {
+    if (!mounted) return;
+    _titleController.text = draft['title'] as String;
+    _contentController.text = draft['content'] as String;
+    setState(() {
+      _rewardCrackers = draft['reward'] as int;
+      _deadlineDays = draft['days'] as int;
+    });
+    final postId = draft['postId'] as String?;
+    if (postId != null) {
+      _postId.restore(
+        postId,
+        title: _titleController.text.trim(),
+        content: _contentController.text.trim(),
+        rewardCrackers: _rewardCrackers,
+      );
+    }
   }
 
   void _updateState() {
@@ -113,9 +175,11 @@ class _QuestionWriteScreenState extends State<QuestionWriteScreen> {
       authorNickname: user.displayName ?? commentUnknownNickname,
       authorAvatarUrl: user.photoUrl,
       rewardCrackers: _rewardCrackers,
-      expireAt: DateTime.now().add(Duration(days: _deadlineDays)),
+      expireAt: serverNow().add(Duration(days: _deadlineDays)),
     );
 
+    // 올리는 사이 화면이 닫혔어도, 올라간 질문은 다시 채우지 않는다.
+    if (success) _keeper.finish();
     if (!mounted) return;
     setState(() => _isSubmitting = false);
 
@@ -126,6 +190,8 @@ class _QuestionWriteScreenState extends State<QuestionWriteScreen> {
       // 또 쓰면 서버 호출 전에 읽은 옛 값으로 사용자 문서를 통째로
       // 덮어써, 그 사이 들어온 연습 보상·광고 보상이 날아간다(5차 568).
       // 화면은 사용자 문서 구독(watchUserById)으로 곧 따라온다.
+      unawaited(
+          context.read<CommunityNotificationProvider?>()?.askAfterWrite());
       Navigator.pop(context);
     } else {
       showWriteFailedMessage(
@@ -135,6 +201,7 @@ class _QuestionWriteScreenState extends State<QuestionWriteScreen> {
 
   @override
   void dispose() {
+    _keeper.dispose();
     _titleController.removeListener(_updateState);
     _contentController.removeListener(_updateState);
     _titleController.dispose();
@@ -155,6 +222,7 @@ class _QuestionWriteScreenState extends State<QuestionWriteScreen> {
 
     return DraftPopScope(
       hasDraft: _hasDraft,
+      onDiscard: _keeper.finish,
       child: Scaffold(
         backgroundColor: colorScheme.surface,
         appBar: AppBar(
@@ -227,44 +295,54 @@ class _QuestionWriteScreenState extends State<QuestionWriteScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       // Title Input Field (Borderless)
-                      TextField(
-                        controller: _titleController,
-                        decoration: InputDecoration(
-                          hintText: writeTitleHint,
-                          filled: true,
-                          fillColor: Colors.transparent,
-                          hintStyle: context.texts.headlineSmall
-                              .copyWith(color: tokens.textDisabled),
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                        style: context.texts.headlineSmall
-                            .copyWith(color: colorScheme.onSurface),
-                      ),
+                      namedWhenFilled(
+                          '제목',
+                          _titleController,
+                          TextField(
+                            controller: _titleController,
+                            maxLines: null,
+                            keyboardType: TextInputType.text,
+                            textInputAction: TextInputAction.done,
+                            inputFormatters: wrappedLineFormatters,
+                            decoration: InputDecoration(
+                              hintText: writeTitleHint,
+                              filled: true,
+                              fillColor: Colors.transparent,
+                              hintStyle: context.texts.headlineSmall
+                                  .copyWith(color: tokens.textDisabled),
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              contentPadding: EdgeInsets.zero,
+                            ),
+                            style: context.texts.headlineSmall
+                                .copyWith(color: colorScheme.onSurface),
+                          )),
                       const SizedBox(height: 16),
 
                       // Content Input Field (Borderless)
-                      TextField(
-                        controller: _contentController,
-                        maxLines: null,
-                        keyboardType: TextInputType.multiline,
-                        decoration: InputDecoration(
-                          hintText:
-                              '무엇이 궁금한가요? 단어 뜻, 문맥에 맞는 의미, 억양 차이처럼 무엇이든 물어보세요.',
-                          filled: true,
-                          fillColor: Colors.transparent,
-                          hintStyle: context.texts.titleMedium.copyWith(
-                              color: tokens.textDisabled, height: 1.5),
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                        style: context.texts.titleMedium.copyWith(
-                            color: colorScheme.onSurface, height: 1.5),
-                      ),
+                      namedWhenFilled(
+                          '내용',
+                          _contentController,
+                          TextField(
+                            controller: _contentController,
+                            maxLines: null,
+                            keyboardType: TextInputType.multiline,
+                            decoration: InputDecoration(
+                              hintText:
+                                  '무엇이 궁금한가요? 단어 뜻, 문맥에 맞는 의미, 억양 차이처럼 무엇이든 물어보세요.',
+                              filled: true,
+                              fillColor: Colors.transparent,
+                              hintStyle: context.texts.titleMedium.copyWith(
+                                  color: tokens.textDisabled, height: 1.5),
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              contentPadding: EdgeInsets.zero,
+                            ),
+                            style: context.texts.titleMedium.copyWith(
+                                color: colorScheme.onSurface, height: 1.5),
+                          )),
                       const SizedBox(height: 24),
 
                       // --- Q&A Settings Box ---
@@ -289,7 +367,8 @@ class _QuestionWriteScreenState extends State<QuestionWriteScreen> {
                                   const CurrencyIcon(Currency.cracker,
                                       size: 20),
                                 ]),
-                                Text('$_rewardCrackers', style: valueTextStyle),
+                                Text(_comma(_rewardCrackers),
+                                    style: valueTextStyle),
                               ],
                             ),
                             Slider(
@@ -297,10 +376,16 @@ class _QuestionWriteScreenState extends State<QuestionWriteScreen> {
                               min: questionMinReward.toDouble(),
                               max: questionMaxReward.toDouble(),
                               divisions: questionRewardDivisions,
+                              // 화면 읽기가 '0%'라고만 읽었다(므2).
+                              semanticFormatterCallback: (value) =>
+                                  '보상 크래커 ${_comma(value.round())}개',
                               activeColor: accentBlue,
                               inactiveColor: accentBlue.withValues(alpha: 0.2),
                               onChanged: (val) =>
-                                  setState(() => _rewardCrackers = val.toInt()),
+                                  // 슬라이더는 1700을 1699.9999…로 준다. 잘라 내면
+                                  // 1699가 되어, 100 단위만 받는 서버가 거절했다
+                                  // (손님 눈 목록 30 '푸2').
+                                  setState(() => _rewardCrackers = val.round()),
                             ),
                             // 보상이 언제 빠지고 어디로 가는지, 지금 얼마 있는지 몰랐다(5차).
                             // 모자라면 올리기 전에 미리 알린다(예전엔 누른 뒤 토스트).
@@ -338,10 +423,12 @@ class _QuestionWriteScreenState extends State<QuestionWriteScreen> {
                               min: questionMinDeadlineDays.toDouble(),
                               max: questionMaxDeadlineDays.toDouble(),
                               divisions: questionDeadlineDivisions,
+                              semanticFormatterCallback: (value) =>
+                                  '마감 기한 ${value.round()}일 뒤',
                               activeColor: accentBlue,
                               inactiveColor: accentBlue.withValues(alpha: 0.2),
                               onChanged: (val) =>
-                                  setState(() => _deadlineDays = val.toInt()),
+                                  setState(() => _deadlineDays = val.round()),
                             ),
                           ],
                         ),
@@ -395,13 +482,19 @@ class _QuestionWriteScreenState extends State<QuestionWriteScreen> {
 }
 
 /// 질문 보상 크래커 안내. 올리면 바로 빠지고 채택한 답변에 간다(functions/questions.ts).
+/// 아무도 채택하지 않으면 마감 뒤 서버가 돌려준다(`onExpiredQuestionRefund`). 앱
+/// 어디에도 그 말이 없어, 답이 안 달리면 크래커를 날리는 줄 알 수밖에 없었다(손님 눈
+/// 목록 42 '머3', 12-27).
 @visibleForTesting
 String rewardNote(int owned, int reward) {
   final ownedText = _comma(owned);
   if (owned < reward) {
-    return '보유 $ownedText · 크래커가 ${_comma(reward - owned)}개 모자라요.';
+    // 처음 온 사람은 크래커를 어디서 얻는지 모른다(손님 눈 목록 30 '푸2').
+    return '보유 $ownedText · ${_comma(reward - owned)}개 모자라요. '
+        '$practiceRewardShortInvite.';
   }
-  return '보유 $ownedText · 질문을 올리면 바로 빠지고, 채택한 답변에 그대로 가요.';
+  return '보유 $ownedText · 올리면 바로 빠지고, 채택한 답변에 가요. '
+      '채택이 없으면 마감 뒤 돌려받아요.';
 }
 
 String _comma(int n) =>

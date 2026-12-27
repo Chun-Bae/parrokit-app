@@ -14,15 +14,18 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:parrokit/core/content/parrot_cost_text.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
+import 'package:parrokit/data/models/user.dart';
 import 'package:parrokit/features/content-studio/hub/presentation/studio_hub_provider.dart';
 import 'package:parrokit/features/content-studio/tts/data/data_sources/tts_remote_data_source.dart';
 import 'package:parrokit/features/content-studio/tts/data/repositories/tts_voice_cache.dart';
 import 'package:parrokit/features/content-studio/tts/domain/models/tts_gemini_models.dart';
+import 'package:parrokit/features/content-studio/tts/domain/models/tts_google_models.dart';
 import 'package:parrokit/features/content-studio/tts/domain/repositories/tts_generation_repository.dart';
 import 'package:parrokit/features/content-studio/tts/domain/usecases/generate_tts_usecase.dart';
 import 'package:parrokit/features/content-studio/tts/domain/validators/tts_validator.dart';
@@ -33,6 +36,9 @@ import 'package:parrokit/features/content-studio/tts/presentation/widgets/tts_sl
 
 class _Wallet extends ChangeNotifier implements UserProvider {
   _Wallet(this.coins);
+
+  @override
+  AppUser? get currentUser => null;
 
   @override
   int coins;
@@ -101,6 +107,7 @@ void main() {
   late StudioHubProvider hub;
 
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     server = _Server();
     wallet = _Wallet(100);
     tts =
@@ -152,7 +159,8 @@ void main() {
       expect(find.text('읽을 글'), findsOneWidget);
       expect(find.text('0 / $maxTtsTextLength'), findsOneWidget);
       expect(find.text(ttsNeedsTextMessage), findsOneWidget);
-      expect(find.text('예상 0 패롯'), findsOneWidget);
+      // 적기 전에는 얼마가 드는지부터 알린다(12-26).
+      expect(find.text('$googleTtsCharsPerParrot자에 1 패롯'), findsOneWidget);
       expect(makeButton(tester).onPressed, isNull);
       expect(find.byKey(const ValueKey('tts-short-line')), findsNothing);
       // 만든 음성이 없으면 그것으로 할 일도 없다.
@@ -220,7 +228,7 @@ void main() {
       expect(
           find.text(ttsProviderBlurb(TtsProviderType.gemini)), findsOneWidget);
       expect(find.byKey(const ValueKey('gemini_options')), findsOneWidget);
-      expect(find.text('목소리 에이전트'), findsOneWidget);
+      expect(find.text('목소리'), findsOneWidget);
     });
 
     testWidgets('예상 패롯은 고른 엔진의 값이다(Google이 가장 적고 ElevenLabs가 가장 많다)',
@@ -376,7 +384,7 @@ void main() {
       await tester.tapAt(const Offset(20, 20));
       await tester.pumpAndSettle();
 
-      await tapText(tester, '목소리 에이전트');
+      await tapText(tester, '목소리');
       expect(find.text('Gemini 목소리 고르기'), findsOneWidget);
     });
 
@@ -489,7 +497,7 @@ void main() {
   // ElevenLabs·Gemini의 목소리·모델 줄에 보이는 이름(정리 잡 반복 487).
   // 고른 것이 목록에 없을 때 무엇을 보이는지가 안 돌았다.
   group('엔진별 목소리 이름표', () {
-    testWidgets('ElevenLabs: 안 골랐으면 기본, 모르는 id는 그대로, 목록에 있으면 이름',
+    testWidgets('ElevenLabs: 안 골랐으면 기본, 아직 모르면 고른 목소리, 목록에 있으면 이름',
         (tester) async {
       await open(tester);
       await tapText(tester, 'ElevenLabs');
@@ -500,9 +508,9 @@ void main() {
 
       tts.updateVoiceId('v-rachel');
       await tester.pumpAndSettle();
-      // 목록을 아직 안 읽었으면(이 파일에서 처음) id를 그대로 보인다.
+      // 목록을 아직 안 읽었으면(이 파일에서 처음) 뜻 모를 id 대신 이렇게 적는다.
       expect(TtsVoiceCache().elevenLabsVoices, isNull);
-      expect(inEleven('v-rachel'), findsOneWidget);
+      expect(inEleven('고른 목소리'), findsOneWidget);
 
       await tester.runAsync(
           () => TtsVoiceCache().fetchElevenLabsVoicesIfNeeded(_ElevenVoices()));
@@ -514,7 +522,17 @@ void main() {
 
       tts.updateVoiceId('v-gone');
       await tester.pumpAndSettle();
-      expect(inEleven('v-gone'), findsOneWidget, reason: '목록에 없으면 id 그대로');
+      expect(inEleven('고른 목소리'), findsOneWidget, reason: '목록에 없는 것');
+
+      // 안 골랐으면 고르기 창이 체크해 두는 첫 목소리이고, 그대로 서버에 보낸다.
+      tts.updateVoiceId('');
+      await tester.pumpAndSettle();
+      expect(inEleven('Rachel'), findsOneWidget);
+      server.hold = Completer<String>();
+      await type(tester, sentence);
+      await tester.tap(find.text('음성 만들기'));
+      await tester.pump();
+      expect(server.calls.single['voiceId'], 'v-rachel');
     });
 
     testWidgets('Gemini: 안 골랐으면 Aoede, 모르는 목소리·모델은 목록의 첫 것', (tester) async {

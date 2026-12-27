@@ -17,8 +17,13 @@ import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:parrokit/core/shared/utils/audio_bg.dart';
+import 'package:parrokit/core/shared/utils/clip_lines.dart';
+import 'package:parrokit/core/infrastructure/services/cloud/user_file_storage.dart';
+import 'package:parrokit/core/shared/utils/has_internet.dart';
+import 'package:parrokit/core/shared/utils/keep_screen_on.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/app/config/app_config.dart';
@@ -27,8 +32,11 @@ import 'package:parrokit/core/state/provider/clip_provider.dart';
 import 'package:parrokit/data/local/app_database.dart';
 import 'package:parrokit/data/models/clip_view.dart';
 import 'package:parrokit/features/collection/clip/player/domain/player_state.dart';
+import 'package:parrokit/features/collection/clip/player/domain/segment_lines.dart';
 import 'package:parrokit/features/collection/clip/player/presentation/clip_player_view_model.dart';
 import 'package:parrokit/features/collection/clip/player/presentation/engine/clip_player_engine.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _Engine extends ChangeNotifier implements ClipPlayerEngine {
@@ -78,8 +86,13 @@ class _Engine extends ChangeNotifier implements ClipPlayerEngine {
   }
 
   @override
-  Future<void> seekTo(Duration position) async =>
-      calls.add('seek ${position.inMilliseconds}');
+  Future<void> seekTo(Duration position) async {
+    calls.add('seek ${position.inMilliseconds}');
+    onSeek?.call();
+  }
+
+  /// 옮기는 중에(자리는 아직 옛날 그대로) 할 일.
+  void Function()? onSeek;
   @override
   Future<void> setSpeed(double speed) async => calls.add('speed $speed');
   @override
@@ -123,18 +136,42 @@ class _Handler extends BaseAudioHandler implements LocalSourceAudioHandler {
     String? subtitle,
     Uri? artUri,
     bool sourceReady = false,
+    List<ClipLine> lines = const [],
   }) async =>
       calls.add('load');
 
+  // 진짜 핸들러처럼 틀고 있는지를 상태로도 알린다. 앱으로 돌아올 때 이것을 보고
+  // 이어 틀지 정한다.
   @override
-  Future<void> play() async => calls.add('play');
+  Future<void> play() async {
+    calls.add('play');
+    playbackState.add(playbackState.value.copyWith(playing: true));
+  }
+
   @override
-  Future<void> pause() async => calls.add('pause');
+  Future<void> pause() async {
+    calls.add('pause');
+    playbackState.add(playbackState.value.copyWith(playing: false));
+  }
+
   @override
-  Future<void> seek(Duration position) async =>
+  Duration? clipBegin;
+
+  @override
+  Future<void> seekInFile(Duration position) async =>
       calls.add('seek ${position.inMilliseconds}');
   @override
   Future<void> stop() async => calls.add('stop');
+}
+
+/// 앱 폴더를 임시 폴더로.
+class _Folders extends PathProviderPlatform with MockPlatformInterfaceMixin {
+  _Folders(this.path);
+  final String path;
+  @override
+  Future<String?> getApplicationDocumentsPath() async => path;
+  @override
+  Future<String?> getTemporaryPath() async => path;
 }
 
 /// 화면을 나갈 때 넘겨받은 것만 적는 '이어 듣기'.
@@ -154,6 +191,7 @@ class _Background extends BackgroundPlaybackProvider {
     Duration? clipEnd,
     bool loop = false,
     Uri? artUri,
+    List<ClipLine> lines = const [],
   }) async {
     taken.add({
       'clipId': clipId,
@@ -165,6 +203,7 @@ class _Background extends BackgroundPlaybackProvider {
       'end': clipEnd,
       'loop': loop,
       'art': artUri,
+      'lines': lines,
     });
   }
 }
@@ -174,6 +213,17 @@ class _Throwing extends ClipProvider {
   @override
   Future<ClipView?> fetchClipById(int clipId) async =>
       throw StateError('Bad state: sqlite internal');
+}
+
+/// 서버에만 있는 클립. [online]이 아니면 못 받는다.
+class _ServerOnly extends ClipProvider {
+  _ServerOnly(super.db);
+  bool online = false;
+  @override
+  Future<ClipView?> fetchClipById(int clipId) async {
+    if (!online) throw const UserFileStorageException('파일을 받지 못했어요.');
+    return super.fetchClipById(clipId);
+  }
 }
 
 void main() {
@@ -229,9 +279,14 @@ void main() {
     final vm = ClipPlayerViewModel(
         clipId: clipId,
         clipProvider: provider ?? ClipProvider(db),
+        audioHandler: () async => _Handler(),
         engine: engine);
     addTearDown(vm.dispose);
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    // 전체 테스트를 돌려 컴퓨터가 바쁘면 50ms 안에 못 열 때가 있다(12-26).
+    for (var i = 0; i < 100; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      if (!vm.isLoading) break;
+    }
     return vm;
   }
 
@@ -307,6 +362,24 @@ void main() {
       expect(engine.calls, contains('seek 1000'));
     });
 
+    // '전체'와 '반복'을 켜 둔 채 새로 열면, 켜져 보이는데 끝에서 멈췄다(손님 눈
+    // 목록 28 '토2', 12-26 에뮬레이터).
+    test('전체를 반복하도록 골라 뒀으면 연 뒤에도 끝에서 되돌린다', () async {
+      for (final (whole, loop, expected) in [
+        (true, true, true),
+        (true, false, false),
+        (false, true, false), // 한 줄만 들을 때는 화면이 되돌린다
+      ]) {
+        AppConfig.playWholeClip = whole;
+        AppConfig.loopSegment = loop;
+        final engine = _Engine();
+        await open(engine, await seed());
+        expect(engine.calls.where((c) => c.startsWith('looping')),
+            ['looping $expected'],
+            reason: '전체 $whole 반복 $loop');
+      }
+    });
+
     test('제목이 비면 재생', () async {
       final vm = await open(_Engine(), await seed(title: ''));
       expect(vm.appBarTitle, '재생');
@@ -321,16 +394,97 @@ void main() {
       expect(vm.segments, isEmpty);
     });
 
+    test('영상 파일만 없으면 다시 고를 수 있다고 알린다', () async {
+      final id = await seed();
+      File(videoPath).deleteSync();
+      final vm = await open(_Engine(), id);
+      expect(vm.videoMissing, isTrue);
+      expect(vm.errorMessage, '이 기기에 영상 파일이 없어요.');
+
+      // 다시 골라 저장하고 돌아오면 그대로 열린다.
+      File(videoPath).writeAsBytesSync([0]);
+      await vm.reloadAfterEdit();
+      expect(vm.videoMissing, isFalse);
+      expect(vm.errorMessage, isNull);
+      expect(vm.segments, hasLength(2));
+    });
+
+    // 비행기에서 안 받아 둔 클립을 열면 지워진 줄 알았다(손님 눈 목록 37 '베2').
+    test('인터넷이 없어 못 받은 것은 따로 알리고, 이어지면 다시 연다', () async {
+      final provider = _ServerOnly(db);
+      final real = internetLookup;
+      addTearDown(() => internetLookup = real);
+      internetLookup = () async => provider.online;
+      final vm = await open(_Engine(), await seed(), provider: provider);
+      expect(vm.needsInternet, isTrue);
+      expect(vm.videoMissing, isFalse);
+
+      provider.online = true;
+      vm.retry();
+      expect(vm.errorMessage, isNull);
+      expect(vm.isLoading, isTrue);
+      for (var i = 0; i < 100 && vm.isLoading; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      expect(vm.needsInternet, isFalse);
+      expect(vm.segments, hasLength(2));
+    });
+
+    test('인터넷이 되는데 못 받은 것은 인터넷 탓을 하지 않는다', () async {
+      final real = internetLookup;
+      addTearDown(() => internetLookup = real);
+      internetLookup = () async => true;
+      final vm = await open(_Engine(), await seed(), provider: _ServerOnly(db));
+      expect(vm.needsInternet, isFalse);
+      expect(vm.errorMessage, isNotNull);
+    });
+
     test('읽다 넘어지면 원문 대신 풀어 쓴 말', () async {
       final vm = await open(_Engine(), 1, provider: _Throwing(db));
       expect(vm.errorMessage, isNot(contains('sqlite')));
       expect(vm.errorMessage, contains('클립을 열지 못했어요'));
+      expect(vm.videoMissing, isFalse);
       expect(vm.isLoading, isFalse);
       expect(vm.clip, isNull);
     });
   });
 
   group('화면 쪽 구간 지키기(구간을 직접 다루지 않는 플레이어)', () {
+    // 되풀이해 보는 사람은 손을 안 댄다. 폰이 정한 시간에 화면이 꺼졌다(손님 눈
+    // 목록 29 '수2', 12-26).
+    test('트는 동안 화면을 켜 두고, 멈추거나 나가면 놓는다', () async {
+      final sent = <Object?>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(const MethodChannel('parrokit/screen_on'),
+              (call) async {
+        sent.add(call.arguments);
+        return null;
+      });
+      addTearDown(KeepScreenOn.reset);
+      KeepScreenOn.start();
+      final engine = _Engine();
+      final vm = ClipPlayerViewModel(
+          clipId: await seed(),
+          clipProvider: ClipProvider(db),
+          audioHandler: () async => _Handler(),
+          engine: engine);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      engine.playing = false;
+      engine.notifyListeners();
+      sent.clear();
+
+      engine.playing = true;
+      engine.notifyListeners();
+      expect(sent, [true]);
+      engine.playing = false;
+      engine.notifyListeners();
+      expect(sent, [true, false]);
+      engine.playing = true;
+      engine.notifyListeners();
+      vm.dispose();
+      expect(sent, [true, false, true, false]);
+    });
+
     test('끝을 지나면 반복이면 처음으로 가서 튼다', () async {
       AppConfig.loopSegment = true;
       final engine = _Engine();
@@ -348,6 +502,50 @@ void main() {
       engine.pos = const Duration(milliseconds: 2100);
       engine.notifyListeners();
       expect(engine.calls, ['pause', 'seek 2000']);
+    });
+
+    // 끝나고 멈춘 자리가 끝에서 조금 못 미치게 읽힐 때가 있다. 그때 재생을 누르면
+    // 남은 0.2초만 틀고 바로 멈춰 단추가 안 먹는 것 같았다(손님 눈 목록 27 '조2').
+    test('끝나서 멈춘 뒤에 재생을 누르면 자리가 조금 모자라게 읽혀도 처음부터 튼다', () async {
+      final engine = _Engine();
+      final vm = await open(engine, await seed());
+      engine.pos = const Duration(milliseconds: 2000);
+      engine.notifyListeners();
+      engine
+        ..playing = false
+        ..pos = const Duration(milliseconds: 1850)
+        ..calls.clear();
+      await vm.playPause();
+      expect(engine.calls, ['seek 1000', 'play']);
+
+      // 손으로 멈춘 자리에서는 그 자리부터 잇는다.
+      engine
+        ..playing = false
+        ..pos = const Duration(milliseconds: 1850)
+        ..calls.clear();
+      await vm.playPause();
+      expect(engine.calls, ['play']);
+    });
+
+    // 고른 구간이 먼저 바뀌고 자리는 조금 뒤에 옮겨진다. 그 사이에 자리를 보면
+    // 새 구간의 끝을 넘은 것으로 읽혀 새 구간 끝에 멈춰 섰다('조2', 12-26).
+    test('뒤 구간에서 앞 구간으로 옮기는 사이에는 끝을 지키지 않는다', () async {
+      final engine = _Engine();
+      final vm = await open(engine, await seed());
+      await vm.nextSegment();
+      engine
+        ..playing = true
+        ..pos = Duration(milliseconds: vm.currentSegment.startMs + 500)
+        ..calls.clear()
+        // 진짜 플레이어는 옮기는 동안 잠깐 '재생 아님'이라고 알린다.
+        ..onSeek = () {
+          engine.playing = false;
+          engine.notifyListeners();
+        };
+      await vm.prevSegment();
+      expect(vm.segIndex, 0);
+      expect(engine.calls, ['seek 1000', 'play']);
+      expect(vm.stoppedAtSegmentEnd, isFalse);
     });
 
     test('틀던 중 처음보다 앞이면 처음으로, 멈춰 있으면 그대로', () async {
@@ -407,7 +605,96 @@ void main() {
       engine.notifyListeners();
       engine.pos = const Duration(milliseconds: 2050);
       engine.notifyListeners();
-      expect(engine.calls, ['pause']);
+      expect(engine.calls, ['pause', 'seek 2000']);
+    });
+
+    // 끝을 알아챘을 때는 이미 다음 줄에 0.1초쯤 들어가 있다. 전에는 거기 멈춰서
+    // 따라 말하려는데 다음 줄 자막이 떴다(손님 눈 목록 28 '초2', 12-26).
+    group('한 줄씩 멈춤: 줄이 바로 이어질 때', () {
+      late _Engine engine;
+      late ClipPlayerViewModel vm;
+
+      void at(int ms) {
+        engine.pos = Duration(milliseconds: ms);
+        engine.notifyListeners();
+      }
+
+      setUp(() async {
+        AppConfig.playWholeClip = true;
+        AppConfig.pauseEachLine = true;
+        final clipId = await seed();
+        // 1.0~2.0, 2.05~2.15(아주 짧은 줄), 3.0~4.0
+        await db.into(db.segments).insert(SegmentsCompanion.insert(
+            clipId: clipId,
+            startMs: 2050,
+            endMs: 2150,
+            original: '',
+            pron: '',
+            trans: ''));
+        engine = _Engine();
+        vm = await open(engine, clipId);
+        engine
+          ..playing = true
+          ..onSeek = () {
+            final to = int.parse(engine.calls.last.split(' ').last);
+            engine.pos = Duration(milliseconds: to);
+            engine.notifyListeners();
+          };
+        at(1500);
+        engine.calls.clear();
+        at(2120);
+      });
+
+      test('멈춘 동안 방금 들은 줄을 보여 주고, 다음 줄은 처음부터 들린다', () async {
+        expect(engine.playing, isFalse);
+        expect(vm.segIndex, 0);
+        expect(engine.pos.inMilliseconds, 2000);
+        at(2000);
+        expect(vm.segIndex, 0);
+
+        engine.calls.clear();
+        await vm.playPause();
+        expect(engine.calls, ['play']);
+        // 다시 튼 자리가 끝보다 조금 앞으로 읽혀도 또 멈추지 않는다.
+        at(1960);
+        at(2010);
+        expect(engine.calls, ['play']);
+        at(2100);
+        expect(vm.segIndex, 1);
+        at(2200);
+        expect(engine.playing, isFalse, reason: '짧은 줄 뒤에서도 멈춘다');
+        expect(vm.segIndex, 1);
+      });
+
+      test('멈춘 뒤의 다음 구간은 바로 다음 줄이다', () async {
+        await vm.nextSegment();
+        expect(vm.segIndex, 1);
+        expect(engine.pos.inMilliseconds, 2050);
+      });
+
+      test('같은 줄을 다시 들으면 그 줄 끝에서 또 멈춘다', () async {
+        await vm.jumpToSegment(0, autoplay: true);
+        expect(vm.segIndex, 0);
+        expect(engine.playing, isTrue);
+        at(1900);
+        at(2080);
+        expect(engine.playing, isFalse);
+        expect(vm.segIndex, 0);
+      });
+
+      test('멈춘 채 막대를 끌면 그 자리의 줄로 간다', () async {
+        await vm.seekTo(const Duration(milliseconds: 3500));
+        expect(vm.segIndex, 2);
+      });
+
+      test('앞 줄을 누르면 옮기는 사이의 옛 자리 때문에 멈추지 않는다', () async {
+        await vm.jumpToSegment(2, autoplay: true);
+        at(3500);
+        engine.calls.clear();
+        await vm.jumpToSegment(0);
+        expect(engine.calls, ['seek 1000', 'play']);
+        expect(vm.segIndex, 0);
+      });
     });
 
     test('한 줄씩 멈춤이 꺼져 있으면 멈추지 않는다', () async {
@@ -476,6 +763,53 @@ void main() {
       expect(handler.calls, isEmpty);
     });
 
+    // 멈춘 클립을 두고 나간 뒤 이어폰 단추를 누르면 안 보이는 화면의 영상이 틀어져,
+    // 재생 카드도 없이 소리만 났다('토2', 12-26 에뮬레이터).
+    group('멈춘 채 나간 뒤 이어폰 단추로 이으면', () {
+      test('영상이 아니라 소리로 잇고, 돌아오면 영상이 이어진다', () async {
+        await start(playing: false);
+        await vm.handleAppLifecycleChange(AppLifecycleState.paused);
+        await vm.continueWhileAway();
+        expect(vm.isBackground, isTrue);
+        expect(engine.calls, isNot(contains('play')));
+        expect(handler.calls, ['load', 'seek 1500', 'play']);
+
+        engine.calls.clear();
+        handler.position = const Duration(milliseconds: 1800);
+        await vm.handleAppLifecycleChange(AppLifecycleState.resumed);
+        expect(vm.isBackground, isFalse);
+        expect(engine.calls, ['seek 1800', 'speed 1.0', 'play']);
+      });
+
+      test('줄 끝이나 영상 끝에 멈춰 있었으면 처음부터', () async {
+        await start(playing: false);
+        engine.pos = const Duration(milliseconds: 2000);
+        await vm.continueWhileAway();
+        expect(engine.calls, contains('seek 1000'));
+
+        await start(playing: false);
+        await vm.toggleScope();
+        engine
+          ..pos = engine.duration
+          ..calls.clear();
+        await vm.continueWhileAway();
+        expect(engine.calls, contains('seek 0'));
+      });
+
+      test('이미 소리로 넘겼거나 스스로 이어 가는 플레이어면 아무 일도 없다', () async {
+        await start();
+        await vm.handleAppLifecycleChange(AppLifecycleState.paused);
+        handler.calls.clear();
+        await vm.continueWhileAway();
+        expect(handler.calls, isEmpty);
+
+        await start(playing: false);
+        engine.keepsBg = true;
+        await vm.continueWhileAway();
+        expect(handler.calls, isEmpty);
+      });
+    });
+
     test('돌아오면 소리를 멈추고 듣던 자리에서 영상을 이어 튼다', () async {
       await start();
       await vm.handleAppLifecycleChange(AppLifecycleState.paused);
@@ -489,6 +823,67 @@ void main() {
       expect(vm.isBackground, isFalse);
       expect(handler.calls, ['stop']);
       expect(engine.calls, ['seek 1800', 'speed 1.0', 'play']);
+    });
+
+    // 알림에서 멈춘 클립이 앱을 여는 순간 다시 재생됐다(손님 눈 목록 7 '조',
+    // 12-24 에뮬레이터). 나가기 전에 틀고 있었다는 것만 보고 틀었다.
+    test('밖에 있는 동안 알림·이어폰으로 멈췄으면 돌아와서 저절로 틀지 않는다', () async {
+      await start();
+      await vm.handleAppLifecycleChange(AppLifecycleState.paused);
+      await handler.pause(); // 알림의 멈춤 단추
+      engine.calls.clear();
+      handler
+        ..calls.clear()
+        ..position = const Duration(milliseconds: 1800);
+
+      await vm.handleAppLifecycleChange(AppLifecycleState.resumed);
+
+      expect(vm.isBackground, isFalse);
+      expect(handler.calls, ['stop']);
+      // 듣던 자리로는 맞추되 틀지는 않는다.
+      expect(engine.calls, ['seek 1800', 'speed 1.0']);
+    });
+
+    // 다른 앱에서 글을 공유하면 문장 추가 창 뒤에서 클립이 다시 재생됐다(손님 눈
+    // 목록 21 '마2', 12-25 에뮬레이터).
+    test('공유한 글을 적는 창이 떠 있으면 돌아와도 틀지 않고, 닫히면 튼다', () async {
+      await start();
+      await vm.handleAppLifecycleChange(AppLifecycleState.paused);
+      engine.calls.clear();
+      // 돌아옴이 다 끝나기 전에 창이 뜬다.
+      final back = vm.handleAppLifecycleChange(AppLifecycleState.resumed);
+      await vm.setCovered(true);
+      await back;
+      expect(engine.playing, isFalse);
+      expect(engine.calls, isNot(contains('play')));
+
+      await vm.setCovered(false);
+      expect(engine.playing, isTrue);
+    });
+
+    test('돌아와서 틀기 시작한 뒤에 창이 떠도 멈추고, 닫히면 잇는다', () async {
+      await start();
+      await vm.handleAppLifecycleChange(AppLifecycleState.paused);
+      await vm.handleAppLifecycleChange(AppLifecycleState.resumed);
+      expect(engine.playing, isTrue);
+
+      await vm.setCovered(true);
+      expect(engine.playing, isFalse);
+      // 적다가 다른 앱에 한 번 더 다녀와도 그대로다.
+      await vm.handleAppLifecycleChange(AppLifecycleState.paused);
+      await vm.handleAppLifecycleChange(AppLifecycleState.resumed);
+      expect(engine.playing, isFalse);
+
+      await vm.setCovered(false);
+      expect(engine.playing, isTrue);
+    });
+
+    test('멈춰 둔 클립은 창이 닫혀도 저절로 틀지 않는다', () async {
+      await start(playing: false);
+      await vm.setCovered(true);
+      await vm.setCovered(false);
+      expect(engine.calls, isEmpty);
+      expect(handler.calls, isEmpty);
     });
 
     test('돌아온 뒤 한 번 더 돌아옴이 와도 다시 틀지 않는다', () async {
@@ -583,6 +978,45 @@ void main() {
       await Future<void>.delayed(Duration.zero);
     }
 
+    // 표지를 옛 목록 화면이 채우던 곳에서만 찾아, 지금 보관함에서 열면 잠금
+    // 화면 카드에 늘 그림이 없었다(손님 눈 목록 27 '조2', 12-26).
+    test('목록 화면을 거치지 않아도 표지를 찾아 넘기고, 저장된 클립은 그대로 둔다', () async {
+      final folder = Directory.systemTemp.createTempSync('player_thumb');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final before = PathProviderPlatform.instance;
+      PathProviderPlatform.instance = _Folders(folder.path);
+      addTearDown(() => PathProviderPlatform.instance = before);
+      File('${folder.path}/thumb.jpg').writeAsBytesSync([1, 2, 3]);
+      File('${folder.path}/a.mp4').writeAsBytesSync([0]);
+
+      engine = _Engine()..keepsBg = false;
+      background = _Background();
+      addTearDown(background.dispose);
+      final clipId = await seed();
+      await (db.update(db.clips)..where((c) => c.id.equals(clipId))).write(
+          const ClipsCompanion(
+              filePath: Value('a.mp4'), thumbnailFilePath: Value('thumb.jpg')));
+      final saved = await db.select(db.clips).getSingle();
+
+      final vm = ClipPlayerViewModel(
+          clipId: clipId,
+          clipProvider: ClipProvider(db),
+          background: background,
+          engine: engine,
+          audioHandler: () async => _Handler());
+      // 시간을 정해 두고 기다리면 컴퓨터가 바쁠 때 표지보다 먼저 나갔다(12-26).
+      for (var i = 0; i < 100 && await vm.resolvedThumbUri() == null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      engine.playing = true;
+      await leave(vm);
+
+      final art = background.taken.single['art'] as Uri?;
+      expect(art, isNotNull);
+      expect(File.fromUri(art!).readAsBytesSync(), [1, 2, 3]);
+      expect(await db.select(db.clips).getSingle(), saved);
+    });
+
     test('틀던 중이면 클립·자리·속도·구간·반복을 넘긴다', () async {
       AppConfig.loopSegment = true;
       AppConfig.defaultPlaybackRate = 1.5;
@@ -601,6 +1035,7 @@ void main() {
           'end': const Duration(milliseconds: 2000),
           'loop': true,
           'art': null,
+          'lines': clipLinesOf(vm.segments),
         }
       ]);
       expect(handler.calls, isEmpty, reason: '넘겼으면 소리를 끄지 않는다');

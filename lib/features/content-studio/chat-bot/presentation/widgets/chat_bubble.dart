@@ -8,10 +8,10 @@ import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import '../../domain/entities/ai_chat_message.dart';
 import '../chat_bot_text.dart';
 import 'gradient_helper.dart';
+import 'script_recommendation_sheet.dart';
+import 'package:parrokit/features/content-studio/video/domain/models/video_generation_models.dart'
+    show kVideoStudioEnabled;
 import 'package:parrokit/core/shared/theme/app_radius.dart';
-
-/// 갈 길이 없을 때 알리는 말(5차 371).
-const String chatbotNoRouteNotice = '여기서는 바로 갈 수 없어요. 스튜디오에서 열어 주세요.';
 
 class ChatBubble extends StatelessWidget {
   const ChatBubble({
@@ -19,7 +19,19 @@ class ChatBubble extends StatelessWidget {
     required this.message,
     this.onTriggerAction,
     this.onNotice,
+    this.onRetry,
+    this.onReport,
+    this.videoEnabled = kVideoStudioEnabled,
   });
+
+  /// 답을 못 받은 말이면 다시 보낸다. 없으면 단추를 안 보인다.
+  final VoidCallback? onRetry;
+
+  /// AI가 한 답을 신고한다. 없으면 단추를 안 보인다.
+  final VoidCallback? onReport;
+
+  /// 영상 만들기로 가는 단추를 보일지.
+  final bool videoEnabled;
 
   final AiChatMessage message;
   final void Function(int tabIndex, Map<String, dynamic>? actionData)?
@@ -27,6 +39,18 @@ class ChatBubble extends StatelessWidget {
 
   /// 알릴 말을 시트가 받아서 시트 안에 적는다. 토스트는 시트에 가린다.
   final void Function(String message)? onNotice;
+
+  /// 하나면 바로, 여럿이면 골라서 음성 만들기로 옮긴다. 전에는 답이 오자마자
+  /// 고르는 창이 답을 덮었고, 닫으면 다시 열 길이 없었다(12-26).
+  Future<void> _useScripts(BuildContext context) async {
+    final scripts = message.scripts;
+    final chosen = scripts.length == 1
+        ? scripts.single
+        : await showScriptRecommendationSheet(context, scripts);
+    if (chosen == null || !context.mounted) return;
+    Navigator.of(context).pop();
+    onTriggerAction!(ContentStudioHubScreen.voiceTab, {'text': chosen});
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -144,138 +168,163 @@ class ChatBubble extends StatelessWidget {
                                 const BoxDecoration(color: Colors.transparent),
                           ),
                         ),
-                        if (message.actionType == chatActionTtsTrigger ||
-                            message.actionType == chatActionVideoTrigger ||
-                            message.actionType ==
-                                chatActionVideoPromptRecommendation) ...[
+                        if (onRetry != null) ...[
+                          const SizedBox(height: 8),
+                          OutlinedButton.icon(
+                            onPressed: onRetry,
+                            icon: const Icon(Icons.refresh_rounded, size: 18),
+                            label: const Text(chatBotRetryLabel),
+                          ),
+                        ],
+                        if (message.scripts.isNotEmpty &&
+                            onTriggerAction != null) ...[
                           const SizedBox(height: 12),
-                          InkWell(
-                            onTap: () {
-                              if (onTriggerAction != null) {
-                                final isVideo = message.actionType ==
-                                        chatActionVideoTrigger ||
-                                    message.actionType ==
-                                        chatActionVideoPromptRecommendation;
-                                final targetTab = isVideo
-                                    ? ContentStudioHubScreen.videoTab
-                                    : ContentStudioHubScreen.voiceTab;
-                                if (message.actionType ==
-                                        chatActionVideoPromptRecommendation &&
-                                    message.actionData != null) {
-                                  final recommendations =
-                                      message.actionData!['recommendations'];
-                                  if (recommendations is List &&
-                                      recommendations.isNotEmpty) {
-                                    final first = recommendations.first;
-                                    if (first is Map) {
-                                      onTriggerAction!(targetTab, {
-                                        'script':
-                                            first['script']?.toString() ?? '',
-                                        'prompt':
-                                            first['prompt']?.toString() ?? '',
-                                      });
+                          FilledButton.icon(
+                            onPressed: () => _useScripts(context),
+                            icon:
+                                const Icon(Icons.audiotrack_rounded, size: 18),
+                            label: const Text(chatBotUseScriptLabel),
+                          ),
+                        ],
+                        // 문장 상세에서 연 도우미처럼 갈 곳이 없으면 단추를 두지
+                        // 않는다. 전에는 눌러도 못 간다는 말만 나왔다. 대화는
+                        // 이어지니 콘텐츠 제작에서 열면 같은 답에 단추가 있다.
+                        if (onTriggerAction != null &&
+                            (message.actionType == chatActionTtsTrigger ||
+                                (videoEnabled &&
+                                    (message.actionType ==
+                                            chatActionVideoTrigger ||
+                                        message.actionType ==
+                                            chatActionVideoPromptRecommendation)))) ...[
+                          const SizedBox(height: 12),
+                          Semantics(
+                              button: true,
+                              child: InkWell(
+                                onTap: () {
+                                  if (onTriggerAction != null) {
+                                    final isVideo = message.actionType ==
+                                            chatActionVideoTrigger ||
+                                        message.actionType ==
+                                            chatActionVideoPromptRecommendation;
+                                    final targetTab = isVideo
+                                        ? ContentStudioHubScreen.videoTab
+                                        : ContentStudioHubScreen.voiceTab;
+                                    if (message.actionType ==
+                                            chatActionVideoPromptRecommendation &&
+                                        message.actionData != null) {
+                                      final recommendations = message
+                                          .actionData!['recommendations'];
+                                      if (recommendations is List &&
+                                          recommendations.isNotEmpty) {
+                                        final first = recommendations.first;
+                                        if (first is Map) {
+                                          onTriggerAction!(targetTab, {
+                                            'script':
+                                                first['script']?.toString() ??
+                                                    '',
+                                            'prompt':
+                                                first['prompt']?.toString() ??
+                                                    '',
+                                          });
+                                        } else {
+                                          onTriggerAction!(
+                                              targetTab, message.actionData);
+                                        }
+                                      } else {
+                                        final scripts =
+                                            message.actionData!['scripts'];
+                                        final prompts =
+                                            message.actionData!['prompts'];
+                                        if (scripts is List &&
+                                            prompts is List &&
+                                            scripts.isNotEmpty &&
+                                            prompts.isNotEmpty) {
+                                          onTriggerAction!(targetTab, {
+                                            'script': scripts.first.toString(),
+                                            'prompt': prompts.first.toString(),
+                                          });
+                                        } else {
+                                          onTriggerAction!(
+                                              targetTab, message.actionData);
+                                        }
+                                      }
                                     } else {
                                       onTriggerAction!(
                                           targetTab, message.actionData);
                                     }
-                                  } else {
-                                    final scripts =
-                                        message.actionData!['scripts'];
-                                    final prompts =
-                                        message.actionData!['prompts'];
-                                    if (scripts is List &&
-                                        prompts is List &&
-                                        scripts.isNotEmpty &&
-                                        prompts.isNotEmpty) {
-                                      onTriggerAction!(targetTab, {
-                                        'script': scripts.first.toString(),
-                                        'prompt': prompts.first.toString(),
-                                      });
-                                    } else {
-                                      onTriggerAction!(
-                                          targetTab, message.actionData);
-                                    }
+                                    Navigator.of(context).pop();
                                   }
-                                } else {
-                                  onTriggerAction!(
-                                      targetTab, message.actionData);
-                                }
-                                Navigator.of(context).pop();
-                              } else {
-                                // 여기로 오면 갈 길이 없다. 전에는 '이동합니다'
-                                // 라고만 하고 아무 일도 없었고, 그 말마저
-                                // 시트에 가려 보이지 않았다(5차 371).
-                                onNotice?.call(chatbotNoRouteNotice);
-                              }
-                            },
-                            borderRadius: BorderRadius.circular(AppRadius.md),
-                            child: Ink(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 16, vertical: 10),
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: (message.actionType ==
-                                              chatActionVideoTrigger ||
-                                          message.actionType ==
-                                              chatActionVideoPromptRecommendation)
-                                      ? [
-                                          context.tokens.primary,
-                                          StudioColors.actionCyan
-                                        ]
-                                      : [
-                                          context.tokens.secondary,
-                                          StudioColors.purpleLight
-                                        ],
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                ),
+                                },
                                 borderRadius:
                                     BorderRadius.circular(AppRadius.md),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: ((message.actionType ==
+                                child: Ink(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 16, vertical: 10),
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      colors: (message.actionType ==
+                                                  chatActionVideoTrigger ||
+                                              message.actionType ==
+                                                  chatActionVideoPromptRecommendation)
+                                          ? [
+                                              context.tokens.primary,
+                                              StudioColors.actionCyan
+                                            ]
+                                          : [
+                                              context.tokens.secondary,
+                                              StudioColors.purpleLight
+                                            ],
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                    ),
+                                    borderRadius:
+                                        BorderRadius.circular(AppRadius.md),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: ((message.actionType ==
+                                                        chatActionVideoTrigger ||
+                                                    message.actionType ==
+                                                        chatActionVideoPromptRecommendation)
+                                                ? context.tokens.primary
+                                                : context.tokens.secondary)
+                                            .withValues(alpha: 0.25),
+                                        blurRadius: 8,
+                                        offset: const Offset(0, 3),
+                                      ),
+                                    ],
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        message.actionType ==
                                                     chatActionVideoTrigger ||
                                                 message.actionType ==
-                                                    chatActionVideoPromptRecommendation)
-                                            ? context.tokens.primary
-                                            : context.tokens.secondary)
-                                        .withValues(alpha: 0.25),
-                                    blurRadius: 8,
-                                    offset: const Offset(0, 3),
+                                                    chatActionVideoPromptRecommendation
+                                            ? Icons.videocam_rounded
+                                            : Icons.audiotrack_rounded,
+                                        size: 16,
+                                        color: Colors.white,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        message.actionType ==
+                                                chatActionVideoTrigger
+                                            ? '영상 만들기'
+                                            : message.actionType ==
+                                                    chatActionVideoPromptRecommendation
+                                                ? '한 쌍 추가하기'
+                                                : '음성 만들기',
+                                        style: theme.textTheme.labelMedium
+                                            ?.copyWith(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ],
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    message.actionType ==
-                                                chatActionVideoTrigger ||
-                                            message.actionType ==
-                                                chatActionVideoPromptRecommendation
-                                        ? Icons.videocam_rounded
-                                        : Icons.audiotrack_rounded,
-                                    size: 16,
-                                    color: Colors.white,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    message.actionType == chatActionVideoTrigger
-                                        ? '영상 만들기'
-                                        : message.actionType ==
-                                                chatActionVideoPromptRecommendation
-                                            ? '한 쌍 추가하기'
-                                            : '음성 만들기',
-                                    style:
-                                        theme.textTheme.labelMedium?.copyWith(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
+                                ),
+                              )),
                         ],
                       ],
                     ),
@@ -283,7 +332,19 @@ class ChatBubble extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(width: 24),
+            if (onReport == null)
+              const SizedBox(width: 24)
+            else
+              IconButton(
+                key: const ValueKey('chatbot-report'),
+                tooltip: '이 답 신고',
+                onPressed: onReport,
+                icon: Icon(
+                  Icons.flag_outlined,
+                  size: 18,
+                  color: context.tokens.textSecondary,
+                ),
+              ),
           ],
         ),
       );
@@ -358,21 +419,25 @@ class CodeElementBuilder extends MarkdownElementBuilder {
             right: 4,
             child: Material(
               color: Colors.transparent,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(AppRadius.xl),
-                onTap: () {
-                  Clipboard.setData(ClipboardData(text: codeText));
-                  onNotice?.call('추천 글을 복사했어요.');
-                },
-                child: Padding(
-                  padding: const EdgeInsets.all(8.0),
-                  child: Icon(
-                    Icons.copy_rounded,
-                    size: 16,
-                    color: context.tokens.textSecondary,
-                  ),
-                ),
-              ),
+              child: Semantics(
+                  container: true,
+                  button: true,
+                  label: '추천 글 복사',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(AppRadius.xl),
+                    onTap: () {
+                      Clipboard.setData(ClipboardData(text: codeText));
+                      onNotice?.call('추천 글을 복사했어요.');
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.all(8.0),
+                      child: Icon(
+                        Icons.copy_rounded,
+                        size: 16,
+                        color: context.tokens.textSecondary,
+                      ),
+                    ),
+                  )),
             ),
           ),
         ],

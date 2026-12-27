@@ -7,13 +7,17 @@ import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/core/shared/utils/keep_screen_on.dart';
 import 'package:parrokit/core/state/provider/clip_provider.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/data/local/app_database.dart';
 import 'package:parrokit/data/models/clip_view.dart';
+import 'package:parrokit/data/models/user.dart';
 import 'package:parrokit/features/content-studio/captioning/presentation/providers/captioning_provider.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
+
+import '../../support/delete_busy_folder.dart';
 
 class _GatedClipProvider extends ClipProvider {
   _GatedClipProvider(super.db);
@@ -28,7 +32,10 @@ class _GatedClipProvider extends ClipProvider {
   }
 }
 
-class _User extends Fake implements UserProvider {}
+class _User extends Fake implements UserProvider {
+  @override
+  AppUser? get currentUser => null;
+}
 
 class _FakePathProvider extends PathProviderPlatform
     with MockPlatformInterfaceMixin {
@@ -53,7 +60,7 @@ void main() {
     File('${root.path}/clips/a.mp4')
       ..createSync(recursive: true)
       ..writeAsBytesSync([0, 1, 2]);
-    addTearDown(() => root.deleteSync(recursive: true));
+    addTearDown(() => deleteBusyFolder(root));
     PathProviderPlatform.instance = _FakePathProvider(root);
   });
 
@@ -100,6 +107,13 @@ void main() {
       clipId: clipId,
     );
     addTearDown(vm.dispose);
+    // 영상을 여는 동안(소리 파일이면 영상으로 바꾸느라 오래 걸린다) 화면을 켜 두고
+    // 다 열면 놓는다(손님 눈 목록 30 '주2').
+    addTearDown(KeepScreenOn.reset);
+    final held = <bool>{};
+    vm.addListener(() {
+      if (vm.isVideoLoading) held.add(KeepScreenOn.heldBy(vm));
+    });
 
     clips.gate.complete();
     for (var i = 0; i < 100 && vm.isLoadingForEdit; i++) {
@@ -107,6 +121,8 @@ void main() {
     }
     expect(vm.isLoadingForEdit, isFalse);
     expect(vm.titleCtl.text, '여행');
+    expect(held, {true});
+    expect(KeepScreenOn.heldBy(vm), isFalse);
   });
 
   // 길이를 모르는(0) 클립을 편집으로 열 때. 불러오기는 0을 '모름'(null)으로

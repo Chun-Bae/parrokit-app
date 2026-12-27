@@ -14,6 +14,8 @@ const String learningHubTitle = '학습하기';
 /// 화면 머리말.
 const String learningHubHeadline = '오늘은 어떻게\n학습해 볼까요?';
 
-/// 섹션 제목 둘.
-const String learningHubMethodTitle = '학습 방법';
+/// 섹션 제목 셋. 위의 '오늘 할 것'에도 '따라 말하기'가 있어, 아래 카드는 영상으로
+/// 하는 것임을 제목에 적는다(12-27).
+const String learningHubTodayTitle = '오늘 할 것';
+const String learningHubMethodTitle = '영상으로 학습';
 const String learningHubFindVideoTitle = '학습할 영상 찾기';

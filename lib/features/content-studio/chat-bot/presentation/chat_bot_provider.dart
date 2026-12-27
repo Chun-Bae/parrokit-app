@@ -1,5 +1,9 @@
 import 'dart:async';
+import 'package:parrokit/core/shared/utils/network_error.dart';
 import 'package:parrokit/core/shared/utils/remote_call_timeout.dart';
+import 'package:parrokit/core/shared/utils/user_error_message.dart';
+import 'package:parrokit/features/content-studio/video/domain/models/video_generation_models.dart'
+    show kVideoStudioEnabled;
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import '../domain/entities/ai_chat_message.dart';
@@ -21,7 +25,35 @@ const String chatBotAnswerFailedMessage = '답을 가져오지 못했어요. 다
 /// 칩은 'Gemini Pro'로 읽힌다.
 const String chatBotFlashModel = 'gemini-2.5-flash';
 
+/// 모델을 고르게 할지. 서버는 한 모델만 쓰고, 고르는 창의 나머지 하나는 늘
+/// 잠겨 있었다. 구독한 사람에게도 '유료 플랜 전용 · 출시 후'라고 떴다(12-26).
+/// 고를 것이 둘이 되면 켠다.
+const bool chatBotModelChoiceEnabled = false;
+
 class ChatBotProvider extends ChangeNotifier {
+  static ChatBotProvider? _kept;
+  static String? _keptOwner;
+
+  /// 앱이 켜져 있는 동안 이어 쓰는 대화. 계정이 바뀌면 새로 시작한다.
+  ///
+  /// 전에는 제작 화면마다 새로 만들어, 받은 답을 두고 나갔다 오면 대화가 다
+  /// 사라졌다(12-26). 화면이 버리지 않게 `ChangeNotifierProvider.value`로 준다.
+  static ChatBotProvider keptFor(String? owner) {
+    final kept = _kept;
+    if (kept != null && _keptOwner == owner) return kept;
+    _keptOwner = owner;
+    return _kept = ChatBotProvider();
+  }
+
+  @visibleForTesting
+  static void forgetKept() => _kept = null;
+
+  @visibleForTesting
+  static void keep(String? owner, ChatBotProvider provider) {
+    _keptOwner = owner;
+    _kept = provider;
+  }
+
   late final SendChatMessageUseCase _sendMessageUseCase;
 
   final List<AiChatMessage> _messages = [
@@ -35,7 +67,13 @@ class ChatBotProvider extends ChangeNotifier {
   String _selectedModel = chatBotFlashModel;
   String get selectedModel => _selectedModel;
 
-  ChatBotProvider({SendChatMessageUseCase? useCase}) {
+  /// 영상 만들기로 갈 수 있는지. 숨긴 동안에는 답이 그리로 보내려 해도 안 간다.
+  final bool videoEnabled;
+
+  ChatBotProvider({
+    SendChatMessageUseCase? useCase,
+    this.videoEnabled = kVideoStudioEnabled,
+  }) {
     // 임시 의존성 주입 (차후 get_it 등으로 교체 가능)
     _sendMessageUseCase = useCase ??
         SendChatMessageUseCase(
@@ -47,6 +85,12 @@ class ChatBotProvider extends ChangeNotifier {
 
   bool _isTyping = false;
   bool get isTyping => _isTyping;
+
+  /// 적다 만 말. 시트를 닫았다 열어도 남는다.
+  String draft = '';
+
+  /// 이 대화에서 아직 아무것도 안 물었는지.
+  bool get isFresh => !_isTyping && !_messages.any((m) => m.isUser);
 
   /// 오늘 남은/전체 채팅 횟수. 첫 응답을 받기 전에는 서버 기본 한도(30)로 표시한다.
   ///
@@ -70,6 +114,9 @@ class ChatBotProvider extends ChangeNotifier {
   int? get usedChatsToday =>
       _usageKnown ? _dailyChatLimit - _remainingChatsToday : null;
 
+  /// 오늘 횟수를 다 썼는지. 아직 모르면 false.
+  bool get usedUp => _usageKnown && _remainingChatsToday <= 0;
+
   /// 서버에서 실제 사용량을 아직 못 받아온 상태인지 여부.
   bool _isUsageLoading = true;
   bool get isUsageLoading => _isUsageLoading;
@@ -88,7 +135,8 @@ class ChatBotProvider extends ChangeNotifier {
   /// 한 번 접히면 조용히 한 번 더 묻는다(5차 455). 서버가 쉬다 깨는 첫
   /// 호출은 기다릴 시간을 넘기고, 두 번째는 1초 안에 돌아온다. 뜻 채우기
   /// 쪽에서 먼저 같은 처리를 했다(454).
-  Future<void> fetchDailyUsage() async {
+  /// 서버가 알려 줬으면 true.
+  Future<bool> fetchDailyUsage() async {
     try {
       for (var attempt = 0; attempt < 2; attempt++) {
         try {
@@ -98,7 +146,7 @@ class ChatBotProvider extends ChangeNotifier {
           _remainingChatsToday = usage.remainingToday;
           _dailyChatLimit = usage.dailyLimit;
           _usageKnown = true;
-          return;
+          return true;
         } on TimeoutException catch (e) {
           AppLogger.w('[Chatbot][Provider] 남은 횟수 조회 실패: $e');
           // 첫 번째면 서버가 깨어났을 테니 한 번 더 묻는다.
@@ -111,6 +159,7 @@ class ChatBotProvider extends ChangeNotifier {
       _isUsageLoading = false;
       notifyListeners();
     }
+    return false;
   }
 
   /// 이 Provider는 콘텐츠 제작 화면에서 만들어지고 화면을 떠나면 dispose된다.
@@ -158,17 +207,6 @@ class ChatBotProvider extends ChangeNotifier {
     }
   }
 
-  List<String>? _pendingScriptRecommendations;
-  List<String>? get pendingScriptRecommendations =>
-      _pendingScriptRecommendations;
-
-  void consumeScriptRecommendation() {
-    if (_pendingScriptRecommendations != null) {
-      _pendingScriptRecommendations = null;
-      notifyListeners();
-    }
-  }
-
   List<Map<String, String>>? _pendingVideoRecommendations;
   List<Map<String, String>>? get pendingVideoRecommendations =>
       _pendingVideoRecommendations;
@@ -189,7 +227,6 @@ class ChatBotProvider extends ChangeNotifier {
     _isTyping = false;
     _chatbotMode = chatBotGeneralMode;
     _hasPendingRouting = false;
-    _pendingScriptRecommendations = null;
     _pendingVideoRecommendations = null;
     _messages.clear();
     _messages.insert(
@@ -203,11 +240,28 @@ class ChatBotProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> sendMessage(String text) async {
-    if (text.trim().isEmpty) return;
+  /// 못 받은 답 [failed]의 물음을 그대로 다시 보낸다.
+  Future<void> retry(AiChatMessage failed) async {
+    final at = _messages.indexOf(failed);
+    if (_isTyping || at < 0 || at + 1 >= _messages.length) return;
+    final question = _messages[at + 1];
+    if (!question.isUser) return;
+    _messages.removeRange(at, at + 2);
+    await sendMessage(question.text);
+  }
 
-    // 현재까지의 대화 목록 복사 (새 사용자 메시지 추가 전)
-    final history = List<AiChatMessage>.from(_messages);
+  /// 서버에 보낼 지난 대화. 못 받은 답과 그 물음은 뺀다.
+  List<AiChatMessage> _answeredSoFar() => [
+        for (final (i, m) in _messages.indexed)
+          if (!m.failed && !(m.isUser && i > 0 && _messages[i - 1].failed)) m,
+      ];
+
+  Future<void> sendMessage(String text) async {
+    // 답을 기다리는 동안 또 보내면 앞 물음을 모르는 답이 뒤섞여 온다.
+    if (text.trim().isEmpty || _isTyping) return;
+
+    // 현재까지의 대화 (새 사용자 메시지 추가 전)
+    final history = _answeredSoFar();
     final conversation = _conversation;
 
     // 사용자 메시지 추가
@@ -236,7 +290,9 @@ class ChatBotProvider extends ChangeNotifier {
       if (aiResponse.actionType == chatActionChangeMode &&
           aiResponse.actionData != null) {
         final targetMode = aiResponse.actionData!['targetMode'] as String?;
-        if (targetMode != null) {
+        // 영상 만들기를 숨긴 동안에는 갈 곳이 없는 모드다.
+        if (targetMode != null &&
+            (targetMode != chatBotVideoMode || videoEnabled)) {
           _chatbotMode = targetMode;
           AppLogger.d(
               '[Chatbot][Provider] Mode changed dynamically targetMode=$_chatbotMode');
@@ -246,26 +302,14 @@ class ChatBotProvider extends ChangeNotifier {
       AppLogger.d(
           '[Chatbot][Provider] AI Response actionType=${aiResponse.actionType} actionData=${aiResponse.actionData}');
 
-      if (aiResponse.actionType == chatActionAskRouting) {
+      // 고를 것이 음성 하나뿐이면 고르는 창을 띄우지 않는다.
+      if (aiResponse.actionType == chatActionAskRouting && videoEnabled) {
         _hasPendingRouting = true;
         AppLogger.d(
             '[Chatbot][Provider] Routing action pending flag set to true');
-      } else if (aiResponse.actionType == chatActionScriptRecommendation &&
-          aiResponse.actionData != null) {
-        if (aiResponse.actionData!['scripts'] != null) {
-          final rawScripts = aiResponse.actionData!['scripts'] as List<dynamic>;
-          _pendingScriptRecommendations =
-              rawScripts.map((e) => e.toString()).toList();
-        } else if (aiResponse.actionData!['text'] != null) {
-          // 호환성을 위해 text가 있으면 단일 항목 리스트로 만듦
-          _pendingScriptRecommendations = [
-            aiResponse.actionData!['text'].toString()
-          ];
-        }
-        AppLogger.d(
-            '[Chatbot][Provider] Script recommendation pending: $_pendingScriptRecommendations');
       } else if (aiResponse.actionType == chatActionVideoPromptRecommendation &&
-          aiResponse.actionData != null) {
+          aiResponse.actionData != null &&
+          videoEnabled) {
         _pendingVideoRecommendations =
             _extractVideoRecommendations(aiResponse.actionData!);
         AppLogger.d(
@@ -274,21 +318,27 @@ class ChatBotProvider extends ChangeNotifier {
 
       AppLogger.d(
           '[Chatbot][Provider] Send message success replyLength=${aiResponse.text.length} actionType=${aiResponse.actionType}');
-      _messages.insert(0, aiResponse.copyWith(chatbotMode: _chatbotMode));
+      _messages.insert(
+          0, aiResponse.copyWith(chatbotMode: _chatbotMode, question: text));
     } catch (e) {
       if (conversation != _conversation) return;
       AppLogger.e('[Chatbot][Provider] 메시지 전송 실패', error: e);
-      final message = e is FirebaseFunctionsException &&
-              e.message != null &&
-              e.message!.trim().isNotEmpty
-          ? e.message!
-          : chatBotAnswerFailedMessage;
+      final reason =
+          e is FirebaseFunctionsException ? koreanReason(e.message) : null;
+      if (e is FirebaseFunctionsException && e.code == 'resource-exhausted') {
+        _usageKnown = true;
+        _remainingChatsToday = 0;
+      }
       _messages.insert(
         0,
         AiChatMessage(
-          text: message,
+          text: reason ??
+              (looksOffline(e) ? offlineMessage : chatBotAnswerFailedMessage),
           isUser: false,
           chatbotMode: _chatbotMode,
+          // 다 써서 못 받은 것도 못 받은 답이다. 전에는 답으로 쳐서, 다음 날
+          // 이어 물으면 '모두 사용했어요'가 도우미가 한 말로 서버에 갔다.
+          failed: true,
         ),
       );
     } finally {

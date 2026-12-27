@@ -113,17 +113,20 @@ Widget _gradientButton(
         mainAxisSize: MainAxisSize.min,
         children: [
           // 그림이 파랑·보라라 같은 색 바탕에 묻힌다. 흰 동그라미에 올린다.
-          Opacity(
-            opacity: enabled ? 1 : 0.5,
-            child: Container(
-              width: 22,
-              height: 22,
-              alignment: Alignment.center,
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                shape: BoxShape.circle,
+          // 그림에도 이름이 있어 화면 읽기가 '뜻·발음·원문'을 두 번 읽었다.
+          ExcludeSemantics(
+            child: Opacity(
+              opacity: enabled ? 1 : 0.5,
+              child: Container(
+                width: 22,
+                height: 22,
+                alignment: Alignment.center,
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                ),
+                child: badge,
               ),
-              child: badge,
             ),
           ),
           const SizedBox(width: 8),

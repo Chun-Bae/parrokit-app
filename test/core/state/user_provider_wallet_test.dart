@@ -20,11 +20,14 @@ class _Repo implements UserRepository {
   AppUser? afterAdd;
   AppUser? afterReload;
   Object? exchangeError;
+  Object? reloadError;
   final calls = <String>[];
   final watch = StreamController<AppUser?>.broadcast();
 
   @override
   Future<AppUser?> getCurrentUser() async => current;
+  @override
+  AppUser? cachedCurrentUser() => null;
   @override
   Stream<AppUser?> watchUserById(String uid) {
     calls.add('watch $uid');
@@ -57,6 +60,7 @@ class _Repo implements UserRepository {
   @override
   Future<AppUser?> reloadFirebaseUser() async {
     calls.add('reload');
+    if (reloadError != null) throw reloadError!;
     return afterReload;
   }
 
@@ -156,6 +160,38 @@ void main() {
       expect(provider.isLoading, isFalse);
     });
 
+    // 인터넷이 없으면 다시 읽기도 실패한다. 전에는 바꾼 잔액이 그대로 남아,
+    // '환전하지 못했어요'라면서 숫자는 바뀌어 있었다(손님 눈 목록 31 '후2').
+    test('다시 읽기까지 실패해도 잔액은 되돌리고 처음 오류를 던진다', () async {
+      final first = Exception('network');
+      repo.exchangeError = first;
+      repo.reloadError = Exception('다시 읽기 실패');
+      await expectLater(
+          provider.exchangeCurrency(
+              amountToDeduct: 1,
+              amountToAdd: 1000,
+              isParrotsToCrackers: true,
+              requestId: 'ex4'),
+          throwsA(same(first)));
+      expect(provider.currentUser!.parrots, 10);
+      expect(provider.currentUser!.crackers, 1000);
+      expect(provider.isLoading, isFalse);
+    });
+
+    test('답만 못 받고 서버에서 바뀌었으면 다시 읽은 잔액을 쓴다', () async {
+      repo.exchangeError = Exception('network');
+      repo.afterReload = _me.copyWith(parrots: 9, crackers: 2000);
+      await expectLater(
+          provider.exchangeCurrency(
+              amountToDeduct: 1,
+              amountToAdd: 1000,
+              isParrotsToCrackers: true,
+              requestId: 'ex5'),
+          throwsException);
+      expect(provider.currentUser!.parrots, 9);
+      expect(provider.currentUser!.crackers, 2000);
+    });
+
     test('사람이 없으면 아무것도 안 한다', () async {
       final empty = UserProvider(_Repo());
       await empty.exchangeCurrency(
@@ -184,15 +220,15 @@ void main() {
       expect(provider.blockedUserIds, ['x']);
     });
 
-    // 결함 후보(반복 204, 사용자 몫): 지갑은 subParrots를 보여 주는데(`wallet_section`
-    // '구독 패롯 N개 포함', `spendableParrots`), 지켜보기가 이 칸을 안 합친다. 서버가 구독
-    // 패롯을 넣어도 앱을 다시 켤 때까지 옛 값이다. 고치면 이 테스트를 바꾼다.
-    test('지금 동작: 구독 패롯(subParrots)은 지켜보기로 안 바뀐다', () async {
+    // 전에는 이 칸을 안 합쳐, 서버가 구독 패롯을 넣거나 써도 앱을 다시 켤 때까지
+    // 지갑이 옛 값이었다(반복 204에서 찾고 안드로이드 점검 216번에서 고침).
+    test('구독 패롯(subParrots)도 따라온다', () async {
       repo.current = _me.copyWith(subParrots: 0);
       await provider.init();
       repo.watch.add(_me.copyWith(subParrots: 300));
       await pumpEventQueue();
-      expect(provider.currentUser!.subParrots, 0);
+      expect(provider.currentUser!.subParrots, 300);
+      expect(provider.coins, _me.parrots + 300);
     });
 
     test('로그아웃하면 끊어서 늦게 온 문서가 사람을 되살리지 않는다', () async {

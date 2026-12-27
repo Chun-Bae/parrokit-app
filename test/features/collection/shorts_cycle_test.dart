@@ -23,7 +23,8 @@ class _FakeShortsRepository extends ShortsRepository {
   int calls = 0;
 
   @override
-  Future<List<ClipItem>> getRandomClips({required int limit}) async {
+  Future<List<ClipItem>> getRandomClips(
+      {required int limit, Set<int> seen = const {}}) async {
     calls++;
     if (batches.isEmpty) return const [];
     return batches.removeAt(0);
@@ -60,8 +61,8 @@ void main() {
       [for (var i = 0; i < count; i++) await clipItem('$prefix$i')];
 
   test('끝에서 5개 안으로 들어오면 다음 배치를 당겨온다', () async {
-    final repo = _FakeShortsRepository(
-        db, [await batch('a', 10), await batch('b', 10)]);
+    final repo =
+        _FakeShortsRepository(db, [await batch('a', 10), await batch('b', 10)]);
     final provider = ShortsProvider(repo, clipProvider);
 
     await provider.loadInitial();
@@ -133,8 +134,7 @@ void main() {
 
   // 새로고침은 처음 불러오기와 같은 일이다(정리 잡 반복 299).
   group('새로고침(반복 299)', () {
-    test('목록을 비우고 새 배치로 채우며, 그 뒤에도 다음 배치를 당겨온다',
-        () async {
+    test('목록을 비우고 새 배치로 채우며, 그 뒤에도 다음 배치를 당겨온다', () async {
       final repo = _FakeShortsRepository(db, [
         await batch('a', 10),
         await batch('b', 10),
@@ -181,6 +181,50 @@ void main() {
       expect('_loadRandomClips(limit: pageSize)'.allMatches(code).length, 2);
       expect('_resetWarmupState();'.allMatches(code).length, 1,
           reason: '비우기는 처음 불러오기 한 곳에서만');
+    });
+  });
+
+  // 클립이 몇 개 없으면 뒤섞인 묶음이 바뀌는 자리에서 같은 클립이 연달아 나왔다.
+  // 위로 넘겼는데 같은 클립이 또 나와 넘김이 안 먹은 것처럼 보였다(손님 눈
+  // 목록 9 '주', 12-24 에뮬레이터).
+  group('묶음이 바뀌는 자리', () {
+    test('새 묶음이 방금 본 클립으로 시작하면 다른 클립과 자리를 바꾼다', () async {
+      final a = await clipItem('a');
+      final b = await clipItem('b');
+      final c = await clipItem('c');
+      final repo = _FakeShortsRepository(db, [
+        [a, b, c],
+        [c, a, b], // c로 시작한다 - 방금 본 것과 같다
+      ]);
+      final provider = ShortsProvider(repo, clipProvider);
+      await provider.loadInitial();
+      await provider.loadMore();
+
+      final titles = [for (final s in provider.shorts) s.clip.title];
+      expect(titles, ['a', 'b', 'c', 'a', 'c', 'b']);
+      for (var i = 1; i < titles.length; i++) {
+        expect(titles[i], isNot(titles[i - 1]), reason: '$i번째가 앞과 같다');
+      }
+    });
+
+    test('겹치지 않으면 온 차례 그대로 둔다', () async {
+      final a = await clipItem('a');
+      final b = await clipItem('b');
+      final repo = _FakeShortsRepository(db, [
+        [a, b],
+        [a, b],
+      ]);
+      final provider = ShortsProvider(repo, clipProvider);
+      await provider.loadInitial();
+      await provider.loadMore();
+      expect([for (final s in provider.shorts) s.clip.title],
+          ['a', 'b', 'a', 'b']);
+    });
+
+    test('클립이 하나뿐이면 그대로 되풀이한다', () async {
+      final a = await clipItem('a');
+      expect(withoutRepeatAtSeam([a], [a]), [a]);
+      expect(withoutRepeatAtSeam([], [a]), [a]);
     });
   });
 }

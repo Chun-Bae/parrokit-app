@@ -28,21 +28,25 @@ Future<String?> showFolderPicker(
 ///
 /// [createsNow]면 '만들기'를 누르는 대로 폴더가 생긴다(보관함의 '새 폴더').
 /// 아니면 클립 만들기의 폴더 고르기처럼 첫 클립을 저장할 때 생긴다.
+///
+/// [taken]은 같은 자리에 이미 있는 폴더 이름들. 겹치면 창을 닫지 않고 알린다.
 Future<String?> showNewFolderDialog(BuildContext context,
-        {String? parentName, bool createsNow = false}) =>
+        {String? parentName,
+        bool createsNow = false,
+        Iterable<String> taken = const []}) =>
     showDialog<String>(
       context: context,
-      builder: (_) =>
-          _NewFolderDialog(parentName: parentName, createsNow: createsNow),
+      builder: (_) => _NewFolderDialog(
+          parentName: parentName, createsNow: createsNow, taken: taken),
     );
 
 /// 폴더 이름 바꾸기. [currentName]을 채워 열고 새 이름(마지막 칸)을 돌려준다.
 Future<String?> showRenameFolderDialog(BuildContext context,
-        {required String currentName}) =>
+        {required String currentName, Iterable<String> taken = const []}) =>
     showDialog<String>(
       context: context,
-      builder: (_) =>
-          _NewFolderDialog(initialName: currentName, renaming: true),
+      builder: (_) => _NewFolderDialog(
+          initialName: currentName, renaming: true, taken: taken),
     );
 
 class _FolderPickerSheet extends StatefulWidget {
@@ -57,7 +61,12 @@ class _FolderPickerSheet extends StatefulWidget {
 
 class _FolderPickerSheetState extends State<_FolderPickerSheet> {
   List<ClipFolder> get _roots {
-    final names = widget.existingNames;
+    // 방금 만들어 고른 폴더는 첫 클립을 저장할 때까지 목록에 없다. 다시 열면
+    // 사라진 것처럼 보였고, 그 안에 폴더를 또 만들 수도 없었다(12-26).
+    final names = [
+      ...widget.existingNames,
+      if (widget.selected case final selected?) selected,
+    ];
     // 빈 폴더도 고를 수 있게 이름마다 1을 준다(트리는 빈 폴더를 빼므로).
     final (roots, _) = buildFolderTree(
       [for (var i = 0; i < names.length; i++) (i, names[i])],
@@ -67,7 +76,9 @@ class _FolderPickerSheetState extends State<_FolderPickerSheet> {
   }
 
   Future<void> _create(ClipFolder? parent) async {
-    final name = await showNewFolderDialog(context, parentName: parent?.name);
+    final name = await showNewFolderDialog(context,
+        parentName: parent?.name,
+        taken: (parent?.children ?? _roots).map((f) => f.name));
     if (!mounted || name == null) return;
     final path = parent == null ? name : '${parent.path}/$name';
     Navigator.pop(context, path);
@@ -81,39 +92,42 @@ class _FolderPickerSheetState extends State<_FolderPickerSheet> {
       final selected = folder.path == widget.selected;
       rows.add(Material(
         color: selected ? context.tokens.primarySoft : Colors.transparent,
-        child: InkWell(
-          key: ValueKey('pick-folder-${folder.path}'),
-          onTap: () => Navigator.pop(context, folder.path),
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(16 + depth * 20.0, 4, 4, 4),
-            child: Row(children: [
-              Icon(
-                  folder.children.isEmpty
-                      ? Icons.folder_rounded
-                      : Icons.folder_copy_rounded,
-                  size: 20,
-                  color: context.tokens.primary),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(folder.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.texts.bodyLarge.copyWith(
-                        fontWeight:
-                            selected ? FontWeight.w800 : FontWeight.w500)),
+        child: Semantics(
+            button: true,
+            selected: selected,
+            child: InkWell(
+              key: ValueKey('pick-folder-${folder.path}'),
+              onTap: () => Navigator.pop(context, folder.path),
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(16 + depth * 20.0, 4, 4, 4),
+                child: Row(children: [
+                  Icon(
+                      folder.children.isEmpty
+                          ? Icons.folder_rounded
+                          : Icons.folder_copy_rounded,
+                      size: 20,
+                      color: context.tokens.primary),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(folder.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.texts.bodyLarge.copyWith(
+                            fontWeight:
+                                selected ? FontWeight.w800 : FontWeight.w500)),
+                  ),
+                  if (selected)
+                    Icon(Icons.check_rounded, color: context.tokens.primary),
+                  IconButton(
+                    key: ValueKey('new-folder-in-${folder.path}'),
+                    tooltip: "'${folder.name}' 안에 새 폴더",
+                    onPressed: () => _create(folder),
+                    icon: Icon(Icons.create_new_folder_outlined,
+                        size: 20, color: cs.onSurfaceVariant),
+                  ),
+                ]),
               ),
-              if (selected)
-                Icon(Icons.check_rounded, color: context.tokens.primary),
-              IconButton(
-                key: ValueKey('new-folder-in-${folder.path}'),
-                tooltip: "'${folder.name}' 안에 새 폴더",
-                onPressed: () => _create(folder),
-                icon: Icon(Icons.create_new_folder_outlined,
-                    size: 20, color: cs.onSurfaceVariant),
-              ),
-            ]),
-          ),
-        ),
+            )),
       ));
       for (final child in folder.children) {
         add(child, depth + 1);
@@ -168,12 +182,14 @@ class _NewFolderDialog extends StatefulWidget {
     this.createsNow = false,
     this.initialName,
     this.renaming = false,
+    this.taken = const [],
   });
 
   final String? parentName;
   final bool createsNow;
   final String? initialName;
   final bool renaming;
+  final Iterable<String> taken;
 
   @override
   State<_NewFolderDialog> createState() => _NewFolderDialogState();
@@ -197,6 +213,7 @@ class _NewFolderDialogState extends State<_NewFolderDialog> {
         _controller.text,
         renaming: widget.renaming,
         initialName: widget.initialName,
+        taken: widget.taken,
       );
 
   /// 꺼진 단추를 눌렀을 때 적어 주는 까닭.
@@ -217,6 +234,8 @@ class _NewFolderDialogState extends State<_NewFolderDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      // 가로로 눕힌 폰에서 자판이 뜨면 칸이 다 안 들어간다(12-25).
+      scrollable: true,
       title: Text(widget.renaming
           ? '폴더 이름 바꾸기'
           : widget.parentName == null
@@ -239,15 +258,19 @@ class _NewFolderDialogState extends State<_NewFolderDialog> {
             decoration: filledInputDecoration(
               context,
               label: '폴더 이름',
-              // 글자 수 표시와 한 줄을 나눠 쓰므로 짧게.
-              helper:
-                  widget.createsNow || widget.renaming ? null : '첫 클립을 넣으면 생겨요',
+              // 글자 수 표시와 한 줄을 나눠 쓰므로 짧게. 까닭이 뜨면 비켜
+              // 준다. 전에는 '첫 클립을 넣으면 생겨요' 밑에 "'trip' 폴더가 이미
+              // 있어요."가 어긋난 자리에 겹겹이 붙었다(12-26).
+              helper: widget.createsNow || widget.renaming || _hint != null
+                  ? null
+                  : '첫 클립을 넣으면 생겨요',
               showCounter: true,
             ).copyWith(errorText: _error),
           ),
           if (_hint case final hint?)
             Padding(
-              padding: const EdgeInsets.only(top: 4),
+              // 칸 안의 글자와 왼쪽을 맞춘다.
+              padding: const EdgeInsets.fromLTRB(18, 4, 18, 0),
               child: Text(
                 hint,
                 key: const ValueKey('folder-name-hint'),

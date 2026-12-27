@@ -98,16 +98,50 @@ void main() {
       expect(find.text('${formatXp(cumulativeXpFor(10))} XP'), findsOneWidget);
       expect(find.text('${formatXp(cumulativeXpFor(40))} XP'), findsOneWidget);
       expect(find.textContaining('최고 레벨은 Lv.50'), findsOneWidget);
-      expect(find.textContaining(formatXp(cumulativeXpFor(50))), findsOneWidget);
+      expect(
+          find.textContaining(formatXp(cumulativeXpFor(50))), findsOneWidget);
     });
 
     testWidgets("지금 구간에만 '지금'을 붙인다", (tester) async {
       await pump(tester, 12);
       final bronze = find.byKey(const ValueKey('level-tier-10'));
-      expect(
-          find.descendant(of: bronze, matching: find.textContaining('지금')),
+      expect(find.descendant(of: bronze, matching: find.textContaining('지금')),
           findsOneWidget);
       expect(find.textContaining('· 지금'), findsOneWidget);
+    });
+
+    // 가로 360 폰에 글씨 1.3배에서 'Lv.10–'과 '19', '지'와 '금'으로 갈라졌다
+    // (손님 눈 목록 7 '코', 12-24 에뮬레이터).
+    testWidgets('좁고 글씨가 커도 구간과 지금은 한 덩어리로 줄이 바뀐다', (tester) async {
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      await tester.pumpWidget(MaterialApp(
+          theme: ThemeData(extensions: [HomeTokens.light]),
+          home: Scaffold(
+              body: Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                      width: 250, child: LevelTierTable(level: 12))))));
+      // 옆 글(구간 이름)과 같은 크기의 한 줄 높이. 화면에 그려진 높이로 잰다 -
+      // 처음 고쳤을 때 글씨 배율이 두 번 먹어 이 덩어리만 1.69배로 커졌다.
+      double oneLine(String text) {
+        final style = DefaultTextStyle.of(tester.element(find.text(text)))
+            .style
+            .merge(tester.widget<Text>(find.text(text)).style);
+        return (TextPainter(
+                text: TextSpan(text: text, style: style),
+                textDirection: TextDirection.ltr,
+                textScaler: const TextScaler.linear(1.3))
+              ..layout())
+            .height;
+      }
+
+      for (final text in ['Lv.10–19', ' · 지금']) {
+        expect(
+            tester.getRect(find.text(text)).height, closeTo(oneLine(text), 1.0),
+            reason: "'$text'가 두 줄로 갈라졌거나 옆 글과 크기가 다르다");
+      }
+      expect(tester.takeException(), isNull);
     });
 
     test('숫자는 세 자리마다 쉼표', () {

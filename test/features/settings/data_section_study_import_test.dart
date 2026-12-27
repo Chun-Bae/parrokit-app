@@ -9,6 +9,7 @@
 // 파일 고르기만 가짜로 두고, 불러오기는 진짜 `importStudyData`가 한다.
 //
 // 실행: flutter test test/features/settings/data_section_study_import_test.dart
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -16,6 +17,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/content/my_sentence_store.dart';
+import 'package:parrokit/core/content/my_word_store.dart';
 import 'package:parrokit/core/content/study_data_transfer.dart';
 import 'package:parrokit/core/infrastructure/services/cache_service.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
@@ -79,6 +81,25 @@ class _Clips extends ChangeNotifier implements ClipProvider {
 class _User extends ChangeNotifier implements UserProvider {
   @override
   AppUser? get currentUser => const AppUser(id: 'me');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// 읽기가 [gate]를 열 때까지 안 끝나는 서버. 불러오기를 붙잡아 둔다.
+class _SlowWords implements WordCloud {
+  final gate = Completer<void>();
+
+  @override
+  Future<List<MyWord>> load(String ownerId) async {
+    await gate.future;
+    return const [];
+  }
+
+  @override
+  Future<bool> add(String ownerId, MyWord word,
+          {bool allowDuplicate = false}) async =>
+      true;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -174,6 +195,39 @@ void main() {
     expect(mine!.map((s) => s.text), ['From file']);
     final guest = await tester.runAsync(() => MySentenceStore.load('guest'));
     expect(guest, isEmpty);
+  });
+
+  // 많이 든 파일은 몇 초가 걸린다. 그동안 화면에 아무 표시가 없어서 안 눌린
+  // 줄 알았다(손님 눈 목록 3 '더', 12-24 에뮬레이터).
+  testWidgets('불러오는 동안 돌아가는 표시를 띄우고, 끝나면 치운다', (tester) async {
+    final cloud = _SlowWords();
+    MyWordStore.cloud = cloud;
+    addTearDown(() => MyWordStore.cloud = null);
+    final file = File('${root.path}/words.json')
+      ..writeAsStringSync(
+          '{"version":1,"words":[{"language":"영어","word":"slow"}]}');
+    picker.path = file.path;
+    const busy = ValueKey('study-import-busy');
+
+    await importFile(tester, signedIn: true, until: '');
+    await settle(tester, () => find.byKey(busy).evaluate().isNotEmpty);
+    expect(find.textContaining('불러왔어요'), findsNothing);
+
+    cloud.gate.complete();
+    await settle(
+        tester, () => find.textContaining('불러왔어요').evaluate().isNotEmpty);
+    expect(find.byKey(busy), findsNothing);
+    expect(find.text('단어 1개를 불러왔어요.'), findsOneWidget);
+  });
+
+  testWidgets('못 읽는 파일이어도 돌아가는 표시가 남지 않는다', (tester) async {
+    final file = File('${root.path}/other.json')
+      ..writeAsStringSync('{"hello": "world"}');
+    picker.path = file.path;
+    await importFile(tester,
+        signedIn: false, until: studyFileUnreadableMessage);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('study-import-busy')), findsNothing);
   });
 
   // 불러오기가 안 될 때(정리 잡 반복 478). 엉뚱한 파일이면 다시 해도 같으니

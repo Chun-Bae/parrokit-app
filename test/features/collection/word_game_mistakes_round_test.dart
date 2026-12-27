@@ -86,7 +86,7 @@ void main() {
     await tapKey('word-game-picker');
     await tapKey('word-game-settings');
     await tapKey('word-game-filter-due');
-    expect(textOf('word-game-filter-count'), '1개');
+    expect(textOf('word-game-filter-count'), '1 / ${words.length}개');
     await tapKey('word-game-${WordGame.meaningChoice.name}');
     expect(textOf('word-game-progress'), '1 / 1');
     expect(textOf('word-game-prompt'), missed.word);

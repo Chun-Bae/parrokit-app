@@ -49,7 +49,8 @@ void main() {
     ];
     final reviews = {
       'later': WordReview(step: 1, dueAt: DateTime(2026, 12, 12)),
-      'missed': WordReview(step: 0, dueAt: DateTime(2026, 12, 9), againCount: 2),
+      'missed':
+          WordReview(step: 0, dueAt: DateTime(2026, 12, 9), againCount: 2),
       'solid': WordReview(step: 5, dueAt: DateTime(2026, 12, 30)),
     };
 
@@ -68,19 +69,17 @@ void main() {
       expect(ids(pool({WordTestFilter.learning}).words),
           ['new', 'later', 'missed']);
       expect(ids(pool({WordTestFilter.recent}).words), ['missed']);
-      expect(ids(pool({WordTestFilter.fromSentence}).words),
-          ['later', 'missed']);
+      expect(
+          ids(pool({WordTestFilter.fromSentence}).words), ['later', 'missed']);
       expect(ids(pool({WordTestFilter.manual}).words), ['new', 'solid']);
     });
 
     test('여러 조건은 모두 맞는 단어만 남긴다', () {
-      expect(
-          ids(pool({WordTestFilter.due, WordTestFilter.fromSentence}).words),
+      expect(ids(pool({WordTestFilter.due, WordTestFilter.fromSentence}).words),
           ['missed']);
       expect(ids(pool({WordTestFilter.due, WordTestFilter.manual}).words),
           ['new']);
-      expect(
-          ids(pool({WordTestFilter.learning, WordTestFilter.missed}).words),
+      expect(ids(pool({WordTestFilter.learning, WordTestFilter.missed}).words),
           ['missed']);
     });
 
@@ -171,8 +170,7 @@ void main() {
           const WordTestOptions(
               language: '영어', count: 5, order: WordTestOrder.recent),
           random: Random(2));
-      expect({for (final q in qs) q.word},
-          {'w29', 'w28', 'w27', 'w26', 'w25'});
+      expect({for (final q in qs) q.word}, {'w29', 'w28', 'w27', 'w26', 'w25'});
     });
 
     test('많이 틀린 순은 틀린 횟수가 많은 단어부터 고른다', () {
@@ -195,6 +193,20 @@ void main() {
       final long = wordTestMeaningText('가' * 60);
       expect(long.runes.length, 40);
       expect(long.endsWith('…'), isTrue);
+    });
+
+    // 맞게 적은 뜻이 정답지에 없으면 채점할 수 없다(손님 눈 목록 27 '오2').
+    test('정답지에는 뜻을 더 길게 적는다', () {
+      const meaning = '1. 떠나다 2. 출발하다 3. (직장을) 그만두다 4. (뒤에) 남기다 5. 맡기다';
+      final words = WordTestPool(
+          words: [word('leave', meaning: meaning)], withoutMeaning: 0);
+      WordTestQuestion asked(WordTestDirection direction) =>
+          buildWordTestQuestions(words, const {},
+                  WordTestOptions(language: '영어', direction: direction))
+              .single;
+      expect(meaning.runes.length, greaterThan(40));
+      expect(asked(WordTestDirection.wordToMeaning).meaning, meaning);
+      expect(asked(WordTestDirection.meaningToWord).prompt, endsWith('…'));
     });
   });
 
@@ -238,9 +250,9 @@ void main() {
     test('실제 PDF: 문제 41개면 시험지 2장 + 정답 1장', () async {
       final fonts = WordTestFonts(
         regular: pw.TtfFont(ByteData.sublistView(plex.readAsBytesSync())),
-        bold: pw.TtfFont(ByteData.sublistView(File(
-                'assets/fonts/IBMPlexSansKR/IBMPlexSansKR-Bold.ttf')
-            .readAsBytesSync())),
+        bold: pw.TtfFont(ByteData.sublistView(
+            File('assets/fonts/IBMPlexSansKR/IBMPlexSansKR-Bold.ttf')
+                .readAsBytesSync())),
       );
       final words = [
         for (var i = 0; i < 41; i++)
@@ -250,9 +262,7 @@ void main() {
           WordTestPool(words: words, withoutMeaning: 0),
           const {},
           const WordTestOptions(
-              language: '영어',
-              count: null,
-              direction: WordTestDirection.mixed),
+              language: '영어', count: null, direction: WordTestDirection.mixed),
           random: Random(5));
       Future<int> pages(bool answerKey) async {
         final bytes = await buildWordTestPdf(

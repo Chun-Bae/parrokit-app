@@ -18,6 +18,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/infrastructure/services/cloud/r2_storage_service.dart';
 import 'package:parrokit/core/infrastructure/services/cloud/user_file_storage.dart';
+import 'package:parrokit/core/shared/utils/user_error_message.dart';
 
 /// 서버 함수. 이름마다 답(또는 던질 것)을 정해 두고 부른 것을 적는다.
 class _Functions extends Fake implements FirebaseFunctions {
@@ -57,12 +58,16 @@ class _Http implements HttpClientAdapter {
   final routes = <String, (int, String)>{};
   final requests = <String>[];
 
+  /// 받다가 던질 것.
+  Object? error;
+
   @override
   Future<ResponseBody> fetch(RequestOptions options,
       Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
     if (requestStream != null) await requestStream.drain<void>();
     requests.add(
         '${options.method} ${options.uri} ${options.headers[Headers.contentTypeHeader] ?? ''}');
+    if (error != null) throw error!;
     final (status, body) = routes[options.uri.toString()] ?? (404, 'missing');
     return ResponseBody.fromString(body, status);
   }
@@ -202,6 +207,19 @@ void main() {
               url: 'https://old/v', destination: File('${dir.path}/v')),
           throwsA(isA<UserFileStorageException>()));
       expect(functions.calls, isEmpty);
+    });
+
+    // 전에는 '파일을 받지 못했어요.'라 몇 번이고 다시 받았다('마3', 12-26).
+    test('받다가 폰이 꽉 차면 그렇게 말하고 받던 것을 치운다', () async {
+      http.error = const FileSystemException('writeFrom failed', '/data/v.part',
+          OSError('No space left on device', 28));
+      final dest = File('${dir.path}/v.mp4');
+      File('${dest.path}.part').writeAsStringSync('half');
+      await expectLater(
+          r2.downloadToFile(url: 'https://cdn/v', destination: dest),
+          throwsA(isA<UserFileStorageException>()
+              .having((e) => e.message, '말', diskFullMessage)));
+      expect(dir.listSync(), isEmpty);
     });
 
     test('경로도 주소도 없으면 던진다', () async {

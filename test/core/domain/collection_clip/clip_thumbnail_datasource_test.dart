@@ -251,6 +251,40 @@ void main() {
     });
   });
 
+  // 소리만 있는 클립은 뽑을 그림이 없다. 전에는 목록을 읽을 때마다 다시 뽑으려
+  // 들었다(손님 눈 목록 31 '드2', 12-26).
+  test('뽑을 그림이 없는 영상은 한 번만 해 보고, 영상이 바뀌면 다시 해 본다', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(_thumbChannel, (call) async {
+      videoCalls.add((call.arguments as Map)['video'] as String);
+      return null;
+    });
+    await put('media/song.mp4', [1, 2]);
+    final c = await clip(filePath: 'media/song.mp4');
+    expect(await thumbs.loadThumbnailBytes(c), isNull);
+    expect(await thumbs.loadThumbnailBytes(c), isNull);
+    expect(videoCalls, hasLength(1));
+    await put('media/song.mp4', [1, 2, 3]);
+    expect(await thumbs.loadThumbnailBytes(c), isNull);
+    expect(videoCalls, hasLength(2));
+  });
+
+  test('표지를 뽑는 사이에 제목을 바꿔도 옛 제목으로 돌아가지 않는다', () async {
+    await put('media/a.mp4', [1]);
+    final c = await clip(filePath: 'media/a.mp4');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(_thumbChannel, (call) async {
+      await (db.update(db.clips)..where((row) => row.id.equals(c.id)))
+          .write(const ClipsCompanion(title: Value('새 제목')));
+      return Uint8List.fromList([9]);
+    });
+    expect(await thumbs.loadThumbnailBytes(c), [9]);
+    final row = await (db.select(db.clips)..where((r) => r.id.equals(c.id)))
+        .getSingle();
+    expect(row.title, '새 제목');
+    expect(row.thumbnailFilePath, isNotNull);
+  });
+
   test('만들기: 원격 id가 있으면 그 이름, 뽑기가 비면 null', () async {
     await put('media/v.mp4', [0]);
     expect(

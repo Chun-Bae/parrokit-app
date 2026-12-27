@@ -61,91 +61,99 @@ Future<void> showVideoPromptRecommendationSheet(
                       itemBuilder: (context, index) {
                         final pair = recommendations[index];
                         final isSelected = selectedIndex == index;
-                        return InkWell(
-                          onTap: () {
-                            setState(() {
-                              selectedIndex = index;
-                            });
-                          },
-                          borderRadius: BorderRadius.circular(AppRadius.lg),
-                          child: Container(
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
+                        return Semantics(
+                            button: true,
+                            selected: isSelected,
+                            child: InkWell(
+                              onTap: () {
+                                setState(() {
+                                  selectedIndex = index;
+                                });
+                              },
                               borderRadius: BorderRadius.circular(AppRadius.lg),
-                              border: Border.all(
-                                color: isSelected
-                                    ? context.tokens.primary
-                                    : (context.tokens.dividerSubtle),
-                                width: isSelected ? 2 : 1,
-                              ),
-                              color: isSelected
-                                  ? context.tokens.primary
-                                      .withValues(alpha: 0.1)
-                                  : (isDark
-                                      ? context.tokens.surfaceContainer
-                                      : context.tokens.surface),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
+                              child: Container(
+                                padding: const EdgeInsets.all(16),
+                                decoration: BoxDecoration(
+                                  borderRadius:
+                                      BorderRadius.circular(AppRadius.lg),
+                                  border: Border.all(
+                                    color: isSelected
+                                        ? context.tokens.primary
+                                        : (context.tokens.dividerSubtle),
+                                    width: isSelected ? 2 : 1,
+                                  ),
+                                  color: isSelected
+                                      ? context.tokens.primary
+                                          .withValues(alpha: 0.1)
+                                      : (isDark
+                                          ? context.tokens.surfaceContainer
+                                          : context.tokens.surface),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Icon(
-                                      isSelected
-                                          ? Icons.radio_button_checked
-                                          : Icons.radio_button_unchecked,
-                                      color: isSelected
-                                          ? context.tokens.primary
-                                          : (context.tokens.textTertiary),
-                                      size: 20,
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Text(
-                                        '추천 세트 ${index + 1}',
-                                        style: theme.textTheme.titleSmall
-                                            ?.copyWith(
-                                          fontWeight: FontWeight.bold,
-                                          color: context.tokens.textPrimary,
+                                    Row(
+                                      children: [
+                                        Icon(
+                                          isSelected
+                                              ? Icons.radio_button_checked
+                                              : Icons.radio_button_unchecked,
+                                          color: isSelected
+                                              ? context.tokens.primary
+                                              : (context.tokens.textTertiary),
+                                          size: 20,
                                         ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Text(
+                                            '추천 세트 ${index + 1}',
+                                            style: theme.textTheme.titleSmall
+                                                ?.copyWith(
+                                              fontWeight: FontWeight.bold,
+                                              color: context.tokens.textPrimary,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      '스크립트',
+                                      style:
+                                          theme.textTheme.labelMedium?.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                        color: context.tokens.textSecondary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      pair['script'] ?? '',
+                                      style:
+                                          theme.textTheme.bodyMedium?.copyWith(
+                                        color: context.tokens.textPrimary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      '장면 프롬프트',
+                                      style:
+                                          theme.textTheme.labelMedium?.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                        color: context.tokens.textSecondary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      pair['prompt'] ?? '',
+                                      style:
+                                          theme.textTheme.bodyMedium?.copyWith(
+                                        color: context.tokens.textPrimary,
                                       ),
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 12),
-                                Text(
-                                  '스크립트',
-                                  style: theme.textTheme.labelMedium?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                    color: context.tokens.textSecondary,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  pair['script'] ?? '',
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: context.tokens.textPrimary,
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
-                                Text(
-                                  '장면 프롬프트',
-                                  style: theme.textTheme.labelMedium?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                    color: context.tokens.textSecondary,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  pair['prompt'] ?? '',
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: context.tokens.textPrimary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
+                              ),
+                            ));
                       },
                     ),
                     const SizedBox(height: 24),

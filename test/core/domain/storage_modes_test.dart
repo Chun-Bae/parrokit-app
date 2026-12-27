@@ -124,7 +124,7 @@ void main() {
           contains('for (final mode in ClipStorageConstants.allStorageModes)'));
     });
 
-    // 세 자리를 잇달아 적은 파일. 아래 셋만 남는다.
+    // 세 자리를 잇달아 적은 파일. 아래 둘만 남는다.
     test('세 자리를 잇달아 적은 파일은 정해져 있다', () {
       final found = <String>{};
       for (final file in Directory('lib')
@@ -150,8 +150,6 @@ void main() {
         constants,
         // 옮기는 중에 띄우는 말을 자리마다 고른다(목록이 아니라 갈래다).
         'lib/core/state/provider/clip_provider.dart',
-        // 불러올 자리. 서버가 잠겨 있으면 서버를 뺀다(셋을 다 쓰지 않는다).
-        'lib/features/collection/library/presentation/clip_library_home.dart',
       });
     });
   });

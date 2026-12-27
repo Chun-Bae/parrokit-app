@@ -14,7 +14,8 @@ SnackBarThemeData appSnackBarTheme(ColorScheme cs, {required bool isDark}) {
         isDark ? AppColors.snackbarSurfaceDark : AppColors.snackbarSurface,
     contentTextStyle: AppTextScale.bodyMedium
         .copyWith(fontFamily: 'IBMPlexSansKR', color: Colors.white),
-    actionTextColor: cs.primary,
+    // 알림 바탕은 밝은 화면에서도 어둡다. 앱 파랑으로 적으면 2.6이라 안 읽힌다.
+    actionTextColor: AppColors.primaryDark,
     actionBackgroundColor: Colors.transparent,
     closeIconColor: Colors.white70,
     elevation: 0,

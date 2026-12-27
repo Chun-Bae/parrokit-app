@@ -82,4 +82,16 @@ void main() {
     expect(circle(tester).color, Colors.red);
     expect(icon(tester).color, Colors.green);
   });
+
+  testWidgets('화면 읽기가 단추로 읽는다', (tester) async {
+    final handle = tester.ensureSemantics();
+    await pump(
+        tester,
+        CircleIconButton(
+            icon: Icons.play_arrow_rounded, onTap: () {}, tooltip: '재생'));
+    final node = tester.getSemantics(find.byType(CircleIconButton));
+    expect(node.tooltip, '재생');
+    expect(node.flagsCollection.isButton, isTrue);
+    handle.dispose();
+  });
 }

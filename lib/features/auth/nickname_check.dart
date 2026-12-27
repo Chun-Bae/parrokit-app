@@ -41,12 +41,15 @@ Future<NicknameCheckResult> checkNicknameAvailability({
   // 떼고 넘겼다. 한 화면이 빠뜨리면 ' 앵무 '를 묻고 '앵무'를 저장해, 남이 쓰는
   // 이름을 쓸 수 있다고 볼 수 있었다.
   nickname = nickname.trim();
-  if (nickname.isEmpty) {
-    // 빈 이름은 서버에 묻지 않는다. 묻는 값이 없다.
-    return const NicknameCheckResult(
+  final problem = nicknameProblem(nickname);
+  if (problem != null) {
+    // 빈 이름이나 쓸 수 없는 글자가 든 이름은 서버에 묻지 않는다. '/'가 든
+    // 이름을 물으면 늘 실패해 '잠시 뒤 다시 시도해 주세요.'만 되풀이했다
+    // (손님 눈 목록 31 '느2').
+    return NicknameCheckResult(
       available: false,
       checked: true,
-      message: nicknameNeededMessage,
+      message: problem,
     );
   }
 

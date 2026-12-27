@@ -19,68 +19,70 @@ class ActivityCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: colorScheme.surface,
-          border: Border(
-            bottom: BorderSide(color: colorScheme.outlineVariant),
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+    return Semantics(
+        button: onTap != null,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: colorScheme.surface,
+              border: Border(
+                bottom: BorderSide(color: colorScheme.outlineVariant),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildBoardBadge(context),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    item.title,
-                    style: context.texts.titleMedium
-                        .copyWith(color: colorScheme.onSurface),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                Row(
+                  children: [
+                    _buildBoardBadge(context),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        item.title,
+                        style: context.texts.titleMedium
+                            .copyWith(color: colorScheme.onSurface),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              item.content,
-              style: context.texts.bodyMedium
-                  .copyWith(color: colorScheme.onSurfaceVariant, height: 1.4),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
+                const SizedBox(height: 8),
                 Text(
-                  DateFormat('yyyy.MM.dd HH:mm').format(item.createdAt),
-                  style: context.texts.bodySmall
-                      .copyWith(color: colorScheme.onSurfaceVariant),
+                  item.content,
+                  style: context.texts.bodyMedium.copyWith(
+                      color: colorScheme.onSurfaceVariant, height: 1.4),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                const Spacer(),
-                _buildCountIcon(
-                    context, Icons.thumb_up_alt_outlined, item.likeCount),
-                const SizedBox(width: 12),
-                _buildCountIcon(
-                  context,
-                  Icons.chat_bubble_outline_rounded,
-                  item.commentCount,
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Text(
+                      DateFormat('yyyy.MM.dd HH:mm').format(item.createdAt),
+                      style: context.texts.bodySmall
+                          .copyWith(color: colorScheme.onSurfaceVariant),
+                    ),
+                    const Spacer(),
+                    _buildCountIcon(
+                        context, Icons.thumb_up_alt_outlined, item.likeCount),
+                    const SizedBox(width: 12),
+                    _buildCountIcon(
+                      context,
+                      Icons.chat_bubble_outline_rounded,
+                      item.commentCount,
+                    ),
+                    const SizedBox(width: 12),
+                    _buildCountIcon(
+                        context, Icons.remove_red_eye_outlined, item.viewCount),
+                  ],
                 ),
-                const SizedBox(width: 12),
-                _buildCountIcon(
-                    context, Icons.remove_red_eye_outlined, item.viewCount),
               ],
             ),
-          ],
-        ),
-      ),
-    );
+          ),
+        ));
   }
 
   Widget _buildCountIcon(BuildContext context, IconData icon, int count) {

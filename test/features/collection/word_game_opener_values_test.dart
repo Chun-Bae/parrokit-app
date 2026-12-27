@@ -159,7 +159,8 @@ void main() {
     expect(after[rightWord.id]!.dueAt, later.copyWith(microsecond: 0),
         reason: '맞힌 단어의 기한은 그대로다');
     final game = WordGame.typeSpelling.name;
-    expect(after[wrongWord.id]!.gamePlays, {game: 1});
+    expect(after[wrongWord.id]!.gamePlays, {game: 1, 'missed': 1});
+    expect(after[wrongWord.id]!.isMissed, isTrue);
     expect(after[rightWord.id]!.gamePlays, {game: 1});
   });
 
@@ -219,8 +220,14 @@ void main() {
         reason: '한 번에 짝지은 단어의 기한은 그대로다');
     final game = WordGame.matchCards.name;
     for (final word in onBoard) {
-      expect(after[word.id]!.gamePlays, {game: 1}, reason: word.word);
+      expect(after[word.id]!.gamePlayCount(game), 1, reason: word.word);
     }
+    for (final wrong in onBoard.take(2)) {
+      expect(after[wrong.id]!.gameMissCount, 1, reason: wrong.word);
+      expect(after[wrong.id]!.rightsSinceMiss, 0,
+          reason: '틀린 판에서 지은 짝은 맞힌 것으로 안 센다');
+    }
+    expect(after[onBoard[2].id]!.gameMissCount, 0);
 
     final prefs = await SharedPreferences.getInstance();
     final seconds = prefs.getInt(WordMatchRecordStore.keyOf(

@@ -1,5 +1,7 @@
 // 구독 중이면 광고가 꺼져야 한다. 예전 1회 구매(parrokit_ads_removed)도 그대로 받는다.
 
+import 'dart:io';
+
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/state/di/providers.dart';
@@ -105,5 +107,13 @@ void main() {
     await settle();
 
     expect(ads.premium, isTrue);
+  });
+
+  // 읽는 곳이 더보기·구독 화면뿐이면 앱을 켜고 더보기를 열 때까지 아무도 구독을
+  // 묻지 않는다. 그동안 구독자에게 광고가 나오고 서버에 둔 클립이 안 보였다
+  // (안드로이드 점검 206번).
+  test('앱을 켜면 구독 상태를 보는 공급자를 만든다', () {
+    expect(File('lib/core/app/app.dart').readAsStringSync(),
+        contains('context.read<SubscriptionProvider>()'));
   });
 }

@@ -1,3 +1,13 @@
+import 'package:parrokit/core/shared/utils/server_clock.dart';
+import 'package:parrokit/data/models/post.dart';
+
+/// 마감이 지난 투표인지. 마감이 없으면 끝나지 않는다.
+bool isVoteClosed(Post post) =>
+    post.voteEndTime != null && post.voteEndTime!.isBefore(serverNow());
+
+/// 마감된 투표에 표를 던지려 했을 때.
+const String voteClosedText = '마감된 투표예요.';
+
 /// 커뮤니티에서 마감까지 남은 때를 말하는 한 가지 방법(5차).
 ///
 /// 전에는 같은 것을 화면마다 다르게 불렀다. 투표 카드는 'N일 뒤 마감' ·

@@ -17,13 +17,14 @@ import 'package:parrokit/features/collection/library/presentation/widgets/clip_l
 import 'package:parrokit/features/collection/library/presentation/widgets/swipe_action_tile.dart';
 import 'package:provider/provider.dart';
 
-ClipItem _item(int id, String title) => ClipItem(
+ClipItem _item(int id, String title, {String storageMode = 'local'}) =>
+    ClipItem(
       clip: Clip(
         id: id,
         title: title,
         filePath: 'clips/$id.mp4',
         ownerScope: 'device',
-        storageMode: 'local',
+        storageMode: storageMode,
         storageBytes: 0,
         durationMs: 6000,
       ),
@@ -60,7 +61,11 @@ void main() {
 
   setUp(() => clips = _Clips());
 
-  Future<void> pump(WidgetTester tester, List<ClipItem> items) async {
+  Future<void> pump(
+    WidgetTester tester,
+    List<ClipItem> items, {
+    String? Function(ClipItem item)? folderGoneWith,
+  }) async {
     tester.view.physicalSize = const Size(440, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -72,7 +77,10 @@ void main() {
       child: MaterialApp(
         theme: AppTheme.light,
         scaffoldMessengerKey: scaffoldMessengerKey,
-        home: Scaffold(body: ClipListView(items: items, onOpen: (_) {})),
+        home: Scaffold(body: ClipListView(
+                items: items,
+                onOpen: (_) {},
+                folderGoneWith: folderGoneWith)),
       ),
     ));
     await tester.pumpAndSettle();
@@ -95,7 +103,7 @@ void main() {
     await pump(tester, [_item(1, '도쿄 타워'), _item(2, '교토 골목')]);
     await swipeDelete(tester, '교토 골목');
 
-    expect(find.text('지울까요?'), findsOneWidget);
+    expect(find.text('클립을 지울까요?'), findsOneWidget);
     expect(
         find.descendant(
             of: find.byType(AlertDialog), matching: find.text('교토 골목')),
@@ -106,6 +114,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
     expect(clips.deleted, isEmpty);
+  });
+
+  testWidgets('영상까지 사라지고 되돌릴 수 없다고 말한다', (tester) async {
+    await pump(tester, [_item(1, '도쿄 타워')]);
+    await swipeDelete(tester, '도쿄 타워');
+    expect(find.text('영상과 자막이 함께 사라져요.\n지우면 되돌릴 수 없어요.'), findsOneWidget);
+  });
+
+  testWidgets('서버에 백업한 클립은 서버 것도, 마지막 클립은 폴더도 사라진다고 말한다', (tester) async {
+    await pump(tester, [_item(1, '도쿄 타워', storageMode: 'server')],
+        folderGoneWith: (_) => '여행');
+    await swipeDelete(tester, '도쿄 타워');
+    expect(
+        find.text("서버에 백업한 것까지 영상과 자막이 모두 사라져요.\n"
+            "'여행' 폴더도 비어서 함께 사라져요.\n지우면 되돌릴 수 없어요."),
+        findsOneWidget);
   });
 
   testWidgets('창 밖을 눌러 닫아도 안 지운다', (tester) async {

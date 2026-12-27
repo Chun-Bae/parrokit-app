@@ -18,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:parrokit/core/shared/utils/action_failed_text.dart';
 import 'package:parrokit/core/infrastructure/services/firebase/firebase_user_service.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
@@ -71,10 +72,21 @@ class _Repo extends CommunityRepository {
       const PostPage(posts: [], lastDocument: null, hasMore: false);
 
   @override
-  Future<Post?> getPostById(String postId) async => post;
+  Future<Post?> getPostById(String postId) async {
+    final error = postFailure;
+    if (error != null) throw error;
+    return post;
+  }
+
+  Object? postFailure;
+  Object? commentsFailure;
 
   @override
-  Future<List<Comment>> getComments(String postId) async => comments;
+  Future<List<Comment>> getComments(String postId) async {
+    final error = commentsFailure;
+    if (error != null) throw error;
+    return comments;
+  }
 
   @override
   Future<Set<String>> getLikedCommentIds(String userId) async => {};
@@ -238,6 +250,20 @@ void main() {
       expect(repo.calls.where((c) => c == 'view q1'), hasLength(1));
     });
 
+    testWidgets('이름이 아주 긴 사람의 질문도 보상 표시가 화면 안에 있다', (tester) async {
+      const name = 'Christopher Alexander Montgomery-Worthington III';
+      user.user = const AppUser(id: 'me', displayName: name);
+      await open(tester);
+
+      expect(tester.takeException(), isNull);
+      expect(find.text(name), findsOneWidget);
+      expect(
+          tester
+              .getRect(find.byKey(const ValueKey('question-detail-reward')))
+              .right,
+          lessThanOrEqualTo(440));
+    });
+
     testWidgets('답변이 없으면 첫 답변을 남기라고 한다', (tester) async {
       repo.comments = [];
       await open(tester);
@@ -277,6 +303,36 @@ void main() {
       double left(String id) => tester.getTopLeft(find.text('답변 $id')).dx;
       expect(left('r1'), greaterThan(left('a1')));
       expect(left('a2'), left('a1'));
+    });
+
+    // 손님 눈 목록 28 '포2': 끊긴 채로 열면 댓글이 있는 글도 '댓글 0'이었고,
+    // 처음 여는 글은 지워졌다고 했다.
+    testWidgets('댓글을 못 불러왔으면 없다고 하지 않고, 다시 부를 수 있다', (tester) async {
+      repo
+        ..commentsFailure = Exception('unavailable')
+        ..comments = [];
+      await open(tester);
+      expect(find.textContaining('아직 답변이 없어요'), findsNothing);
+      expect(find.text(loadFailedMessage), findsOneWidget);
+
+      repo.commentsFailure = null;
+      await tester.ensureVisible(find.text('다시 불러오기'));
+      await tester.tap(find.text('다시 불러오기'));
+      await tester.pumpAndSettle();
+      expect(find.text(loadFailedMessage), findsNothing);
+      expect(find.textContaining('아직 답변이 없어요'), findsOneWidget);
+    });
+
+    testWidgets('끊겨서 못 연 글은 지워졌다고 하지 않고, 다시 부르면 열린다', (tester) async {
+      repo.postFailure = Exception('unavailable');
+      await open(tester);
+      expect(find.text(missingPostDescription), findsNothing);
+      expect(find.text(loadFailedMessage), findsOneWidget);
+
+      repo.postFailure = null;
+      await tester.tap(find.text('다시 불러오기'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MissingPostView), findsNothing);
     });
 
     testWidgets('없는 질문이면 글처럼 그리지 않고 입력 줄도 없다', (tester) async {

@@ -98,22 +98,39 @@ void main() {
     expect(data.counts, isEmpty);
   });
 
-  // 하루 수는 1~1000, 그날 목표는 1~100만 읽는다. 위쪽 끝(`<= max`)을
-  // `< max`로 바꿔도 다 통과했다(정리 잡 반복 592) - 그러면 딱 1000번 한 날,
-  // 목표를 딱 100으로 둔 날이 기록에서 사라진다.
-  test('범위 끝에 딱 맞는 기록은 읽고, 넘거나 모자라면 버린다', () async {
+  // 하루 수는 1~99999, 그날 목표는 1~100으로 읽는다. 넘친 것을 버리면 그날
+  // 기록이 통째로 사라진다.
+  test('범위를 넘는 기록은 끝값으로 읽고, 모자라면 버린다', () async {
     SharedPreferences.setMockInitialValues({
       PracticeCalendar.historyKey('me'):
-          jsonEncode({'a': 1000, 'b': 1001, 'c': 1, 'd': 0}),
+          jsonEncode({'a': 99999, 'b': 100000, 'c': 1, 'd': 0}),
       PracticeCalendar.goalsKey('me'): jsonEncode({'a': 100, 'b': 101}),
-      PracticeCalendar.wordHistoryKey('me'): jsonEncode({'a': 1000}),
+      PracticeCalendar.wordHistoryKey('me'): jsonEncode({'a': 1001}),
     });
 
     final data = await PracticeCalendar.load('me');
 
-    expect(data.counts, {'a': 1000, 'c': 1});
-    expect(data.goals, {'a': 100});
-    expect(data.wordCounts, {'a': 1000});
+    expect(data.counts, {'a': 99999, 'b': 99999, 'c': 1});
+    expect(data.goals, {'a': 100, 'b': 100});
+    expect(data.wordCounts, {'a': 1001});
+  });
+
+  // 천을 넘으면 버리던 때에는 1,001번째에 오늘 횟수가 0이 되고 1부터 다시
+  // 셌다(손님 눈 목록 32 '스2', 12-26).
+  test('하루에 천 번을 넘게 해도 오늘 횟수가 이어진다', () async {
+    final now = DateTime(2026, 12, 26, 15);
+    SharedPreferences.setMockInitialValues({
+      PracticeCalendar.historyKey('me'): jsonEncode({'2026-12-26': 1000}),
+      PracticeCalendar.wordHistoryKey('me'): jsonEncode({'2026-12-26': 1000}),
+    });
+    await PracticeCalendar.recordOne('me', now: now);
+    await PracticeCalendar.recordOne('me', now: now);
+    await PracticeCalendar.recordWordReview('me', now: now);
+    await PracticeCalendar.recordWordReview('me', now: now);
+
+    final data = await PracticeCalendar.load('me');
+    expect(data.counts, {'2026-12-26': 1002});
+    expect(data.wordCounts, {'2026-12-26': 1002});
   });
 
   group('홈 목표와 같은 자리를 본다(5차 351)', () {
@@ -316,7 +333,9 @@ void main() {
   test('한 계정의 날짜별 목표는 다른 계정에 섞이지 않는다', () async {
     final day = DateTime(2026, 12, 1);
     await PracticeCalendar.setDailyGoal('a', 7, now: day);
-    expect((await PracticeCalendar.load('a')).goals[PracticeCalendar.dateKey(day)], 7);
+    expect(
+        (await PracticeCalendar.load('a')).goals[PracticeCalendar.dateKey(day)],
+        7);
     expect((await PracticeCalendar.load('b')).goals, isEmpty);
   });
 }

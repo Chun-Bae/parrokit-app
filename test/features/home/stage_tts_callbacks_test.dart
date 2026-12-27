@@ -29,6 +29,7 @@ void main() {
   late List<String> spoken;
 
   setUp(() async {
+    StageMemory.forgetAll();
     spoken = [];
     SharedPreferences.setMockInitialValues(
         {'parrokit.speaking.auto_listen.v1.guest': false});

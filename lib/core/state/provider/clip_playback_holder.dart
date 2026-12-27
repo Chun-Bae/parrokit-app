@@ -5,9 +5,12 @@
 // 플레이어가 그대로 돈다. 다시 들어오면 멈추지 않고 그 자리에서 영상이
 // 다시 보인다.
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 
+import 'package:parrokit/core/content/clip_places.dart';
 import 'package:parrokit/core/shared/utils/audio_focus.dart';
 import 'package:parrokit/features/collection/clip/player/presentation/engine/native_clip_player_engine.dart';
 
@@ -64,10 +67,12 @@ class ClipPlaybackHolder extends ChangeNotifier {
       return (engine: _engine!, loaded: _engine!.isReady);
     }
     // 다른 클립이면 쓰던 것은 놓는다. 둘이 같이 울리지 않게.
+    if (isPlaying) _rememberPlace();
     _engine?.dispose();
     final engine = _engineOf();
     _engine = engine;
     _everPlayed = false;
+    _wasPlaying = false;
     _clipId = clipId;
     _title = title;
     engine.addListener(_onEngineChanged);
@@ -75,9 +80,21 @@ class ClipPlaybackHolder extends ChangeNotifier {
     return (engine: engine, loaded: false);
   }
 
+  bool _wasPlaying = false;
+
   void _onEngineChanged() {
     if (_engine?.isPlaying == true) _everPlayed = true;
+    if (_wasPlaying && !isPlaying) _rememberPlace();
+    _wasPlaying = isPlaying;
     _notify();
+  }
+
+  /// 화면을 나간 뒤에 들은 자리를 적는다. 나중에 다시 열면 거기서 잇는다.
+  void _rememberPlace() {
+    final engine = _engine;
+    final clipId = _clipId;
+    if (engine == null || clipId == null || !_everPlayed) return;
+    if (engine.isReady) unawaited(ClipPlaces.save(clipId, engine.position));
   }
 
   Future<void> pause() async => _engine?.pause();
@@ -86,10 +103,12 @@ class ClipPlaybackHolder extends ChangeNotifier {
 
   /// 재생을 멈추고 플레이어를 놓는다('듣는 중' 줄의 닫기).
   Future<void> stop() async {
+    if (isPlaying) _rememberPlace();
     final engine = _engine;
     _engine = null;
     _clipId = null;
     _everPlayed = false;
+    _wasPlaying = false;
     _title = '';
     if (engine != null) {
       engine.removeListener(_onEngineChanged);

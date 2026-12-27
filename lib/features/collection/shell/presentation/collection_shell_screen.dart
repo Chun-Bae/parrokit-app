@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:parrokit/features/content-studio/hub/presentation/studio_tab_names.dart';
+import 'package:parrokit/core/content/sentence_topic_label.dart';
 import 'package:parrokit/core/content/sentence_share_text.dart';
+import 'package:parrokit/core/shared/utils/short_screen.dart';
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
 import 'package:flutter/material.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
@@ -8,7 +12,6 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import 'package:parrokit/core/app/config/app_config.dart';
-import 'package:parrokit/core/content/my_word_store.dart';
 import 'package:parrokit/core/app/router/app_routes.dart';
 import 'package:parrokit/core/domain/collection_clip/data/constants/clip_storage_constants.dart';
 import 'package:parrokit/core/state/provider/clip_provider.dart';
@@ -44,6 +47,7 @@ class CollectionShellScreen extends StatefulWidget {
   /// [tab]을 열도록 요청한다. 다음에 보관함이 만들어질 때도 이 탭으로 시작한다.
   static void openTab(int tab) {
     AppConfig.libraryTab = tab;
+    AppConfig.libraryTabChosen = true;
     requestedTab.value = null;
     requestedTab.value = tab;
   }
@@ -62,6 +66,12 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
   // 클립 탭은 새 화면만 쓴다. 저장 위치 탭은 없어졌지만, 앱이 켜질 때
   // 어떤 위치를 보고 있는지는 provider에 알려 준다(기본은 이 기기).
   static const String _storageMode = ClipStorageConstants.storageModeLocal;
+
+  /// 문장 탭에서 고른 주제 칩. 추가 단추가 그 주제로 창을 연다.
+  final _sentenceTopic = ValueNotifier<String>(allSentenceTopics);
+
+  /// 단어 탭에서 고른 칩. 위와 같다.
+  final _wordChip = ValueNotifier<String>(allSentenceTopics);
 
   @override
   void initState() {
@@ -90,6 +100,17 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
       clipProvider.startWatchingDistinctTags();
       await clipProvider.setActiveStorageMode(_storageMode);
     });
+    if (!AppConfig.libraryTabChosen) unawaited(_openKeptClips());
+  }
+
+  /// 아직 탭을 고른 적이 없는데 담아 둔 클립이 있으면 클립 탭을 연다.
+  ///
+  /// 클립만 있던 옛 앱(1.0.5)에서 업데이트한 사람은 보관함이 텅 빈 문장 탭으로
+  /// 열려 클립이 사라진 줄 알 수 있었다(손님 눈 목록 29 '누2', 12-26).
+  Future<void> _openKeptClips() async {
+    final hasClip = await context.read<ClipProvider>().hasLocalClip();
+    if (!mounted || !hasClip || AppConfig.libraryTabChosen) return;
+    _tabController.index = CollectionShellScreen.clipTab;
   }
 
   void _handleTabRequest() {
@@ -110,6 +131,7 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
     if (_tabController.indexIsChanging) return;
     if (AppConfig.libraryTab != _tabController.index) {
       AppConfig.libraryTab = _tabController.index;
+      AppConfig.libraryTabChosen = true;
       AppConfig.saveToPrefs();
     }
     if (_tabController.index != CollectionShellScreen.clipTab) {
@@ -125,6 +147,8 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
     for (final slot in _headerSlots.values) {
       slot.dispose();
     }
+    _sentenceTopic.dispose();
+    _wordChip.dispose();
     super.dispose();
   }
 
@@ -177,11 +201,13 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
                 TabKeepAlive(
                   child: SentenceCollectionPreview(
                     headerSlot: _headerSlots[CollectionShellScreen.sentenceTab],
+                    topicChip: _sentenceTopic,
                   ),
                 ),
                 TabKeepAlive(
                   child: WordCollectionPreview(
                     headerSlot: _headerSlots[CollectionShellScreen.wordTab],
+                    chip: _wordChip,
                   ),
                 ),
                 // 클립 탭은 새 화면(폴더 + 모든 클립)만 쓴다. 더보기의 스위치는
@@ -303,32 +329,24 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
           // 키보드가 없을 때는 아래 시스템 줄(세 단추 48dp·홈 막대 34pt)만큼
           // 비운다. 전엔 키보드만 쳐서 마지막 결과 줄이 그 밑에 깔렸다
           // (안드로이드 점검 173). 키보드가 뜨면 padding.bottom은 0이 된다.
-          MediaQuery.viewInsetsOf(sheetContext).bottom +
-              MediaQuery.paddingOf(sheetContext).bottom +
-              24,
+          // 키보드 높이는 [SheetSearchLayout]이 비운다.
+          MediaQuery.paddingOf(sheetContext).bottom +
+              (isShortScreen(sheetContext) ? 8 : 24),
         ),
         child: SizedBox(
-          height: MediaQuery.sizeOf(sheetContext).height * 0.75,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // 손잡이는 앱 테마(showDragHandle)가 그린다. 예전엔 직접 하나 더 그려 둘이었다.
-              Text(
-                '보관함 검색',
-                style: Theme.of(sheetContext).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w900,
-                    ),
-              ),
-              const SizedBox(height: 14),
-              Expanded(
-                child: LibrarySearchSheet(
-                  accountId: accountId,
-                  onOpenClip: (clipId) => context.push(
-                    '${AppRoutes.clipsPath}/${AppRoutes.clipsPlayPath}?clipId=$clipId',
+          height: MediaQuery.sizeOf(sheetContext).height * 0.75 +
+              MediaQuery.viewInsetsOf(sheetContext).bottom,
+          child: LibrarySearchSheet(
+            // 손잡이는 앱 테마(showDragHandle)가 그린다. 예전엔 직접 하나 더 그려 둘이었다.
+            head: Text(
+              '보관함 검색',
+              style: Theme.of(sheetContext).textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w900,
                   ),
-                ),
-              ),
-            ],
+            ),
+            accountId: accountId,
+            onOpenClip: (clipId, {segment}) => context
+                .push(AppRoutes.clipsPlayPathOf(clipId, segment: segment)),
           ),
         ),
       ),
@@ -343,13 +361,20 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
       final result = await addSentenceFlow(
         context,
         accountId: accountId,
-        language: '영어',
+        language: AppConfig.homeLanguage,
+        initialTopic: topicForNewSentence(_sentenceTopic.value),
       );
       if (result == null) return;
+      if (mounted) {
+        _sentenceTopic.value =
+            chipShowing(_sentenceTopic.value, result.sentence.topic);
+      }
       messenger.showSnackBar(SnackBar(
-          content: Text(result.added
-              ? sentenceSavedToMineMessage
-              : sentenceAlreadySavedMessage)));
+          content: Text(sentenceAddedMessage(
+              added: result.added,
+              updated: result.updated,
+              language: result.sentence.language,
+              current: AppConfig.homeLanguage))));
     } catch (_) {
       messenger.showSnackBar(
           const SnackBar(content: Text(sentenceSaveFailedMessage)));
@@ -357,20 +382,19 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
   }
 
   /// 단어 탭의 + 버튼과 같은 단어 추가 창을 연다. 언어는 위 문장 추가와 같이
-  /// 영어로 넣는다(다른 언어는 단어 탭에서 언어를 고른 뒤 + 로 넣는다).
+  /// 지금 고른 학습 언어로 넣는다.
   Future<void> _addWord(BuildContext context) async {
     final accountId = context.read<UserProvider?>()?.currentUser?.id ?? 'guest';
-    final result = await showAppSheet<WordAddResult>(
-      context: context,
-      builder: (_) => AddWordSheet(accountId: accountId, language: '영어'),
-    );
-    if (!context.mounted || result == null) return;
-    showWordAddResult(context, result);
+    await addWordFlow(context,
+        accountId: accountId,
+        language: AppConfig.homeLanguage,
+        chip: _wordChip);
   }
 
   Future<void> _showAddSheet(BuildContext context) async {
     await showAppSheet<void>(
       context: context,
+      scrolls: true,
       builder: (sheetContext) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
@@ -408,8 +432,12 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
                 onTap: () {
                   Navigator.pop(sheetContext);
                   _tabController.animateTo(CollectionShellScreen.clipTab);
+                  // 클립 탭이 폴더 안을 보고 있으면 그 폴더로 연다. 폴더 머리의
+                  // 추가 단추와 같은 결과가 나오게 한다.
+                  final folder = openClipFolderPath.value;
                   context.push(
-                      '${AppRoutes.clipsPath}/${AppRoutes.clipsCreatePath}');
+                      '${AppRoutes.clipsPath}/${AppRoutes.clipsCreatePath}'
+                      '${folder == null ? '' : '?${AppRoutes.collectionNameQuery}=${Uri.encodeComponent(folder)}'}');
                 },
               ),
               _AddMaterialTile(

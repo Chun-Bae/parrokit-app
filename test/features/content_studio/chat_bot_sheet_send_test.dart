@@ -8,6 +8,7 @@
 // 실행: flutter test test/features/content_studio/chat_bot_sheet_send_test.dart
 import 'dart:async';
 
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -25,18 +26,27 @@ import 'package:parrokit/features/content-studio/video/domain/models/video_gener
 class _Repo implements AiChatRepository {
   final sent = <String>[];
   AiChatMessage? reply;
+  Object? failure;
+
+  /// 오늘 남은 횟수와, 횟수를 못 읽는 경우.
+  int left = 30;
+  Object? usageFailure;
 
   @override
   Future<AiChatMessage> sendMessage(
       String text, List<AiChatMessage> history, String m, String mode) {
     sent.add(text);
+    if (failure != null) return Future.error(failure!);
     if (reply != null) return Future.value(reply);
     return Completer<AiChatMessage>().future;
   }
 
   @override
   Future<({int usedToday, int dailyLimit, int remainingToday})>
-      fetchUsage() async => (usedToday: 0, dailyLimit: 30, remainingToday: 30);
+      fetchUsage() async {
+    if (usageFailure != null) throw usageFailure!;
+    return (usedToday: 30 - left, dailyLimit: 30, remainingToday: left);
+  }
 }
 
 void main() {
@@ -45,8 +55,12 @@ void main() {
   setUp(() => repo = _Repo());
 
   Future<ChatBotProvider> open(WidgetTester tester,
-      {String? initialMessage}) async {
-    final provider = ChatBotProvider(useCase: SendChatMessageUseCase(repo));
+      {String? initialMessage,
+      bool videoEnabled = false,
+      ChatBotProvider? kept}) async {
+    final provider = kept ??
+        ChatBotProvider(
+            useCase: SendChatMessageUseCase(repo), videoEnabled: videoEnabled);
     // 메뉴가 입력칸 위로 펼쳐진다. 기본 높이(600)면 아래 항목이 밖으로 나간다.
     tester.view.physicalSize = const Size(800, 1400);
     tester.view.devicePixelRatio = 1;
@@ -110,6 +124,65 @@ void main() {
 
     expect(repo.sent, isEmpty);
     expect(typed(tester), '   ');
+  });
+
+  group('오늘 횟수를 다 썼으면(너3, 12-27)', () {
+    testWidgets('맨 위에 그렇게 적고, 적은 물음은 보내지 않고 남겨 둔다', (tester) async {
+      repo.left = 0;
+      await open(tester);
+      expect(find.text(chatBotUsedUpText(30)), findsOneWidget);
+
+      await tester.enterText(field(), '길게 적은 물음');
+      await tester.tap(find.byIcon(Icons.send_rounded));
+      await tester.pump();
+      expect(repo.sent, isEmpty);
+      expect(typed(tester), '길게 적은 물음');
+    });
+
+    testWidgets('날이 바뀌어 횟수가 돌아왔으면 그대로 보내진다', (tester) async {
+      repo.left = 0;
+      await open(tester);
+      await tester.enterText(field(), '새날의 물음');
+      repo.left = 30;
+      await tester.tap(find.byIcon(Icons.send_rounded));
+      await tester.pump();
+      expect(repo.sent, ['새날의 물음']);
+      expect(typed(tester), isEmpty);
+    });
+
+    testWidgets('횟수를 다시 못 읽으면 막지 않고 서버의 말을 따른다', (tester) async {
+      repo.left = 0;
+      await open(tester);
+      repo.usageFailure = Exception('끊김');
+      await tester.enterText(field(), '물음');
+      await tester.tap(find.byIcon(Icons.send_rounded));
+      await tester.pump();
+      expect(repo.sent, ['물음']);
+    });
+
+    testWidgets('보기로 적어 둔 물음도 보내지 않는다', (tester) async {
+      repo.left = 0;
+      await open(tester);
+      await tester.tap(find.text('자동 자막은 얼마예요?'));
+      await tester.pump();
+      expect(repo.sent, isEmpty);
+    });
+
+    testWidgets('보내고서야 알았으면 다시 보내기가 없다가, 횟수가 돌아오면 생긴다', (tester) async {
+      final provider = await open(tester);
+      repo.failure = FirebaseFunctionsException(
+          code: 'resource-exhausted', message: '오늘은 다 썼어요.');
+      await tester.enterText(field(), '물음');
+      await tester.tap(find.byIcon(Icons.send_rounded));
+      await tester.pumpAndSettle();
+      expect(find.text('오늘은 다 썼어요.'), findsOneWidget);
+      expect(find.text(chatBotRetryLabel), findsNothing);
+      expect(find.text(chatBotUsedUpText(30)), findsOneWidget);
+
+      await provider.fetchDailyUsage();
+      await tester.pumpAndSettle();
+      expect(find.text(chatBotRetryLabel), findsOneWidget);
+    });
   });
 
   testWidgets('열 때 실어 온 첫 말은 앞뒤 공백을 떼고 한 번 보낸다', (tester) async {
@@ -193,7 +266,7 @@ void main() {
     Future<ChatBotProvider> ask(
         WidgetTester tester, AiChatMessage reply) async {
       repo.reply = reply;
-      final provider = await open(tester);
+      final provider = await open(tester, videoEnabled: true);
       await tester.enterText(field(), '도와줘');
       await tester.tap(find.byIcon(Icons.send_rounded));
       await tester.pump(); // 답을 받는다
@@ -202,8 +275,9 @@ void main() {
       return provider;
     }
 
-    testWidgets('대본 추천이면 고르기 창을 한 번 띄우고 기다림을 치운다', (tester) async {
-      final provider = await ask(
+    // 창이 바로 뜨면 방금 온 답을 덮는다. 말풍선 단추로 연다(12-26).
+    testWidgets('써 준 글이 있어도 창이 답을 덮지 않는다', (tester) async {
+      await ask(
           tester,
           const AiChatMessage(
             text: '이렇게 써 보세요',
@@ -213,10 +287,8 @@ void main() {
               'scripts': ['Hello there!', 'Nice to meet you.']
             },
           ));
-      expect(find.text('어떤 스크립트를 넣을까요?'), findsOneWidget);
-      expect(find.text('Hello there!'), findsOneWidget);
-      expect(provider.pendingScriptRecommendations, isNull,
-          reason: '다시 그려도 또 띄우지 않게 치운다');
+      expect(find.text('이렇게 써 보세요'), findsOneWidget);
+      expect(find.text('어떤 글을 넣을까요?'), findsNothing);
     });
 
     testWidgets('어디로 갈지 묻기면 갈 곳 고르기 창을 띄우고 기다림을 치운다', (tester) async {
@@ -233,7 +305,7 @@ void main() {
 
     testWidgets('실려 온 일이 없으면 아무 창도 띄우지 않는다', (tester) async {
       await ask(tester, const AiChatMessage(text: '안녕하세요', isUser: false));
-      expect(find.text('어떤 스크립트를 넣을까요?'), findsNothing);
+      expect(find.text('어떤 글을 넣을까요?'), findsNothing);
       expect(find.text('🎙️ 음성 만들기 요청'), findsNothing);
       expect(find.text('안녕하세요'), findsOneWidget);
     });
@@ -271,7 +343,7 @@ void main() {
         ],
       },
     );
-    final provider = await open(tester);
+    final provider = await open(tester, videoEnabled: true);
     await tester.enterText(field(), '영상 추천해 줘');
     await tester.tap(find.byIcon(Icons.send_rounded));
     await tester.pump();
@@ -280,5 +352,65 @@ void main() {
 
     expect(provider.pendingVideoRecommendations, isNull);
     expect(find.textContaining('대본 하나'), findsWidgets);
+  });
+
+  // '무엇이든 물어보세요'만 세 번 적혀 있어 무엇을 물을 수 있는지 몰랐다(12-26).
+  testWidgets('처음에는 물어볼 만한 말이 단추로 있고, 물으면 사라진다', (tester) async {
+    await open(tester);
+    expect(find.text('카페에서 쓰는 영어 대화 써 줘'), findsOneWidget);
+    await tester.tap(find.text('자동 자막은 얼마예요?'));
+    await tester.pump();
+    expect(repo.sent, ['자동 자막은 얼마예요?']);
+    expect(find.byType(OutlinedButton), findsNothing);
+  });
+
+  testWidgets('패롯이 안 든다고 적는다', (tester) async {
+    await open(tester);
+    expect(find.text('무료 · 오늘 0/30회 사용'), findsOneWidget);
+  });
+
+  testWidgets('답을 기다리는 동안 적은 말은 보내지 않고 칸에 남긴다', (tester) async {
+    await open(tester);
+    await tester.enterText(field(), '첫 질문');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump();
+    await tester.enterText(field(), '둘째 질문');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.send_rounded));
+    await tester.pump();
+    expect(repo.sent, ['첫 질문']);
+    expect(typed(tester), '둘째 질문');
+  });
+
+  testWidgets('적다 만 말은 시트를 닫았다 열어도 남는다', (tester) async {
+    final provider = await open(tester);
+    await tester.enterText(field(), '적다 만 말');
+    await tester.tapAt(const Offset(400, 20));
+    await tester.pumpAndSettle();
+    expect(field(), findsNothing);
+    await open(tester, kept: provider);
+    expect(typed(tester), '적다 만 말');
+  });
+
+  testWidgets('답을 못 받으면 다시 보내기로 같은 말을 보낸다', (tester) async {
+    repo.failure = StateError('x');
+    await open(tester);
+    await tester.enterText(field(), '첫 질문');
+    await tester.tap(find.byIcon(Icons.send_rounded));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text(chatBotAnswerFailedMessage), findsOneWidget);
+
+    repo
+      ..failure = null
+      ..reply = const AiChatMessage(text: '답이에요', isUser: false);
+    await tester.tap(find.text(chatBotRetryLabel));
+    await tester.pump();
+    await tester.pump();
+    expect(repo.sent, ['첫 질문', '첫 질문']);
+    expect(find.text('답이에요'), findsOneWidget);
+    expect(find.text('첫 질문'), findsOneWidget);
+    expect(find.text(chatBotRetryLabel), findsNothing);
   });
 }

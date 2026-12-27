@@ -57,6 +57,40 @@ class _Clips extends ChangeNotifier implements ClipProvider {
     return [...items];
   }
 
+  /// 서버에만 있고 아직 안 받은 것.
+  List<ClipItem> notKept = [];
+
+  @override
+  ({int done, int total})? keepProgress;
+
+  @override
+  bool isKeepStopping = false;
+
+  @override
+  Future<List<ClipItem>> fetchServerOnlyClips() async => notKept;
+
+  @override
+  Future<void> keepOnDevice(Iterable<int> clipIds) async {
+    calls.add('keep ${clipIds.join(',')}');
+    keepProgress = (done: 0, total: clipIds.length);
+    notifyListeners();
+  }
+
+  @override
+  void stopKeeping() {
+    calls.add('stop');
+    isKeepStopping = true;
+    notifyListeners();
+  }
+
+  void finishKeeping() {
+    items = [...items, ...notKept];
+    notKept = [];
+    keepProgress = null;
+    isKeepStopping = false;
+    notifyListeners();
+  }
+
   @override
   Future<void> refreshStorageUsage() async => calls.add('usage');
 
@@ -156,6 +190,48 @@ void main() {
       expect(find.text('목록을 불러오지 못했어요. 아래로 당겨 다시 해 주세요.'), findsOneWidget);
       expect(find.text(cachedEmptyTitle), findsNothing);
       expect(find.textContaining('DB를 못 읽었다'), findsNothing);
+    });
+  });
+
+  group('모두 받기', () {
+    testWidgets('안 받은 것의 개수와 용량을 보이고, 누르면 다 받고 목록이 바뀐다', (tester) async {
+      clips.notKept = [_item(7, '새 폰 영상'), _item(8, '여행')];
+      await open(tester);
+      expect(find.text(notKeptTitle), findsOneWidget);
+      expect(find.text('2개 · ${formatBytes(4 * 1024 * 1024)}'), findsOneWidget);
+      expect(find.text(cachedEmptyTitle), findsNothing);
+
+      await tester.tap(find.text('모두 받기'));
+      await tester.pump();
+      expect(clips.calls, contains('keep 7,8'));
+      expect(find.text('0 / 2'), findsOneWidget);
+
+      clips.finishKeeping();
+      await tester.pumpAndSettle();
+      expect(find.text(notKeptTitle), findsNothing);
+      expect(find.text('모두 받기'), findsNothing);
+      expect(find.text('새 폰 영상'), findsOneWidget);
+    });
+
+    testWidgets('받는 중에 멈출 수 있고, 멈추는 동안은 또 못 누른다', (tester) async {
+      clips.notKept = [_item(7, '새 폰 영상'), _item(8, '여행')];
+      await open(tester);
+      await tester.tap(find.text('모두 받기'));
+      await tester.pump();
+      await tester.tap(find.text('멈추기'));
+      await tester.pump();
+      expect(clips.calls, contains('stop'));
+      expect(
+          tester
+              .widget<OutlinedButton>(find.byKey(const ValueKey('keep-stop')))
+              .onPressed,
+          isNull);
+    });
+
+    testWidgets('다 받아 두었으면 이 칸은 없다', (tester) async {
+      clips.items = [_item(1, '여행 영상')];
+      await open(tester);
+      expect(find.text(notKeptTitle), findsNothing);
     });
   });
 

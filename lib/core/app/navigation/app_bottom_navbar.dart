@@ -15,9 +15,11 @@ import 'dart:ui';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:parrokit/core/shared/widgets/keyboard_focus_ring.dart';
 import 'package:native_glass_navbar/native_glass_navbar.dart';
 
 import 'package:parrokit/core/shared/theme/app_theme.dart';
+import 'package:parrokit/core/shared/theme/app_tokens.dart';
 
 /// 태블릿으로 보는 가장 짧은 변(논리 픽셀). 아이패드 미니(744)부터 태블릿이고
 /// 가장 큰 아이폰(440)은 아니다.
@@ -135,52 +137,60 @@ class _GlassFallbackNavBar extends StatelessWidget {
                     children: List.generate(destinations.length, (index) {
                       final (icon, label) = destinations[index];
                       final selected = currentIndex == index;
-                      final color =
-                          selected ? colors.primary : colors.onSurfaceVariant;
+                      final color = selected
+                          ? context.tokens.primary
+                          : colors.onSurfaceVariant;
 
                       return Expanded(
                         child: Semantics(
                           selected: selected,
                           button: true,
                           label: label,
+                          // 아래 것을 다 가리면 누르기까지 사라진다. 화면 읽기에
+                          // '단추'라고만 읽히고 눌리지 않았다(손님 눈 목록 3 '머').
+                          onTap: () => onTap(index),
                           excludeSemantics: true,
-                          child: AnimatedContainer(
-                            duration: MediaQuery.disableAnimationsOf(context)
-                                ? Duration.zero
-                                : AppTheme.bottomNavAnimation,
-                            decoration: BoxDecoration(
+                          child: KeyboardFocusRing(
                               borderRadius: radius,
-                              color: colors.primary.withValues(
-                                alpha: selected
-                                    ? AppTheme.bottomNavSelectionOpacity
-                                    : 0,
-                              ),
-                            ),
-                            child: Material(
-                              type: MaterialType.transparency,
-                              child: InkWell(
-                                borderRadius: radius,
-                                onTap: () => onTap(index),
-                                child: Center(
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(icon,
-                                          size: AppTheme.bottomNavIconSize,
-                                          color: color),
-                                      const SizedBox(
-                                          height: AppTheme.bottomNavLabelGap),
-                                      Text(label,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: theme.textTheme.labelSmall
-                                              ?.copyWith(color: color)),
-                                    ],
+                              child: AnimatedContainer(
+                                duration:
+                                    MediaQuery.disableAnimationsOf(context)
+                                        ? Duration.zero
+                                        : AppTheme.bottomNavAnimation,
+                                decoration: BoxDecoration(
+                                  borderRadius: radius,
+                                  color: colors.primary.withValues(
+                                    alpha: selected
+                                        ? AppTheme.bottomNavSelectionOpacity
+                                        : 0,
                                   ),
                                 ),
-                              ),
-                            ),
-                          ),
+                                child: Material(
+                                  type: MaterialType.transparency,
+                                  child: InkWell(
+                                    borderRadius: radius,
+                                    onTap: () => onTap(index),
+                                    child: Center(
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(icon,
+                                              size: AppTheme.bottomNavIconSize,
+                                              color: color),
+                                          const SizedBox(
+                                              height:
+                                                  AppTheme.bottomNavLabelGap),
+                                          Text(label,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: theme.textTheme.labelSmall
+                                                  ?.copyWith(color: color)),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              )),
                         ),
                       );
                     }),

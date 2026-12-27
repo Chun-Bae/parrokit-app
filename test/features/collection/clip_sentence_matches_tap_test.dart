@@ -22,7 +22,8 @@ const _hello = ClipSegmentRef(
     segmentId: 1,
     startMs: 3000,
     endMs: 4000,
-    original: 'Hello there!');
+    original: 'Hello there!',
+    line: 2);
 
 /// [answers]를 차례로 쓴다. 예외면 던지고, Completer면 그것을 기다린다.
 class _Source implements ClipSegmentSource {
@@ -128,7 +129,7 @@ void main() {
     await tester.tap(find.text('Hello there!'));
     await tester.pumpAndSettle();
     expect(find.text('플레이어'), findsOneWidget);
-    expect(opened, AppRoutes.clipsPlayPathOf(7));
+    expect(opened, AppRoutes.clipsPlayPathOf(7, segment: 2));
     // 플레이어 밑에 상세 창이 남아 있지 않다. 덮인 것은 화면 밖이라 그냥
     // 찾으면 안 보이므로 뒤로 돌아가 본다.
     expect(find.byType(ClipSentenceMatchesSection, skipOffstage: false),

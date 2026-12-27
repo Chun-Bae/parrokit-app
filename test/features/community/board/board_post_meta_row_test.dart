@@ -45,6 +45,13 @@ void main() {
     expect(tester.getTopRight(find.text('1234')).dx, closeTo(screen - 18, 1));
   });
 
+  // 눈 그림 옆에 수만 있어 화면 읽기가 '1234'라고만 읽었다(손님 눈 목록 5
+  // '허', 12-24).
+  testWidgets('조회수는 무엇의 수인지 붙여 읽힌다', (tester) async {
+    await pump(tester);
+    expect(find.bySemanticsLabel('조회 1234'), findsOneWidget);
+  });
+
   testWidgets('공감 수는 여기 적지 않는다(아래 공감 단추가 보여 준다)', (tester) async {
     await pump(tester);
     expect(find.text('7'), findsNothing);

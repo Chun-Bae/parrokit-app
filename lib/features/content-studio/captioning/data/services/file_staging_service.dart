@@ -14,6 +14,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'package:parrokit/core/infrastructure/services/work_files.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
@@ -26,7 +27,7 @@ class FileStagingService {
 
   /// 업로드 시 임시 동영상 저장 경로
   Future<Directory> _ensureStagingDir() async {
-    final base = await getTemporaryDirectory();
+    final base = await workDirectory();
     final dir = Directory('${base.path}/$_stagingDirName');
     if (!await dir.exists()) {
       await dir.create(recursive: true);
@@ -94,8 +95,34 @@ class FileStagingService {
     final ext = _guessExt(srcPath, suggestedName);
     final name = '${DateTime.now().millisecondsSinceEpoch}_${_uuid.v4()}$ext';
     final dest = File('${dir.path}/$name');
-    await copyByStream(File(srcPath).openRead(), dest);
+    try {
+      await copyByStream(File(srcPath).openRead(), dest);
+    } catch (_) {
+      // 쓰다 만 사본을 남기지 않는다. 저장 공간이 모자라 멈춘 것이면 이
+      // 사본이 남은 공간을 마저 먹는다(손님 눈 목록 4 '어').
+      await _deleteQuietly(dest);
+      rethrow;
+    }
     return dest.path;
+  }
+
+  /// 고르기 플러그인이 만든 사본을 베끼지 않고 그대로 옮겨 온다. 긴 영상은 몇
+  /// GB도 되어, 한 벌 더 베끼면 오래 걸리고 자리도 두 배로 먹는다.
+  Future<String> adoptPickerCopy(String pickedPath,
+      {String? suggestedName}) async {
+    final temp = (await getTemporaryDirectory()).path;
+    if (pickedPath.startsWith('$temp/') && !isInStaging(pickedPath)) {
+      final dir = await _ensureStagingDir();
+      final name = '${DateTime.now().millisecondsSinceEpoch}_${_uuid.v4()}'
+          '${_guessExt(pickedPath, suggestedName)}';
+      try {
+        return (await File(pickedPath).rename('${dir.path}/$name')).path;
+      } on FileSystemException {/* 옮길 수 없는 자리면 베낀다 */}
+    }
+    final staged =
+        await stageFromPath(pickedPath, suggestedName: suggestedName);
+    await discardPickerCopy(pickedPath);
+    return staged;
   }
 
   Future<void> discard(String stagedPath) async {
@@ -125,7 +152,9 @@ class FileStagingService {
   ///
   /// 다 쓴 뒤 길이도 원본과 맞는지 본다. 전에는 `length > 0`만 봐서 잘린
   /// 파일도 통과했고, 그대로 임시 원본을 지워서 되돌릴 수가 없었다.
-  Future<String> finalize(String stagedPath) async {
+  ///
+  /// [keepStaged]를 켜면 임시 파일을 남긴다. 같은 영상으로 클립을 하나 더 만들 때.
+  Future<String> finalize(String stagedPath, {bool keepStaged = false}) async {
     final finalDir = await _ensureFinalDir();
     final ext = _extensionOf(stagedPath);
     final name = '${DateTime.now().millisecondsSinceEpoch}_${_uuid.v4()}$ext';
@@ -141,7 +170,7 @@ class FileStagingService {
     }
 
     if (await dest.exists() && await dest.length() == sourceLength) {
-      await _deleteQuietly(File(stagedPath));
+      if (!keepStaged) await _deleteQuietly(File(stagedPath));
       return 'videos/$name'; // 상대 경로
     }
 

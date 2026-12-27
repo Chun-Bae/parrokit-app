@@ -22,6 +22,12 @@ import 'package:parrokit/data/local/app_database.dart';
 class _ClipDrive extends GoogleDriveStorageService {
   final Map<String, Map<String, (String, String)>> folders = {};
   final deleted = <String>[];
+
+  /// 이 파일은 못 읽는다(Drive가 500을 줄 때처럼 던진다).
+  final unreadable = <String>{};
+
+  /// 폴더 목록을 준 바로 뒤에 한 번 부른다.
+  Future<void> Function()? afterList;
   var _next = 0;
 
   void putClip(String remoteDocId, Map<String, dynamic>? metadata,
@@ -34,8 +40,11 @@ class _ClipDrive extends GoogleDriveStorageService {
   }
 
   @override
-  Future<List<(String, String)>> listClipFolders() async =>
-      [for (final id in folders.keys) (id, 'folder-$id')];
+  Future<List<(String, String)>> listClipFolders() async {
+    final list = [for (final id in folders.keys) (id, 'folder-$id')];
+    await afterList?.call();
+    return list;
+  }
 
   @override
   Future<Map<String, String>> listFilesInFolder(String folderId) async {
@@ -45,6 +54,7 @@ class _ClipDrive extends GoogleDriveStorageService {
 
   @override
   Future<String?> downloadFileContent(String fileId) async {
+    if (unreadable.contains(fileId)) throw StateError('500');
     for (final files in folders.values) {
       for (final f in files.values) {
         if (f.$1 == fileId) return f.$2;
@@ -181,6 +191,42 @@ void main() {
     expect(drive.deleted, ['folder-orphan']);
     expect(drive.folders.containsKey('nometa'), isTrue);
     expect(await clipCountByFolder(), {'여행/일본': 1});
+  });
+
+  // 안드로이드 점검 210번.
+  test('한 클립의 정보를 못 읽으면 그 클립만 건너뛰고, 다음에 받는다', () async {
+    for (final id in ['r1', 'r2', 'r3']) {
+      drive.putClip(id, await metadataFor(id, '여행'));
+    }
+    drive.unreadable.add(drive.folders['r2']!['metadata.json']!.$1);
+    expect(await sync.pullCloudClips(account), 2);
+    expect(drive.deleted, isEmpty);
+    drive.unreadable.clear();
+    expect(await sync.pullCloudClips(account), 1);
+  });
+
+  test('영상 이름이 안 적힌 metadata면 Drive 폴더를 지우지 않는다', () async {
+    drive.putClip('r1', await metadataFor('r1', '여행')..remove('storagePath'));
+    expect(await sync.pullCloudClips(account), 0);
+    expect(drive.deleted, isEmpty);
+  });
+
+  // 목록을 읽은 뒤 이 기기에서 Drive로 옮긴 클립은 그 목록에 없다. '지워졌다'가
+  // 아니다.
+  test('받는 동안 이 기기에서 올린 클립은 정리하지 않는다', () async {
+    drive.afterList = () async {
+      final id = await target.into(target.clips).insert(ClipsCompanion.insert(
+          title: '방금 올린 것', filePath: '', durationMs: 1));
+      await target.into(target.clipSourceRefs).insert(
+          ClipSourceRefsCompanion.insert(
+              clipId: id,
+              provider: 'gdrive',
+              ownerScope: 'cloud_account',
+              ownerKey: account,
+              remoteDocId: 'just-now'));
+    };
+    expect(await sync.pullCloudClips(account), 0);
+    expect((await target.select(target.clips).get()).single.title, '방금 올린 것');
   });
 
   test('Drive에서 지워진 클립은 정리되고, 빈 하위 폴더만 사라지며 위 폴더는 남는다',

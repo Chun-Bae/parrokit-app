@@ -23,10 +23,15 @@ int serverStorageQuotaBytes(SubscriptionTier tier) {
 }
 
 /// 서버 저장 줄에 적을 말. 무료는 담을 곳이 없다는 것을 먼저 알린다.
-String serverStorageSubtitle(SubscriptionTier tier) =>
-    tier == SubscriptionTier.free
-        ? '구독하면 영상이 서버에 백업돼요. 지금은 이 기기에만 있어요.'
-        : '앱 서버에 저장된 파일과 정보';
+///
+/// 구독이 끝난 사람은 무료여도 서버에 둔 영상이 있다([usedBytes]). 바로 옆에
+/// '3.2 GB'라고 적어 놓고 '지금은 이 기기에만 있어요'라고 하면 안 된다.
+String serverStorageSubtitle(SubscriptionTier tier, {int usedBytes = 0}) {
+  if (tier != SubscriptionTier.free) return '앱 서버에 저장된 파일과 정보';
+  return usedBytes > 0
+      ? '백업해 둔 영상은 그대로 볼 수 있어요. 새 백업은 구독하면 돼요.'
+      : '구독하면 영상이 서버에 백업돼요. 지금은 이 기기에만 있어요.';
+}
 
 /// 단계별로 매달 받는 패롯. 서버(functions/src/subscriptionGrant.ts의
 /// DEFAULT_GRANTS)와 같은 값이다. 실제로 주는 것은 서버다.

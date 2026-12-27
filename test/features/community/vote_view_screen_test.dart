@@ -14,8 +14,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:parrokit/core/shared/utils/action_failed_text.dart';
 import 'package:parrokit/core/infrastructure/services/firebase/firebase_user_service.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
+import 'package:parrokit/core/shared/utils/new_day_on_resume.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/data/models/comment.dart';
@@ -27,6 +29,7 @@ import 'package:parrokit/features/community/shared/presentation/community_error_
 import 'package:parrokit/features/community/shared/presentation/widgets/comment_reply_button.dart';
 import 'package:parrokit/features/community/shared/presentation/widgets/comment_row.dart';
 import 'package:parrokit/features/community/shell/data/repositories/community_repository.dart';
+import 'package:parrokit/features/community/shell/domain/community_deadline.dart';
 import 'package:parrokit/features/community/shell/data/services/community_image_service.dart';
 import 'package:parrokit/features/community/shell/presentation/missing_post_view.dart';
 import 'package:parrokit/features/community/shell/presentation/providers/community_provider.dart';
@@ -68,10 +71,22 @@ class _Repo extends CommunityRepository {
       const PostPage(posts: [], lastDocument: null, hasMore: false);
 
   @override
-  Future<Post?> getPostById(String postId) async => post;
+  Future<Post?> getPostById(String postId) async {
+    final error = postFailure;
+    if (error != null) throw error;
+    return post;
+  }
+
+  Object? postFailure;
 
   @override
-  Future<List<Comment>> getComments(String postId) async => comments;
+  Future<List<Comment>> getComments(String postId) async {
+    final error = commentsFailure;
+    if (error != null) throw error;
+    return comments;
+  }
+
+  Object? commentsFailure;
 
   @override
   Future<Set<String>> getLikedCommentIds(String userId) async => {};
@@ -249,11 +264,56 @@ void main() {
       expect(repo.calls, contains('my-votes me v1'));
     });
 
+    // 전에는 이름을 줄이지 않아 시간과 '댓글 옵션'이 화면 밖으로 밀렸다
+    // (손님 눈 목록 31 '느2').
+    testWidgets('이름이 아주 긴 사람의 댓글도 시간·메뉴가 화면 안에 있다', (tester) async {
+      const name = 'Christopher Alexander Montgomery-Worthington III';
+      user.user = const AppUser(id: 'me', displayName: name);
+      repo.comments = [_comment('c1').copyWith(authorId: 'me')];
+      await open(tester);
+
+      expect(tester.takeException(), isNull);
+      expect(find.text(name), findsOneWidget);
+      expect(tester.getRect(find.byTooltip('댓글 옵션')).right,
+          lessThanOrEqualTo(440));
+    });
+
     testWidgets('댓글이 없으면 첫 댓글을 남기라고 한다', (tester) async {
       repo.comments = [];
       await open(tester);
       expect(find.text('댓글 0'), findsOneWidget);
       expect(find.text('첫 댓글을 남겨 보세요.'), findsOneWidget);
+    });
+
+    // 손님 눈 목록 28 '포2': 터널에서 열면 댓글이 여섯 개인 글도 '댓글 0'이었다.
+    testWidgets('댓글을 못 불러왔으면 0개라고 하지 않고, 다시 부를 수 있다', (tester) async {
+      repo
+        ..commentsFailure = Exception('unavailable')
+        ..comments = [];
+      await open(tester);
+      expect(find.text('댓글 0'), findsNothing);
+      expect(find.text('첫 댓글을 남겨 보세요.'), findsNothing);
+      expect(find.text(loadFailedMessage), findsOneWidget);
+
+      repo.commentsFailure = null;
+      await tester.ensureVisible(find.text('다시 불러오기'));
+      await tester.tap(find.text('다시 불러오기'));
+      await tester.pumpAndSettle();
+      expect(find.text(loadFailedMessage), findsNothing);
+      expect(find.text('댓글 0'), findsOneWidget);
+    });
+
+    testWidgets('끊겨서 못 연 글은 지워졌다고 하지 않고, 다시 부르면 열린다', (tester) async {
+      repo.postFailure = Exception('unavailable');
+      await open(tester);
+      expect(find.text(missingPostDescription), findsNothing);
+      expect(find.text(loadFailedMessage), findsOneWidget);
+
+      repo.postFailure = null;
+      await tester.tap(find.text('다시 불러오기'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MissingPostView), findsNothing);
+      expect(repo.calls, contains('my-votes me v1'));
     });
 
     testWidgets('없는 투표면 글처럼 그리지 않고 입력 줄도 없다', (tester) async {
@@ -262,6 +322,66 @@ void main() {
 
       expect(find.byType(MissingPostView), findsOneWidget);
       expect(find.byType(TextField), findsNothing);
+    });
+
+    testWidgets('마감된 투표는 참여하지 않았어도 결과로 열린다', (tester) async {
+      repo.post = _vote().copyWith(
+          voteEndTime: DateTime.now().subtract(const Duration(hours: 1)));
+      await open(tester);
+      expect(find.text('67%'), findsOneWidget);
+      expect(find.text('마감 지남'), findsOneWidget);
+      await tester.tap(find.text('미드'));
+      await settle(tester);
+      expect(find.text(voteConfirmTitle), findsNothing);
+    });
+
+    // 이름을 72칸에 넣어 'Listenin/g to pod/casts'로 끊기고, 큰 글씨에서는
+    // '67'과 '%'가 두 줄로 갈라졌다(손님 눈 목록 41 '더3', 12-27).
+    testWidgets('큰 글씨와 긴 항목에서도 이름과 %가 끊기지 않는다', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      const long = 'Listening to podcasts every morning';
+      repo.post = _vote().copyWith(voteOptions: const [
+        VoteOption(id: '0', text: long, count: 5),
+        VoteOption(id: '1', text: '영드', count: 0),
+      ], voteEndTime: DateTime.now().subtract(const Duration(hours: 1)));
+      await open(tester);
+      final oneLine = tester.getSize(find.text('0%')).height;
+      expect(tester.getSize(find.text('100%')).height, oneLine);
+      // 막대 옆 72칸이 아니라 카드 너비를 쓴다.
+      expect(tester.getSize(find.text(long)).width, greaterThan(200));
+    });
+
+    testWidgets('고르는 칸도 긴 항목이 잘리지 않게 커진다', (tester) async {
+      const long = '자막 없이 영화 한 편을 처음부터 끝까지 보고 나서 줄거리를 말해 보는 것, 그리고 다시 보는 것';
+      repo.post = _vote().copyWith(voteOptions: const [
+        VoteOption(id: '0', text: long, count: 0),
+        VoteOption(id: '1', text: '영드', count: 0),
+      ]);
+      await open(tester);
+      final box = find
+          .ancestor(of: find.text(long), matching: find.byType(Container))
+          .first;
+      expect(tester.getSize(box).height,
+          greaterThanOrEqualTo(tester.getSize(find.text(long)).height + 24));
+      expect(tester.getSize(find.text(long)).height, greaterThan(28));
+    });
+
+    // 서버는 마감을 보지 않는다. 앱이 막지 않으면 끝난 뒤에도 표가 들어간다.
+    testWidgets('글을 펴 둔 사이 마감이 지났으면 표를 보내지 않고 알린다', (tester) async {
+      addTearDown(() => newDayClock = DateTime.now);
+      await open(tester);
+      await tester.tap(find.text('미드'));
+      await settle(tester);
+      expect(find.text(voteConfirmMessage('미드')), findsOneWidget);
+
+      newDayClock = () => DateTime.now().add(const Duration(days: 3));
+      await tester.tap(find.widgetWithText(TextButton, '투표하기'));
+      await settle(tester);
+      expect(repo.calls.where((c) => c.startsWith('vote ')), isEmpty);
+      expect(find.text(voteClosedText), findsOneWidget);
+      // 그 자리에서 결과로 바뀐다.
+      expect(find.text('67%'), findsOneWidget);
     });
 
     testWidgets('이미 한 투표는 결과로 열리고 다시 고를 수 없다', (tester) async {

@@ -5,6 +5,8 @@
 
 import 'package:parrokit/core/content/default_conversation_sentences.dart';
 import 'package:parrokit/core/content/shared_sentence_repository.dart';
+import 'package:parrokit/core/shared/utils/action_failed_text.dart';
+import 'package:parrokit/core/shared/utils/network_error.dart';
 
 String sentenceShareTitle({required bool published}) =>
     published ? '공유를 취소할까요?' : '둘러보기에 공유할까요?';
@@ -14,8 +16,10 @@ String sentenceShareBody({
   required String authorName,
 }) =>
     published
-        ? '둘러보기에서 사라지고 좋아요 수와 가져간 수도 함께 사라져요.\n'
-            '이미 가져간 사람의 문장은 그대로 남아요. 내 문장함에는 계속 있어요.'
+        // 좋아요 수는 사라지지 않는다. 다시 공유하면 이어진다. 전에는 사라진다고
+        // 적어, 잠깐 내리려던 사람을 말렸다(손님 눈 목록 42 '저3', 12-27).
+        ? '둘러보기에서 사라져요. 내 문장함에는 계속 있어요.\n'
+            '이미 가져간 사람의 문장은 그대로 남아요.'
         : '공개되는 것: 문장, 뜻, 발음, 작성자 "$authorName"\n'
             '공개되지 않는 것: 들은 횟수, 연습 기록, 친밀도, 메모\n\n'
             '언제든 공유를 취소할 수 있어요. 하루에 '
@@ -48,6 +52,13 @@ const String sentenceSharedMessage = '둘러보기에 공유했어요.';
 /// 공유를 거뒀을 때.
 const String sentenceShareCanceledMessage = '공유를 취소했어요.';
 
+/// 공유 중인 문장을 고쳤을 때 뒤에 붙이는 말. 같은 문서라 고치는 대로 공개된다.
+const String sharedSentenceEditedNote = '둘러보기에도 바뀌었어요.';
+
+/// 공유하거나 거두지 못했을 때.
+String sentenceShareFailedMessage(Object error) =>
+    looksOffline(error) ? offlineMessage : actionFailedMessage;
+
 /// 하루에 공유할 수 있는 수를 다 썼을 때.
 String sentenceShareLimitMessage(int limit) =>
     '하루에 $limit개까지 공유할 수 있어요. 내일 다시 공유해 주세요.';
@@ -55,8 +66,35 @@ String sentenceShareLimitMessage(int limit) =>
 /// 남의 문장을 내 문장으로 가져왔을 때.
 const String sentenceSavedToMineMessage = '내 문장에 저장했어요. 홈 앵무새가 말해줘요.';
 
+/// 문장 추가 창에서 저장해 둔 문장을 고쳤을 때.
+const String sentenceUpdatedMessage = '저장해 둔 문장을 고쳤어요.';
+
 /// 이미 같은 문장을 갖고 있을 때.
 const String sentenceAlreadySavedMessage = '이미 있는 문장이에요.';
+
+/// 문장을 직접 추가했을 때. 보고 있는 언어([current])가 아닌 언어로 담았으면 어느
+/// 언어인지 말한다 - 일본어를 보며 영어 문장을 담으면 '내 문장에 저장했어요'라고
+/// 하는데 목록은 그대로고 앵무새도 말하지 않았다(손님 눈 목록 25 '커2', 12-25).
+///
+/// 저장해 둔 문장을 불러와 고쳤으면([updated]) 새로 담은 것처럼 말하지 않는다.
+String sentenceAddedMessage({
+  required bool added,
+  required String language,
+  required String current,
+  bool updated = false,
+}) =>
+    updated
+        ? sentenceUpdatedMessage
+        : language == current
+            ? (added ? sentenceSavedToMineMessage : sentenceAlreadySavedMessage)
+            : (added ? '$language 문장에 저장했어요.' : '$language 문장에 이미 있어요.');
+
+/// 내 문장을 지웠을 때.
+const String sentenceDeletedMessage = '문장을 지웠어요.';
+
+/// 공유 중이던 문장을 지웠다가 되돌렸을 때. 좋아요 수는 돌아오지 않고, 공유는
+/// 다시 켜야 한다.
+const String sharedSentenceRestoredMessage = '되돌렸어요. 둘러보기 공유는 꺼져 있어요.';
 
 /// 가져왔던 문장을 다시 뺐을 때.
 const String sentenceRemovedFromMineMessage = '내 문장에서 뺐어요.';

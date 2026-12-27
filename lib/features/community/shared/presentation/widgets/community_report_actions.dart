@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
@@ -58,6 +60,32 @@ CommunityOptionAction buildSharedSentenceReportAction({
   );
 }
 
+/// 만들기 도우미의 답 신고(2026-12-26, 손님 눈 목록 34 '시2').
+///
+/// Google Play는 AI가 만든 글을 앱 안에서 신고할 수 있어야 한다고 한다. 전에는
+/// 답이 틀리거나 불쾌해도 알릴 길이 없었다. 도우미는 시트라서 [notify]로 시트
+/// 안에 알린다.
+Future<void> reportAiAnswer({
+  required BuildContext context,
+  required String question,
+  required String answer,
+  required void Function(String message) notify,
+  CommunityReportRepository? repository,
+}) async =>
+    _reportAction(
+      context: context,
+      notify: notify,
+      reasons: ReportReason.forAi,
+      note: '물어본 말과 이 답을 운영자에게 보내요.',
+      submit: (reporterId, reason) =>
+          (repository ?? CommunityReportRepository()).submitAiAnswer(
+        reporterId: reporterId,
+        question: question,
+        answer: answer,
+        reason: reason,
+      ),
+    ).onTap();
+
 /// 신고 줄 하나. 사유를 묻고, 로그인을 보고, 남기고, 알린다.
 ///
 /// 글·댓글과 공유 문장이 이 차례를 같이 쓴다. 한쪽만 로그인 확인을 빠뜨리면
@@ -67,12 +95,14 @@ CommunityOptionAction _reportAction({
   required Future<void> Function(String reporterId, ReportReason reason) submit,
   bool fake = false,
   void Function(String message)? notify,
+  List<ReportReason> reasons = ReportReason.forPeople,
+  String? note,
 }) {
   final say = notify ?? showToast;
   return CommunityOptionAction(
     label: '신고',
     onTap: () async {
-      final reason = await showReportReasonDialog(context);
+      final reason = await showReportReasonDialog(context, reasons, note);
       if (reason == null || !context.mounted) return;
       final reporterId = context.read<UserProvider?>()?.currentUser?.id;
       if (reporterId == null || reporterId.isEmpty) {
@@ -84,8 +114,12 @@ CommunityOptionAction _reportAction({
         return;
       }
       try {
-        await submit(reporterId, reason);
+        await submit(reporterId, reason).timeout(_reportWait);
         say(reportReceivedMessage);
+      } on TimeoutException {
+        // 인터넷이 없으면 신고는 기기에 쌓였다가 이어질 때 간다. 전에는 그때까지
+        // 아무 말도 없었다(손님 눈 목록 31 '후2').
+        say(reportQueuedMessage);
       } catch (e, st) {
         AppLogger.e('신고 저장 실패', error: e, stackTrace: st);
         say(userErrorMessage(e, fallback: '신고하지 못했어요. 잠시 뒤 다시 시도해 주세요.'));
@@ -94,17 +128,34 @@ CommunityOptionAction _reportAction({
   );
 }
 
+/// 신고가 서버에 닿기를 기다리는 시간.
+const Duration _reportWait = Duration(seconds: 5);
+
+/// 신고했는데 인터넷이 안 될 때. 다시 누르지 않아도 이어지면 간다.
+const String reportQueuedMessage = '지금은 인터넷이 안 돼요. 이어지면 신고를 보낼게요.';
+
 /// 신고를 남겼을 때.
 const String reportReceivedMessage = '신고가 접수되었어요. 운영자가 확인할게요.';
 
 /// 신고 사유 고르기. 취소하면 null.
-Future<ReportReason?> showReportReasonDialog(BuildContext context) =>
+///
+/// [note]는 신고에 무엇이 함께 가는지 알릴 때만 적는다.
+Future<ReportReason?> showReportReasonDialog(
+  BuildContext context, [
+  List<ReportReason> reasons = ReportReason.forPeople,
+  String? note,
+]) =>
     showDialog<ReportReason>(
       context: context,
       builder: (dialogContext) => SimpleDialog(
         title: const Text('신고 사유'),
         children: [
-          for (final reason in ReportReason.values)
+          if (note != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+              child: Text(note, style: Theme.of(context).textTheme.bodySmall),
+            ),
+          for (final reason in reasons)
             SimpleDialogOption(
               key: ValueKey('report-reason-${reason.code}'),
               onPressed: () => Navigator.pop(dialogContext, reason),

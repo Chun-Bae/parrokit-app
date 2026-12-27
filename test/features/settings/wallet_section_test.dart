@@ -48,6 +48,14 @@ void main() {
     await tester.pump();
   }
 
+  testWidgets('로그인했으면 패롯 기록으로 가는 줄이 있고, 아니면 없다', (tester) async {
+    await pump(tester, const AppUser(id: 'u1', parrots: 9));
+    expect(find.byKey(const ValueKey('parrot-history')), findsOneWidget);
+    expect(find.bySemanticsLabel('패롯 기록'), findsOneWidget);
+    await pump(tester, null);
+    expect(find.byKey(const ValueKey('parrot-history')), findsNothing);
+  });
+
   testWidgets('쓸 수 있는 패롯(구독 패롯 포함)과 크래커를 천 단위로 적는다', (tester) async {
     await pump(
         tester,
@@ -77,10 +85,17 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('패롯과 크래커'), findsWidgets);
+    // 사기 전에 알아야 하는 것(손님 눈 목록 38 '케2', 12-26).
+    expect(find.textContaining('구독하면 매달 받는 패롯은 구독이 끝나면 사라져요'), findsOneWidget);
     final rate = NumberFormat.decimalPattern('ko').format(exchangeRate);
-    expect(find.textContaining('1 패롯은 $rate 크래커로 바꿀 수 있어요.'), findsOneWidget);
+    expect(find.textContaining('패롯 1개는 크래커 $rate개예요.'), findsOneWidget);
     // 환전 화면과 같은 비율이다(지금은 1,000).
-    expect(find.textContaining('1,000 크래커'), findsOneWidget);
+    expect(find.textContaining('크래커 1,000개'), findsOneWidget);
+    // 크래커는 거의 다 공부해서 받는데 커뮤니티 이야기만 있었다(12-26).
+    expect(find.textContaining('크래커는 따라 말하거나 단어를 복습하면 받아요.'), findsOneWidget);
+    // 영상 만들기는 앱에서 꺼져 있다. 패롯으로 영상을 만든다고 하지 않는다(12-23).
+    expect(find.textContaining('자막·음성을 만들거나'), findsOneWidget);
+    expect(find.textContaining('영상'), findsNothing);
 
     await tester.tap(find.text('확인'));
     await tester.pumpAndSettle();

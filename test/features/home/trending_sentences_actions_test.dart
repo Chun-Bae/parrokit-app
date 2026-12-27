@@ -4,6 +4,8 @@
 // 문장에 넣고 가져간 사람 수를 센다 - 내가 올린 문장은 세지도, 빼지도 않는다.
 //
 // 실행: flutter test test/features/home/trending_sentences_actions_test.dart
+import 'dart:async';
+
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -73,6 +75,18 @@ class _ImportSpy extends FirestoreSharedSentenceRepository {
     calls++;
     return super.recordImport(sharedId: sharedId, viewerId: viewerId);
   }
+}
+
+/// 인터넷이 없어 가져간 수를 못 올리고 답도 없는 저장소.
+class _ImportHangs extends FirestoreSharedSentenceRepository {
+  _ImportHangs({super.firestore});
+
+  @override
+  Future<bool> recordImport({
+    required String sharedId,
+    required String viewerId,
+  }) =>
+      Completer<bool>().future;
 }
 
 // 내 문장 저장소에 cloud를 두지 않아 'me'도 기기에 적는다. 기기 쪽은 원본 id를
@@ -216,6 +230,28 @@ void main() {
       expect(find.byTooltip('내 문장에 저장'), findsOneWidget);
     });
 
+    testWidgets('잘못 뺐으면 되돌리기로 연습하던 그 문장이 돌아온다', (tester) async {
+      await seedSentence(firestore, 'b',
+          visibility: 'public', text: 'Take me', ownerId: 'mina');
+      await tester.pumpWidget(
+          app(FirestoreSharedSentenceRepository(firestore: firestore)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('내 문장에 저장'));
+      await tester.pumpAndSettle();
+      final saved = (await MySentenceStore.load('me')).single;
+
+      await tester.tap(find.byTooltip('내 문장에서 빼기'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('되돌리기'));
+      await tester.pumpAndSettle();
+
+      final back = (await MySentenceStore.load('me')).single;
+      expect(back.id, saved.id);
+      expect(find.byTooltip('내 문장에서 빼기'), findsOneWidget);
+      // 되돌린 것은 새로 가져간 것이 아니다.
+      expect((await doc('b'))['importCount'], 1);
+    });
+
     testWidgets('내가 올린 문장은 세지 않고, 빼지도 않는다', (tester) async {
       await seedSentence(firestore, 'mine',
           visibility: 'public', text: 'My own', ownerId: 'me');
@@ -318,5 +354,18 @@ void main() {
       expect(find.text('First one'), findsOneWidget);
       expect(find.text('공유된 문장을 불러오지 못했어요'), findsNothing);
     });
+  });
+
+  // 손님 눈 목록 23 '하2'(12-25)
+  testWidgets('가져간 수를 못 올려도 저장했다고 바로 알린다', (tester) async {
+    await seedSentence(firestore, 'b',
+        visibility: 'public', text: 'Keep me', likeCount: 3, ownerId: 'mina');
+    await tester.pumpWidget(app(_ImportHangs(firestore: firestore)));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('내 문장에 저장'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text(sentenceSavedToMineMessage), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 3));
   });
 }

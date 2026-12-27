@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/content/word_game.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
+import 'package:parrokit/core/shared/utils/undo_toast.dart';
 import 'package:parrokit/core/shared/widgets/speak_controls.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/word_game_play_sheet.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/word_game_typing_sheet.dart';
@@ -74,7 +75,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(noticeText(tester), ttsNoVoiceHint);
 
-      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(undoToastDuration);
       expect(notice, findsNothing);
     });
 
@@ -91,7 +92,7 @@ void main() {
       await tester.tap(say);
       await tester.pumpAndSettle();
       expect(noticeText(tester), ttsNoVoiceHint);
-      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(undoToastDuration);
     });
 
     testWidgets('쓰는 게임도 같다', (tester) async {
@@ -108,7 +109,7 @@ void main() {
       await tester.tap(say);
       await tester.pumpAndSettle();
       expect(noticeText(tester), ttsNoVoiceHint);
-      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(undoToastDuration);
     });
   });
 
@@ -122,7 +123,7 @@ void main() {
               title: '듣고 고르기', questions: _listen, language: '영어'));
       await tester.pumpAndSettle();
       expect(noticeText(tester), ttsNotReadyHint);
-      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(undoToastDuration);
     });
 
     testWidgets('답한 뒤 듣기 단추: 처음 누를 때 바로 알린다', (tester) async {
@@ -135,7 +136,7 @@ void main() {
       await tester.tap(say);
       await tester.pumpAndSettle();
       expect(noticeText(tester), ttsNotReadyHint);
-      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(undoToastDuration);
     });
   });
 

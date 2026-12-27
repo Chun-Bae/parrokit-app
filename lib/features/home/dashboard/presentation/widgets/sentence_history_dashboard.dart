@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'package:parrokit/core/shared/widgets/keyboard_focus_ring.dart';
+import 'package:parrokit/core/shared/utils/new_day_on_resume.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/core/content/my_sentence_store.dart';
@@ -24,7 +26,11 @@ class SentenceHistoryDashboard extends StatefulWidget {
     this.refreshToken = 0,
     this.onViewAll,
     this.compact = false,
+    this.onLoaded,
   });
+
+  /// 문장을 새로 읽었을 때.
+  final VoidCallback? onLoaded;
 
   /// 새 디자인 홈. 숫자 3개, 친밀도 막대, 최근 문장 3개만 보여주고 시도·성공률
   /// 줄과 "따라 말해보면 좋은 문장"은 뺀다. 전에는 한 카드에 일곱 덩어리가
@@ -43,7 +49,8 @@ class SentenceHistoryDashboard extends StatefulWidget {
       _SentenceHistoryDashboardState();
 }
 
-class _SentenceHistoryDashboardState extends State<SentenceHistoryDashboard> {
+class _SentenceHistoryDashboardState extends State<SentenceHistoryDashboard>
+    with NewDayOnResume {
   SentenceHistorySummary? summary;
   PracticeLogSummary? practice;
 
@@ -81,30 +88,36 @@ class _SentenceHistoryDashboardState extends State<SentenceHistoryDashboard> {
     }
   }
 
+  @override
+  void onNewDay(DateTime before) => load();
+
   Future<void> load() async {
     final accountId = widget.accountId;
     final language = widget.language;
     try {
-      final mine = await MySentenceStore.loadFor(accountId, language);
-      final activities = await SentenceActivityStore.loadAll(accountId);
-      final log = await PracticeLogStore.load(accountId);
-      final loadedReviews = await SentenceReviewStore.loadAll(accountId);
-      if (!mounted ||
-          accountId != widget.accountId ||
-          language != widget.language) {
-        return;
+      await for (final all
+          in MySentenceStore.loadInSteps(accountId, empty: summary == null)) {
+        final sentences = all.where((s) => s.language == language).toList();
+        final activities = await SentenceActivityStore.loadAll(accountId);
+        final log = await PracticeLogStore.load(accountId);
+        final loadedReviews = await SentenceReviewStore.loadAll(accountId);
+        if (!mounted ||
+            accountId != widget.accountId ||
+            language != widget.language) {
+          return;
+        }
+        setState(() {
+          reviews = loadedReviews;
+          due = SentenceReviewStore.dueSentences(
+              sentences, loadedReviews, DateTime.now());
+          summary = SentenceHistorySummary.build(sentences, activities);
+          practice = PracticeLogSummary.build(
+            log,
+            sentenceIds: {for (final sentence in sentences) sentence.id},
+          );
+        });
+        widget.onLoaded?.call();
       }
-      final sentences = mine;
-      setState(() {
-        reviews = loadedReviews;
-        due = SentenceReviewStore.dueSentences(
-            sentences, loadedReviews, DateTime.now());
-        summary = SentenceHistorySummary.build(sentences, activities);
-        practice = PracticeLogSummary.build(
-          log,
-          sentenceIds: {for (final sentence in sentences) sentence.id},
-        );
-      });
     } catch (_) {
       // 기록을 못 읽으면 빈 상태로 보여준다.
       if (mounted) {
@@ -176,7 +189,7 @@ class _SentenceHistoryDashboardState extends State<SentenceHistoryDashboard> {
           ],
           if (data.recent.isNotEmpty) ...[
             const SizedBox(height: 20),
-            const _SectionTitle('최근 연습한 문장'),
+            const _SectionTitle('최근 따라 말한 문장'),
             for (final item
                 in widget.compact ? data.recent.take(3) : data.recent)
               _HistoryRow(
@@ -249,8 +262,22 @@ class _Stat extends StatelessWidget {
     final palette = HomeTokens.of(context);
     return Expanded(
         child: Column(children: [
-      Text(value,
-          style: context.texts.headlineSmall.copyWith(color: palette.ink)),
+      // 많이 쌓이면 '12340회'가 두 줄로 갈라져 옆 칸과 높이가 어긋났다(손님 눈
+      // 목록 26 고2, 12-25). 한 줄로 두고, 모자라면 줄인다.
+      // 높이는 그대로 둬서 옆 칸과 이름 줄이 어긋나지 않게 한다.
+      Container(
+        height: MediaQuery.textScalerOf(context)
+                .scale(context.texts.headlineSmall.fontSize!) *
+            (context.texts.headlineSmall.height ?? 1.3),
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        alignment: Alignment.center,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(value,
+              maxLines: 1,
+              style: context.texts.headlineSmall.copyWith(color: palette.ink)),
+        ),
+      ),
       const SizedBox(height: 2),
       Text(label,
           style: context.texts.labelSmall.copyWith(color: palette.muted)),
@@ -321,6 +348,17 @@ class _MasteryBar extends StatelessWidget {
   }
 }
 
+/// 연습한 시간. 한 시간이 넘으면 초를 버리고 시간으로 적는다 - 오래 쓴 사람에게
+/// '1234분 5초'는 얼마나 되는지 와닿지 않는다(손님 눈 목록 26 고2, 12-25).
+String practiceTimeLabel(Duration total) {
+  final minutes = total.inMinutes % 60;
+  final seconds = total.inSeconds % 60;
+  if (total.inHours > 0) {
+    return minutes == 0 ? '${total.inHours}시간' : '${total.inHours}시간 $minutes분';
+  }
+  return minutes > 0 ? '$minutes분 $seconds초' : '$seconds초';
+}
+
 /// 시도 횟수, 성공률, 연습 시간을 한 줄로 보여준다.
 class _AttemptLine extends StatelessWidget {
   const _AttemptLine({required this.log});
@@ -329,13 +367,11 @@ class _AttemptLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final rate = log.successRate;
-    final minutes = log.totalDuration.inMinutes;
-    final seconds = log.totalDuration.inSeconds % 60;
     final palette = HomeTokens.of(context);
     final parts = [
       '시도 ${log.attempts}회',
       if (rate != null) '성공률 ${(rate * 100).round()}%',
-      '연습 ${minutes > 0 ? '$minutes분 ' : ''}$seconds초',
+      '연습 ${practiceTimeLabel(log.totalDuration)}',
       if (log.manualCount > 0) '직접 완료 ${log.manualCount}회',
     ];
     return Center(
@@ -370,46 +406,54 @@ class _HistoryRow extends StatelessWidget {
         : '${last == null ? '' : '${relativeDayLabel(DateTime.now(), last)} · '}'
             '따라 말하기 ${item.activity.practiceCount}회'
             '${bestScoreLabel(bestScore)}';
-    return InkWell(
-        onTap: () => showSentenceDetails(context,
-            sentence: item.sentence, accountId: accountId),
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Row(children: [
-              Container(
-                  width: 4,
-                  height: 34,
-                  decoration: BoxDecoration(
-                      color: masteryColor(context, item.mastery),
-                      borderRadius: BorderRadius.circular(AppRadius.track))),
-              const SizedBox(width: 12),
-              Expanded(
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                    Text(item.sentence.text,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: context.texts.bodyMedium
-                            .copyWith(color: palette.ink)),
-                    const SizedBox(height: 2),
-                    Text(detail,
-                        style: context.texts.labelSmall
-                            .copyWith(color: palette.muted)),
-                  ])),
-              Text(item.mastery.label,
-                  style: context.texts.labelSmall.copyWith(
-                      color: masteryTextColor(context, item.mastery))),
-            ])));
+    // 카드가 바탕색을 칠해서 줄의 초점 덮개가 그 밑에 깔렸다 — Tab이 줄에 서도
+    // 아무 표시가 없었다(손님 눈 목록 15 '피', 12-24 에뮬레이터). 띠를 두른다.
+    return KeyboardFocusRing(
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      child: Semantics(
+          button: true,
+          child: InkWell(
+              onTap: () => showSentenceDetails(context,
+                  sentence: item.sentence, accountId: accountId),
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(children: [
+                    Container(
+                        width: 4,
+                        height: 34,
+                        decoration: BoxDecoration(
+                            color: masteryColor(context, item.mastery),
+                            borderRadius:
+                                BorderRadius.circular(AppRadius.track))),
+                    const SizedBox(width: 12),
+                    Expanded(
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                          Text(item.sentence.text,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: context.texts.bodyMedium
+                                  .copyWith(color: palette.ink)),
+                          const SizedBox(height: 2),
+                          Text(detail,
+                              style: context.texts.labelSmall
+                                  .copyWith(color: palette.muted)),
+                        ])),
+                    Text(item.mastery.label,
+                        style: context.texts.labelSmall.copyWith(
+                            color: masteryTextColor(context, item.mastery))),
+                  ])))),
+    );
   }
 }
 
 /// 최근 문장 줄의 최고 점수 꼬리말. 점수가 0이면(아무것도 알아듣지 못한 시도만
-/// 있으면) 실패처럼 보이는 '최고 0%' 대신 붙이지 않는다(5차).
+/// 있으면) 실패처럼 보이는 '최고 0점' 대신 붙이지 않는다(5차).
 @visibleForTesting
 String bestScoreLabel(double? bestScore) {
   if (bestScore == null) return '';
-  final percent = (bestScore * 100).round();
-  return percent <= 0 ? '' : ' · 최고 $percent%';
+  final points = (bestScore * 100).round();
+  return points <= 0 ? '' : ' · 최고 $points점';
 }

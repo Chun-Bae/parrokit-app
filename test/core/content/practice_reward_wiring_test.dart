@@ -68,7 +68,8 @@ void main() {
   // 머물렀다. 방금 한 것이 안 세어진 것처럼 보인다.
   test('홈은 적고 숫자부터 올린 뒤에 보상을 청한다', () {
     final src = read(sites['홈 무대(따라 말하기)']!);
-    final body = src.substring(src.indexOf('Future<void> recordCompletedSentence'));
+    final body =
+        src.substring(src.indexOf('Future<void> recordCompletedSentence'));
     final record = body.indexOf('PracticeCalendar.recordOne(');
     final paint = body.indexOf('practiceCounts = data.counts');
     final reward = body.indexOf('grantPracticeReward(');
@@ -80,6 +81,12 @@ void main() {
     expect(record, lessThan(paint), reason: '적기가 먼저다');
     expect(paint, lessThan(reward), reason: '숫자가 크래커 뽑기보다 먼저다');
     expect(paint, lessThan(bundle), reason: '숫자가 레벨 보따리보다 먼저다');
+    // 무대는 이 함수가 끝나야 다음 문장으로 넘어간다. 서버를 기다리면 완료를
+    // 눌러도 몇 초를 같은 문장에 서 있는다(12-26).
+    final end = body.indexOf('\n  }\n');
+    expect(end, greaterThan(-1));
+    expect(body.substring(0, end), contains('unawaited(_receiveRewards('));
+    expect(end, lessThan(reward), reason: '서버에 청하는 것은 따로 돈다');
   });
 
   // 위 '화면이 크래커를 직접 더하지 않는다'는 **연습하는 자리 셋만** 본다.

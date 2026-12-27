@@ -167,7 +167,7 @@ void main() {
     });
 
     test('겹자음 줄이기는 자음끼리일 때만(ee·ve는 줄이지 않는다)', () {
-      expect(guessBaseForms('loved'), ['lov', 'love']);
+      expect(guessBaseForms('loved'), ['love']);
       expect(guessBaseForms('stopped'), contains('stop'));
     });
   });

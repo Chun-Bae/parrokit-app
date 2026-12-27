@@ -83,9 +83,13 @@ class _Auth implements FirebaseAuthService {
 class _Server implements FirebaseUserService {
   AppUser? doc;
 
+  /// 문서를 읽는 동안 일어나는 일(로그아웃 따위).
+  Future<void> Function()? whileLoading;
+
   @override
   Future<AppUser?> loadUserDocument({required String uid}) async {
     await _step('load $uid');
+    await whileLoading?.call();
     return doc;
   }
 
@@ -201,6 +205,55 @@ void main() {
       expect(saved.updatedAt, isNull);
       expect(_log, isEmpty, reason: '서버는 부르지 않는다');
     });
+  });
+
+  // 앱을 켤 때 첫 화면이 서버를 기다리지 않게 한다(안드로이드 점검 216번).
+  group('적어 둔 지금 사람', () {
+    const saved = AppUser(
+        id: 'u1',
+        displayName: '앵무',
+        parrots: 9,
+        subParrots: 30,
+        crackers: 5,
+        blockedUserIds: ['x']);
+
+    test('서버를 부르지 않고 적어 둔 것으로 만든다', () async {
+      auth.user = _User('u1');
+      await prefs.saveUser(saved);
+      final user = repo.cachedCurrentUser()!;
+      expect([user.id, user.displayName, user.parrots, user.crackers],
+          ['u1', '앵무', 9, 5]);
+      expect(user.coins, 39, reason: '구독 패롯까지 센다');
+      expect(user.blockedUserIds, ['x']);
+      expect(_log, isEmpty);
+    });
+
+    test('적어 둔 것이 없거나, 다른 계정 것이거나, 로그인 전이면 null', () async {
+      auth.user = _User('u1');
+      expect(repo.cachedCurrentUser(), isNull);
+      await prefs.saveUser(saved);
+      auth.user = _User('u2');
+      expect(repo.cachedCurrentUser(), isNull);
+      auth.user = null;
+      expect(repo.cachedCurrentUser(), isNull);
+    });
+
+    test('닉네임을 모르면 null(서버에 물어봐야 한다)', () async {
+      auth.user = _User('u1');
+      await prefs.saveUser(const AppUser(id: 'u1', parrots: 9));
+      expect(repo.cachedCurrentUser(), isNull);
+    });
+  });
+
+  test('서버를 읽는 사이 로그아웃하면 떠난 사람을 다시 적지 않는다', () async {
+    auth.user = _User('u1');
+    server.doc = const AppUser(id: 'u1', displayName: '앵무', parrots: 3);
+    server.whileLoading = () async {
+      auth.user = null;
+      await prefs.clear();
+    };
+    expect(await repo.getCurrentUser(), isNull);
+    expect(prefs.loadUser(), isNull);
   });
 
   group('로그아웃', () {

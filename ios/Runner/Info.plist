@@ -5,7 +5,11 @@
 		<key>CADisableMinimumFrameDurationOnPhone</key>
 		<true />
 		<key>CFBundleDevelopmentRegion</key>
-		<string>$(DEVELOPMENT_LANGUAGE)</string>
+		<string>ko</string>
+		<key>CFBundleLocalizations</key>
+		<array>
+			<string>ko</string>
+		</array>
 		<key>CFBundleDisplayName</key>
 		<string>패로킷</string>
 		<key>CFBundleExecutable</key>
@@ -33,7 +37,7 @@
 		<key>NSCameraUsageDescription</key>
 		<string>카메라로 영상을 촬영하여 클립을 만들기 위해 필요합니다.</string>
 		<key>NSMicrophoneUsageDescription</key>
-		<string>영상 녹화와 따라 말하기 음성 인식을 위해 마이크가 필요합니다.</string>
+		<string>영상 녹화, 따라 말하기 음성 인식, 내 목소리 녹음을 위해 마이크가 필요합니다.</string>
 		<key>NSSpeechRecognitionUsageDescription</key>
 		<string>따라 말하기에서 말한 문장을 인식해 확인하기 위해 필요합니다.</string>
 		<key>NSPhotoLibraryAddUsageDescription</key>

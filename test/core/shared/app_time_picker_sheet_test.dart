@@ -1,4 +1,5 @@
 // 시각 고르기 시트(휠). Material 시계판 대화상자를 대신한다(5차).
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/shared/widgets/app_time_picker_sheet.dart';
@@ -52,6 +53,39 @@ void main() {
       expect(find.text(label), findsOneWidget);
     });
   }
+
+  // 폰을 24시간제로 쓰는데 앱만 오전·오후로 적고 바퀴에도 오전·오후 칸이
+  // 있었다(손님 눈 목록 10 '느', 12-24 에뮬레이터).
+  group('24시간제', () {
+    for (final (hour, minute, label) in [
+      (20, 0, '20:00'),
+      (0, 5, '00:05'),
+      (9, 30, '09:30'),
+    ]) {
+      testWidgets('$hour시 $minute분은 $label, 바퀴도 24시간으로 돈다', (tester) async {
+        tester.platformDispatcher.alwaysUse24HourFormatTestValue = true;
+        addTearDown(tester.platformDispatcher.clearAlwaysUse24HourTestValue);
+        await open(tester, initial: TimeOfDay(hour: hour, minute: minute));
+        expect(find.text(label), findsOneWidget);
+        expect(find.textContaining('오전'), findsNothing);
+        expect(find.textContaining('오후'), findsNothing);
+        expect(
+            tester
+                .widget<CupertinoDatePicker>(find.byType(CupertinoDatePicker))
+                .use24hFormat,
+            isTrue);
+      });
+    }
+
+    testWidgets('12시간제 폰에서는 바퀴에 오전·오후가 남는다', (tester) async {
+      await open(tester);
+      expect(
+          tester
+              .widget<CupertinoDatePicker>(find.byType(CupertinoDatePicker))
+              .use24hFormat,
+          isFalse);
+    });
+  });
 
   testWidgets('이 시각으로를 누르면 고른 시각이 돌아온다', (tester) async {
     await open(tester, initial: const TimeOfDay(hour: 7, minute: 5));

@@ -7,7 +7,8 @@
 // - 못 올렸는데 화면이 닫혀 쓴 글이 사라진다
 //
 // 올리기·고치기는 `CommunityProvider`의 확장이라 진짜 Provider에 가짜 저장소를 끼운다.
-// 사진 고르기(image_picker)와 올린 사진 보기(Image.network)는 여기서 다루지 않는다.
+// 사진 고르기는 가짜로 바꿔 장수·차례만 본다. 올린 사진 보기(Image.network)는
+// 여기서 다루지 않는다.
 //
 // 실행: flutter test test/features/community/board_write_screen_test.dart
 import 'dart:async';
@@ -18,6 +19,7 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import 'package:parrokit/core/infrastructure/services/firebase/firebase_user_service.dart';
@@ -26,6 +28,7 @@ import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/data/models/post.dart';
 import 'package:parrokit/data/models/user.dart';
+import 'package:parrokit/features/community/notification/presentation/providers/community_notification_provider.dart';
 import 'package:parrokit/features/community/board/presentation/board_write_screen.dart';
 import 'package:parrokit/features/community/shared/presentation/community_error_text.dart';
 import 'package:parrokit/features/community/shared/presentation/write_blocked_reason.dart';
@@ -90,8 +93,50 @@ class _Repo extends CommunityRepository {
 }
 
 class _Images extends CommunityImageService {
+  final uploaded = <String>[];
+
+  @override
+  Future<String?> uploadImageToStorage(File imageFile,
+      {required String userId,
+      required String postId,
+      void Function(double progress)? onProgress}) async {
+    uploaded.add(imageFile.path);
+    return 'https://cdn${imageFile.path}';
+  }
+
   @override
   Future<void> deleteImagesQuietly(Iterable<String> imageUrls) async {}
+}
+
+/// 고르는 창. 진짜처럼 '한 장까지'는 여러 장 고르기로 못 받고, 안드로이드처럼
+/// 장수를 막아 주지 않는다.
+class _Picker extends ImagePicker {
+  List<String> next = [];
+  final asked = <({int? limit, double? maxWidth})>[];
+
+  @override
+  Future<List<XFile>> pickMultiImage(
+      {double? maxWidth,
+      double? maxHeight,
+      int? imageQuality,
+      int? limit,
+      bool requestFullMetadata = true}) async {
+    if (limit != null && limit < 2) throw ArgumentError.value(limit);
+    asked.add((limit: limit, maxWidth: maxWidth));
+    return [for (final path in next) XFile(path)];
+  }
+
+  @override
+  Future<XFile?> pickImage(
+      {required ImageSource source,
+      double? maxWidth,
+      double? maxHeight,
+      int? imageQuality,
+      CameraDevice preferredCameraDevice = CameraDevice.rear,
+      bool requestFullMetadata = true}) async {
+    asked.add((limit: 1, maxWidth: maxWidth));
+    return next.isEmpty ? null : XFile(next.first);
+  }
 }
 
 Post _mine() => Post(
@@ -106,17 +151,33 @@ Post _mine() => Post(
       tags: const ['쉐도잉'],
     );
 
+/// 알림 허락을 물었는지만 센다(안드로이드 점검 197번).
+class _Notifications extends ChangeNotifier
+    implements CommunityNotificationProvider {
+  int asked = 0;
+
+  @override
+  Future<void> askAfterWrite() async => asked++;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   late _User user;
   late _Repo repo;
   late CommunityProvider community;
+  late _Notifications notifications;
+  late _Images images;
 
   setUp(() {
+    images = _Images();
     user = _User();
+    notifications = _Notifications();
     repo = _Repo();
     community = CommunityProvider(
       repository: repo,
-      imageService: _Images(),
+      imageService: images,
       userService: FirebaseUserService(firestore: FakeFirebaseFirestore()),
     );
   });
@@ -130,6 +191,8 @@ void main() {
       providers: [
         ChangeNotifierProvider<UserProvider>.value(value: user),
         ChangeNotifierProvider<CommunityProvider>.value(value: community),
+        ChangeNotifierProvider<CommunityNotificationProvider>.value(
+            value: notifications),
       ],
       child: MaterialApp(
         theme: AppTheme.light,
@@ -203,6 +266,29 @@ void main() {
   }
 
   group('올릴 수 없으면 올리지 않고 까닭을 말한다', () {
+    // 작은 폰에서 글자를 키우면 단추 옆 좁은 자리에서 '주제를 / 골라 주 / 세요.'로
+    // 접혔다(손님 눈 목록 28 '구2', 12-26).
+    testWidgets('단추 옆에 다 안 들어가면 아래 줄에 한 줄로 적는다', (tester) async {
+      await open(tester);
+      final reason = find.byKey(const ValueKey('board-blocked-reason'));
+      final photo = find.textContaining('사진 (');
+      // 테스트 글꼴은 글자마다 네모라 진짜보다 넓다. 넉넉한 폭에서 먼저 본다.
+      tester.view.physicalSize = const Size(700, 1000);
+      await tester.pumpAndSettle();
+      final oneLine = tester.getSize(reason).height;
+      expect(tester.getCenter(reason).dy,
+          moreOrLessEquals(tester.getCenter(photo).dy, epsilon: 1),
+          reason: '들어가면 전처럼 같은 줄');
+      expect(tester.getRect(reason).right, moreOrLessEquals(700 - 28));
+
+      tester.view.physicalSize = const Size(320, 640);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(reason).height, oneLine);
+      expect(tester.getRect(reason).top,
+          greaterThanOrEqualTo(tester.getRect(photo).bottom));
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('주제를 안 골랐을 때', (tester) async {
       await open(tester);
       await write(tester);
@@ -213,6 +299,15 @@ void main() {
       // 아래 줄과 알림, 두 곳에 보인다.
       expect(find.text(writeNeedsTopicMessage), findsNWidgets(2));
       expect(find.byType(BoardWriteScreen), findsOneWidget);
+    });
+
+    testWidgets('긴 제목은 접혀서 다 보인다', (tester) async {
+      await open(tester);
+      final field = find.byType(TextField).at(0);
+      final oneLine = tester.getSize(field).height;
+      await write(tester,
+          title: '미드 한 편을 자막 없이 끝까지 보려면 하루에 얼마나 들어야 하는지 궁금해서 적어 보는 글이에요');
+      expect(tester.getSize(field).height, greaterThan(oneLine));
     });
 
     testWidgets('제목·내용이 비었을 때', (tester) async {
@@ -244,6 +339,91 @@ void main() {
       expect(find.byKey(const ValueKey('write-failed-dialog')), findsOneWidget);
       expect(find.text(communityLoginRequiredText), findsOneWidget);
       expect(find.text('글을 올리는 중이에요…'), findsNothing);
+    });
+  });
+
+  // 손님 눈 목록 43 '커3', 12-27 에뮬레이터.
+  group('사진', () {
+    late _Picker picker;
+    setUp(() => BoardWriteScreen.picker = picker = _Picker());
+    tearDown(() => BoardWriteScreen.picker = null);
+
+    Future<void> pick(WidgetTester tester, List<String> paths) async {
+      picker.next = paths;
+      await tester.tap(find.textContaining('사진 ('));
+      await tester.pumpAndSettle();
+    }
+
+    Future<List<String>> submitted(WidgetTester tester) async {
+      await pickTopic(tester, '꿀팁');
+      await write(tester);
+      await submit(tester);
+      return images.uploaded;
+    }
+
+    testWidgets('여섯 장을 골라도 고른 차례로 다섯 장만 들어가고 알린다', (tester) async {
+      await open(tester);
+      await pick(tester, ['/1', '/2', '/3', '/4', '/5', '/6']);
+      expect(find.text('사진 (5/5)'), findsOneWidget);
+      expect(find.text('사진은 5장까지 넣을 수 있어요.'), findsOneWidget);
+      expect(picker.asked.single.limit, 5);
+      expect(picker.asked.single.maxWidth, 2048, reason: '원본 크기로 올리지 않는다');
+      expect(await submitted(tester), ['/1', '/2', '/3', '/4', '/5']);
+    });
+
+    testWidgets('한 자리만 남아도 다섯째 사진을 넣을 수 있다', (tester) async {
+      await open(tester);
+      await pick(tester, ['/1', '/2', '/3', '/4']);
+      expect(find.text('사진 (4/5)'), findsOneWidget);
+      await pick(tester, ['/5']);
+      expect(find.text('사진 (5/5)'), findsOneWidget);
+      expect(find.textContaining('열 수 없는 사진'), findsNothing);
+
+      await pick(tester, ['/6']);
+      expect(picker.asked, hasLength(2), reason: '다 찼으면 고르는 창을 열지 않는다');
+      expect(find.text('사진은 5장까지 넣을 수 있어요.'), findsOneWidget);
+    });
+
+    testWidgets('하나 빼면 그 사진만 빠지고, 길게 눌러 끌면 차례가 바뀐다', (tester) async {
+      await open(tester);
+      await pick(tester, ['/1', '/2', '/3', '/4']);
+      final semantics = tester.ensureSemantics();
+      await tester.pump();
+      // 이름 없는 단추와 사진으로 나뉘지 않고 하나로 읽힌다(아이폰).
+      final photo = tester.getSemantics(find.bySemanticsLabel('넣은 사진 1'));
+      expect(photo, containsSemantics(isButton: true, hasTapAction: true));
+      expect(photo.getSemanticsData().customSemanticsActionIds, isNotEmpty,
+          reason: '화면 읽기로도 차례를 바꿀 수 있다');
+      await tester.tap(find.bySemanticsLabel('사진 2 빼기'));
+      await tester.pumpAndSettle();
+      expect(find.text('사진 (3/5)'), findsOneWidget);
+      semantics.dispose();
+
+      // 셋째(/4)를 맨 앞으로.
+      final photos = find.descendant(
+          of: find.byType(ReorderableListView), matching: find.byType(Image));
+      final drag = await tester.startGesture(tester.getCenter(photos.at(2)));
+      await tester.pump(const Duration(milliseconds: 600));
+      for (var i = 0; i < 6; i++) {
+        await drag.moveBy(const Offset(-40, 0));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(await submitted(tester), ['/4', '/1', '/3']);
+    });
+
+    testWidgets('고치는 글의 사진 차례만 바꿔도 고친 것으로 친다', (tester) async {
+      await open(tester,
+          edit: _mine().copyWith(
+              hasImage: true, imageUrls: ['https://a/1', 'https://a/2']));
+      final strip =
+          tester.widget<ReorderableListView>(find.byType(ReorderableListView));
+      strip.onReorder(0, 2);
+      await tester.pump();
+      await tester.tap(find.byTooltip('닫기'));
+      await tester.pumpAndSettle();
+      expect(find.text('버리기'), findsOneWidget);
     });
   });
 
@@ -293,11 +473,19 @@ void main() {
       expect(find.text('#미드추천'), findsOneWidget);
 
       await tester.tap(find.descendant(
-          of: find.widgetWithText(InputChip, '#쉐도잉'),
-          matching: find.byType(Icon)));
+          of: find.widgetWithText(Chip, '#쉐도잉'), matching: find.byType(Icon)));
       await tester.pump();
       expect(find.text('#쉐도잉'), findsNothing);
       expect(find.text('#미드추천'), findsOneWidget);
+    });
+
+    testWidgets('#과 쉼표로 적은 태그는 나눠 붙인다', (tester) async {
+      await open(tester);
+      await openTagInput(tester);
+      await addTag(tester, '#쉐도잉, 미드추천');
+      expect(find.text('#쉐도잉'), findsOneWidget);
+      expect(find.text('#미드추천'), findsOneWidget);
+      expect(find.text('2/${PostValidator.maxTags}'), findsOneWidget);
     });
 
     testWidgets('너무 긴 태그는 붙이지 않고 알린다', (tester) async {
@@ -329,6 +517,18 @@ void main() {
       expect(find.text('태그는 20개까지 붙일 수 있어요.'), findsOneWidget);
       expect(find.text('${PostValidator.maxTags}/${PostValidator.maxTags}'),
           findsOneWidget);
+    });
+
+    // 그림과 글자 사이를 누르면 아무 일이 없었다(손님 눈 목록 30 '푸2').
+    testWidgets('태그 그림과 글자 사이를 눌러도 열리고, 누를 자리가 넉넉하다', (tester) async {
+      await open(tester);
+      final icon = tester.getRect(find.byIcon(Icons.tag_rounded));
+      final label = tester.getRect(find.text('태그'));
+      expect(label.left, greaterThan(icon.right));
+      await tester
+          .tapAt(Offset((icon.right + label.left) / 2, icon.center.dy - 20));
+      await tester.pump();
+      expect(find.byType(TextField), findsNWidgets(3));
     });
 
     testWidgets('태그 도구를 다시 누르면 입력 칸이 접힌다', (tester) async {
@@ -368,6 +568,34 @@ void main() {
       expect(find.byType(AlertDialog), findsNothing);
       expect(find.byType(BoardWriteScreen), findsNothing);
       expect(find.text('게시판'), findsOneWidget);
+      expect(notifications.asked, 1);
+    });
+
+    // 엔터를 누르지 않은 태그를 말없이 버렸다(손님 눈 목록 30 '푸2').
+    testWidgets('엔터를 안 누른 태그도 붙여 올린다', (tester) async {
+      await open(tester);
+      await pickTopic(tester, '꿀팁');
+      await write(tester);
+      await openTagInput(tester);
+      await addTag(tester, '쉐도잉');
+      await tester.enterText(find.byType(TextField).last, ' 미드추천 ');
+      await submit(tester);
+      await tester.pumpAndSettle();
+      expect(repo.added.single.tags, ['쉐도잉', '미드추천']);
+    });
+
+    testWidgets('적어 둔 태그가 너무 길면 올리지 않고 알린다', (tester) async {
+      await open(tester);
+      await pickTopic(tester, '꿀팁');
+      await write(tester);
+      await openTagInput(tester);
+      await tester.enterText(
+          find.byType(TextField).last, '가' * (PostValidator.maxTagLength + 1));
+      await submit(tester);
+      expect(repo.added, isEmpty);
+      expect(find.text('태그는 ${PostValidator.maxTagLength}글자까지 쓸 수 있어요.'),
+          findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
     });
 
     testWidgets('이름이 없는 사람은 알 수 없음으로 올라간다', (tester) async {
@@ -433,6 +661,9 @@ void main() {
       await submit(tester);
       await tester.pumpAndSettle();
       expect(repo.added, hasLength(2));
+      // 첫 번째가 실은 올라갔더라도 같은 글이 둘이 되지 않는다.
+      expect(repo.added.first.id, isNotEmpty);
+      expect(repo.added.last.id, repo.added.first.id);
       expect(find.byType(BoardWriteScreen), findsNothing);
     });
   });
@@ -475,6 +706,60 @@ void main() {
       expect(data['tags'], ['쉐도잉']);
       expect(data['imageUrls'], isEmpty);
       expect(find.byType(BoardWriteScreen), findsNothing);
+      // 고친 것은 새로 답을 기다리는 때가 아니다.
+      expect(notifications.asked, 0);
+    });
+
+    // 질문·투표도 이 화면에서 고친다. 거기에는 주제도 태그도 사진도 없는데 칸이
+    // 떠서, 달아도 글에 안 나왔다(손님 눈 목록 32 '브2').
+    for (final (type, category, word, busy) in [
+      ('question', 'Q&A', '질문', '질문을 고치는 중이에요…'),
+      ('vote', '투표', '투표', '투표를 고치는 중이에요…'),
+    ]) {
+      testWidgets('$word을 고칠 때는 제목과 내용만 있고 나머지는 그대로 남는다', (tester) async {
+        final post = _mine().copyWith(postType: type, category: category);
+        repo
+          ..posts = [post]
+          ..gate = Completer<void>();
+        await community.fetchPosts(refresh: true);
+        await open(tester, edit: post);
+
+        expect(find.text('$word 고치기'), findsOneWidget);
+        expect(find.text(category), findsNothing);
+        expect(find.byIcon(Icons.keyboard_arrow_down_rounded), findsNothing);
+        expect(find.text('태그'), findsNothing);
+        expect(find.textContaining('사진 ('), findsNothing);
+        expect(find.text('#쉐도잉'), findsNothing);
+
+        await write(tester, title: '고친 제목', content: '');
+        expect(blockedLine(tester), writeNeedsContentMessage);
+        expect(find.text('TIP'), findsNothing);
+
+        await write(tester, title: '고친 제목', content: '고친 내용');
+        await tester.tap(submitButton());
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text(busy), findsOneWidget);
+        repo.gate!.complete();
+        await tester.pumpAndSettle();
+
+        final (_, data) = repo.updated.single;
+        expect(data['title'], '고친 제목');
+        expect(data['category'], category);
+        expect(data['tags'], ['쉐도잉']);
+        expect(community.posts.single.title, '고친 제목');
+        expect(find.byType(BoardWriteScreen), findsNothing);
+      });
+    }
+
+    testWidgets('엔터를 안 누른 태그만 있어도 버릴지 묻는다', (tester) async {
+      await openEdit(tester);
+      await openTagInput(tester);
+      await tester.enterText(find.byType(TextField).last, '미드');
+      await tester.pump();
+      await tester.tap(find.byTooltip('닫기'));
+      await tester.pumpAndSettle();
+      expect(find.text('쓰던 내용을 버릴까요?'), findsOneWidget);
     });
 
     testWidgets('고치는 동안에는 고치는 중이라고 한다', (tester) async {
@@ -532,6 +817,17 @@ void main() {
       expect(repo.added, isEmpty);
     });
 
+    testWidgets('새 글: 엔터를 안 누른 태그만 있어도 버릴지 묻는다', (tester) async {
+      await open(tester);
+      await openTagInput(tester);
+      await tester.enterText(find.byType(TextField).last, '쉐도잉');
+      await tester.pump();
+      await close(tester);
+      expect(find.text('쓰던 내용을 버릴까요?'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('draft-discard')));
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('고치기: 바꾼 것이 없으면 바로 닫힌다', (tester) async {
       await open(tester, edit: _mine());
       await close(tester);
@@ -541,8 +837,7 @@ void main() {
     testWidgets('고치기: 태그를 하나 지웠으면 버릴지 묻는다', (tester) async {
       await open(tester, edit: _mine());
       await tester.tap(find.descendant(
-          of: find.widgetWithText(InputChip, '#쉐도잉'),
-          matching: find.byType(Icon)));
+          of: find.widgetWithText(Chip, '#쉐도잉'), matching: find.byType(Icon)));
       await tester.pump();
       await close(tester);
 
@@ -600,16 +895,16 @@ void main() {
 
     testWidgets('처음엔 0/한도로 보이고, 사진첩에 남은 칸만큼만 고르게 한다', (tester) async {
       await open(tester);
-      expect(find.text('사진 (0/${PostValidator.maxBoardImages})'),
-          findsOneWidget);
+      expect(
+          find.text('사진 (0/${PostValidator.maxBoardImages})'), findsOneWidget);
 
       nextPick = photos(2);
       await tapPhotos(tester);
       expect(pickerCalls, hasLength(1));
       int limitOf(MethodCall call) => (call.arguments as Map)['limit'] as int;
       expect(limitOf(pickerCalls.single), PostValidator.maxBoardImages);
-      expect(find.text('사진 (2/${PostValidator.maxBoardImages})'),
-          findsOneWidget);
+      expect(
+          find.text('사진 (2/${PostValidator.maxBoardImages})'), findsOneWidget);
 
       nextPick = photos(1);
       await tapPhotos(tester);

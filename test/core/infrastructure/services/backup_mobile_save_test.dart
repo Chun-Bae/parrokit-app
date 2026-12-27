@@ -8,9 +8,11 @@
 import 'dart:io';
 
 import 'package:flutter_file_dialog/flutter_file_dialog.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/infrastructure/services/backup_cancelled.dart';
 import 'package:parrokit/core/infrastructure/services/backup_service.dart';
+import 'package:parrokit/core/shared/utils/user_error_message.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
@@ -72,6 +74,28 @@ void main() {
     BackupService.debugSaveDialog = (_) async => null;
 
     await expectLater(service.createBackup(), throwsA(isA<BackupCancelled>()));
+    expect(zipsLeft(), isEmpty);
+  });
+
+  test('저장하다 폰이 꽉 차면 그렇게 말하고, 앱 폴더 zip은 지운다', () async {
+    BackupService.debugSaveDialog = (_) async => throw PlatformException(
+        code: 'save_file_failed',
+        message: 'write failed: ENOSPC (No space left on device)');
+
+    await expectLater(service.createBackup(),
+        throwsA(predicate((e) => '$e'.contains(diskFullMessage))));
+    expect(zipsLeft(), isEmpty);
+  });
+
+  // 전에는 반쯤 만든 zip이 다음 백업까지 남아 꽉 찬 폰을 더 채웠다('마3', 12-26).
+  test('압축하다 실패하면 만들던 zip을 지운다', () async {
+    BackupService.debugSaveDialog = (_) async => 'x';
+    // DB 자리에 읽을 수 없는 파일을 둔다.
+    final db = File(p.join(docs.path, 'app.db'));
+    Process.runSync('chmod', ['000', db.path]);
+    addTearDown(() => Process.runSync('chmod', ['644', db.path]));
+
+    await expectLater(service.createBackup(), throwsA(anything));
     expect(zipsLeft(), isEmpty);
   });
 }

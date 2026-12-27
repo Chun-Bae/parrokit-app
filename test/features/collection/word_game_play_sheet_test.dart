@@ -261,6 +261,44 @@ void main() {
     });
   });
 
+  // 해석에 그 단어가 그대로 들면 답이 보여서 비워 둔다. 답한 뒤에는 예문의
+  // 빈칸이 채워지는데 해석만 빈칸으로 남았다(손님 눈 목록 10 '투', 12-24).
+  testWidgets('해석에서 비운 단어는 답한 뒤에 채워 보인다', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: const Scaffold(
+        body: WordGamePlaySheet(
+          title: '예문 빈칸 채우기',
+          questions: [
+            WordGameQuestion(
+              wordId: 'a',
+              prompt: 'I bought an $wordGameBlank.',
+              hint: '$wordGameBlank을 샀다.',
+              hintReveal: 'iPhone을 샀다.',
+              reveal: 'I bought an iPhone.',
+              choices: ['iPhone', 'email', 'app', 'TV'],
+              answerIndex: 0,
+            ),
+          ],
+        ),
+      ),
+    ));
+    expect(textOf('word-game-hint'), '$wordGameBlank을 샀다.');
+
+    // 틀리게 골라도 채워 보인다.
+    await tester.tap(choice(1));
+    await tester.pump();
+    expect(textOf('word-game-prompt'), 'I bought an iPhone.');
+    expect(textOf('word-game-hint'), 'iPhone을 샀다.');
+  });
+
+  testWidgets('비운 것이 없는 해석은 답한 뒤에도 그대로다', (tester) async {
+    await pumpGame(tester);
+    await tester.tap(choice(1));
+    await tester.pump();
+    expect(textOf('word-game-hint'), '긴장했어요.');
+  });
+
   testWidgets('해석이 없는 문제에는 해석 줄을 두지 않는다', (tester) async {
     await pumpGame(tester);
     expect(find.byKey(const ValueKey('word-game-hint')), findsOneWidget);

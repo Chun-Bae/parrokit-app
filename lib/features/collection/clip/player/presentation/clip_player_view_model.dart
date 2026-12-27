@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:audio_service/audio_service.dart' show PlaybackState;
+import 'package:parrokit/core/content/clip_places.dart';
 // ============================================================================
 // lib/features/player/presentation/clip_player_view_model.dart
 // ============================================================================
@@ -16,10 +18,13 @@ import 'dart:async';
 // Presentation Layer - ViewModel
 // ============================================================================
 
+import 'package:parrokit/core/infrastructure/services/cloud/user_file_storage.dart';
+import 'package:parrokit/core/shared/utils/has_internet.dart';
+import 'package:parrokit/core/domain/collection_clip/data/utils/missing_clip_file.dart';
+import 'package:parrokit/core/shared/utils/keep_screen_on.dart';
 import 'package:parrokit/core/shared/utils/user_error_message.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
 import 'dart:io' show File;
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
@@ -30,6 +35,7 @@ import 'package:parrokit/core/shared/utils/audio_bg.dart';
 import 'package:parrokit/core/state/provider/background_playback_provider.dart';
 import 'package:parrokit/data/local/app_database.dart';
 import 'package:parrokit/features/collection/clip/player/domain/player_state.dart';
+import 'package:parrokit/features/collection/clip/player/domain/segment_lines.dart';
 
 import 'engine/clip_player_engine.dart';
 import 'line_pause_gate.dart';
@@ -59,7 +65,7 @@ class ClipPlayerViewModel extends ChangeNotifier
     required this.clipId,
     required this.clipProvider,
     this.background,
-    this.initialIndex = 0,
+    this.initialIndex,
     ClipPlayerEngine? engine,
     this.engineAlreadyLoaded = false,
     BgAudioHandlerOf? audioHandler,
@@ -97,7 +103,10 @@ class ClipPlayerViewModel extends ChangeNotifier
 
   /// 화면을 나가도 소리를 이어 가는 곳. 없으면 나갈 때 그냥 멈춘다(테스트).
   final BackgroundPlaybackProvider? background;
-  final int initialIndex;
+
+  /// 여기부터 열라고 고른 줄(쇼츠의 '연습', 찾은 문장). null이면 보던 자리에서
+  /// 잇는다.
+  final int? initialIndex;
 
   /// 영상 파일의 절대 경로. 나갈 때 소리로 넘기려면 그때 다시 찾을 수 없어
   /// 미리 들고 있는다(dispose는 기다릴 수 없다).
@@ -108,6 +117,9 @@ class ClipPlayerViewModel extends ChangeNotifier
 
   /// 이어 듣다가 다시 들어왔을 때 돌아갈 자리.
   Duration? _resumeFrom;
+
+  /// 한 줄만 이어 듣던 것이면 그 줄이 시작하는 시각.
+  Duration? _heardFrom;
 
   // ─────────────────────────────────────────────────────────────────
   // State - Core
@@ -132,6 +144,24 @@ class ClipPlayerViewModel extends ChangeNotifier
   String get appBarTitle => _appBarTitle;
   String? _errorMessage;
   String? get errorMessage => _errorMessage;
+
+  /// 영상 파일만 없고 자막은 남아 있는지. 화면이 '영상 다시 고르기'를 둔다.
+  bool _videoMissing = false;
+  bool get videoMissing => _videoMissing;
+
+  /// 서버에만 있는 클립인데 인터넷이 없어서 못 받았는지. 전에는 '영상 파일이
+  /// 지워졌거나…'라고만 해서 지워진 줄 알았다(손님 눈 목록 37 '베2', 12-26).
+  bool _needsInternet = false;
+  bool get needsInternet => _needsInternet;
+
+  /// 못 연 클립을 다시 연다.
+  void retry() {
+    if (_isLoading) return;
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+    unawaited(loadClip());
+  }
 
   // ─────────────────────────────────────────────────────────────────
   // State - Playback
@@ -164,6 +194,11 @@ class ClipPlayerViewModel extends ChangeNotifier
   bool _pauseEachLine = false;
   bool get pauseEachLine => _pauseEachLine;
   final LinePauseGate _lineGate = LinePauseGate();
+  @override
+  void forgetLineStop() {
+    _moved = true;
+    _lineGate.reset();
+  }
 
   void togglePauseEachLine() {
     _pauseEachLine = !_pauseEachLine;
@@ -234,7 +269,7 @@ class ClipPlayerViewModel extends ChangeNotifier
 
   void _init() {
     _canReuseLoaded = engineAlreadyLoaded;
-    _segIndex = initialIndex;
+    _segIndex = initialIndex ?? 0;
     _scope = AppConfig.playWholeClip ? PlayScope.full : PlayScope.segment;
     _loopSegment = AppConfig.loopSegment;
     _showSubtitles = AppConfig.showSubtitles;
@@ -249,14 +284,67 @@ class ClipPlayerViewModel extends ChangeNotifier
   /// dispose된 notifier를 다시 알렸다(5차).
   bool _disposed = false;
 
+  /// 어디서부터 열지 아직 안 정했는지. 편집하고 돌아와 다시 읽을 때는 듣던
+  /// 줄에 그대로 있는다.
+  bool _choosingPlace = true;
+
+  /// 열고 나서 틀거나 옮겼는지. 열어만 봤으면 보던 자리를 바꾸지 않는다.
+  bool _moved = false;
+  bool _wasPlaying = false;
+
+  /// 지금 자리를 기기에 적는다. 멈출 때, 앱을 내릴 때, 화면을 나갈 때 부른다.
+  void rememberPlace() {
+    final clip = _clip;
+    if (!_moved || !_isInitialized || _isBackground || movingSegment) return;
+    if (clip == null || _segments.isEmpty || !engine.isReady) return;
+    var place = engine.position;
+    final line = currentSegment;
+    final end = Duration(milliseconds: line.endMs);
+    const near = Duration(milliseconds: 300);
+    // 줄 끝에서 멈춘 자리는 다음 줄의 처음과 같을 수 있다. 보이는 줄로 적는다.
+    if (stoppedAtSegmentEnd ||
+        (_scope == PlayScope.segment &&
+            !engine.isPlaying &&
+            place >= end - near)) {
+      place = _segIndex == _segments.length - 1
+          ? end
+          : Duration(milliseconds: line.startMs);
+    }
+    unawaited(ClipPlaces.save(clipId, place,
+        length: Duration(milliseconds: clip.durationMs)));
+  }
+
+  /// 앱을 내리고 소리로 듣다가 알림에서 멈추면 그 자리를 적는다. 그대로 앱을
+  /// 치우면 화면으로 돌아와 적을 때가 없다.
+  StreamSubscription<PlaybackState>? _awaySub;
+  Future<void> _rememberWhilePausedAway() async {
+    try {
+      final handler = await bgAudioHandlerOf();
+      if (_disposed || !_isBackground) return;
+      var playing = false;
+      await _awaySub?.cancel();
+      _awaySub = handler.playbackState.listen((state) {
+        final paused = playing && !state.playing;
+        playing = state.playing;
+        if (!paused || !_isBackground) return;
+        unawaited(ClipPlaces.save(
+            clipId, (handler as LocalSourceAudioHandler).position,
+            length: Duration(milliseconds: _clip?.durationMs ?? 0)));
+      });
+    } catch (_) {/* 소리를 못 얻으면 나갈 때 적은 자리로 둔다 */}
+  }
+
   /// 클립 데이터 로드.
   Future<void> loadClip() async {
+    _videoMissing = false;
+    _needsInternet = false;
     try {
       // 이어 듣던 클립을 다시 열었으면 소리를 멈추고 들은 자리를 받는다(5차).
       final handOff = background;
       Duration? resumeFrom;
       if (handOff != null && handOff.current?.clipId == clipId) {
         resumeFrom = await handOff.handBack();
+        _heardFrom = handOff.heardFrom;
       } else if (handOff != null && handOff.isActive) {
         // 다른 클립을 열면 듣던 것은 멈춘다. 둘이 같이 나지 않게.
         await handOff.stop();
@@ -293,6 +381,11 @@ class ClipPlayerViewModel extends ChangeNotifier
       _disposeController();
       // 예외 원문을 보였다(5차). 원문은 로그로.
       AppLogger.e('클립 열기 실패', error: e);
+      if (e is UserFileStorageException && !await hasInternet()) {
+        if (_disposed) return;
+        _needsInternet = true;
+      }
+      _videoMissing = e is MissingClipFileError;
       _errorMessage = userErrorMessage(e,
           fallback: '클립을 열지 못했어요. 영상 파일이 지워졌거나 아직 받지 못했을 수 있어요.');
       _isLoading = false;
@@ -329,7 +422,7 @@ class ClipPlayerViewModel extends ChangeNotifier
     if (_disposed) return;
     _resolvedPath = resolvedPath;
     // 표지는 없어도 재생에 지장이 없다. 나갈 때 쓰려고 미리 찾아 둔다.
-    resolvedThumbUri().then((uri) => _resolvedArtUri = uri).catchError((_) {
+    _findThumbUri().then((uri) => _resolvedArtUri = uri).catchError((_) {
       _resolvedArtUri = null;
       return null;
     });
@@ -344,18 +437,47 @@ class ClipPlayerViewModel extends ChangeNotifier
           speed: _playbackRate, title: _clip?.title ?? '');
       // 기다리는 사이 화면을 닫았으면 그만둔다.
       if (_disposed) return;
-      await engine.setLooping(false);
+      // '전체'와 '반복'은 저번에 고른 대로 켜진 채 열린다. 전에는 늘 꺼진 것으로
+      // 열어서, '반복'이 켜져 보이는데 끝에서 멈췄다('토2', 12-26 에뮬레이터).
+      await engine.setLooping(_scope == PlayScope.full && _loopSegment);
       if (_disposed) return;
     }
 
-    if (!keepPlaying && _segments.isNotEmpty) {
+    if (_segments.isNotEmpty) {
       _segIndex = _segIndex.clamp(0, _segments.length - 1);
-      // 이어 듣다 들어왔으면 그 자리부터, 아니면 구간 처음부터.
-      final resume = _resumeFrom;
+      final choosing = _choosingPlace;
+      _choosingPlace = false;
+      // 열 줄을 골라 왔으면 이어 듣던 자리보다 그 줄이 먼저다.
+      final picked = choosing && initialIndex != null;
+      var resume = picked ? null : _resumeFrom;
       _resumeFrom = null;
-      await engine
-          .seekTo(resume ?? Duration(milliseconds: currentSegment.startMs));
-      if (_disposed) return;
+      if (keepPlaying) {
+        // 듣던 플레이어가 그대로 돌고 있다. 고른 줄이 있을 때만 옮긴다.
+        if (picked) {
+          await engine.seekTo(Duration(milliseconds: currentSegment.startMs));
+          if (_disposed) return;
+        } else {
+          _segIndex = lineShownAt(_segments, engine.position);
+        }
+      } else {
+        if (resume != null) {
+          // 이어 듣다 들어왔으면 그 자리부터.
+          _segIndex = segmentIndexStartingAt(_segments, _heardFrom) ??
+              indexForPosition(resume) ??
+              _segIndex;
+        } else if (choosing && !picked) {
+          final point = resumePoint(
+              _segments,
+              await ClipPlaces.of(clipId,
+                  length: Duration(milliseconds: _clip!.durationMs)));
+          if (_disposed) return;
+          _segIndex = point?.index ?? _segIndex;
+          resume = point?.at;
+        }
+        await engine
+            .seekTo(resume ?? Duration(milliseconds: currentSegment.startMs));
+        if (_disposed) return;
+      }
     }
 
     engine.addListener(_onTick);
@@ -382,7 +504,17 @@ class ClipPlayerViewModel extends ChangeNotifier
   }
 
   void _onTick() {
+    KeepScreenOn.set(this, isPlaying);
+    if (isPlaying) _moved = true;
+    final paused = _wasPlaying && !isPlaying;
+    _wasPlaying = isPlaying;
     if (!engine.isReady || _segments.isEmpty) return;
+    // 줄을 옮기는 사이의 자리는 옮기기 전 줄의 것이다. 보지 않는다.
+    if (movingSegment) {
+      notifyListeners();
+      return;
+    }
+    if (paused) rememberPlace();
     final pos = engine.position;
 
     final start = Duration(milliseconds: currentSegment.startMs);
@@ -402,6 +534,7 @@ class ClipPlayerViewModel extends ChangeNotifier
         } else {
           engine.pause();
           engine.seekTo(end);
+          stoppedAtSegmentEnd = true;
         }
       }
       if (pos < start && engine.isPlaying) {
@@ -412,7 +545,23 @@ class ClipPlayerViewModel extends ChangeNotifier
       if (_pauseEachLine &&
           engine.isPlaying &&
           _lineGate.shouldPause(_segIndex, pos, end)) {
+        // 알아챘을 때는 다음 줄에 0.1초쯤 들어가 있다. 전에는 그대로 멈춰서
+        // 따라 말하려는데 다음 줄 자막이 떴고, '다음 구간'은 한 줄을 건너뛰었고,
+        // 다시 틀면 다음 줄의 첫소리가 잘렸다(손님 눈 목록 28 '초2', 12-26).
+        stoppedAtSegmentEnd = true;
         engine.pause();
+        engine.seekTo(end);
+        notifyListeners();
+        return;
+      }
+      if (stoppedAtSegmentEnd) {
+        // 멈춰 있는 동안은 방금 들은 줄을 보여 준다.
+        const near = Duration(milliseconds: 300);
+        if (!engine.isPlaying || (pos > end - near && pos < end + near)) {
+          notifyListeners();
+          return;
+        }
+        stoppedAtSegmentEnd = false;
       }
       final idx = indexForPosition(pos);
       if (idx != null && idx != _segIndex) {
@@ -437,6 +586,7 @@ class ClipPlayerViewModel extends ChangeNotifier
   /// 앱을 내리는 순간 멈췄다. 유튜브처럼 알아서 이어지게 한다.
   Future<void> handleAppLifecycleChange(AppLifecycleState state) async {
     if (!_isInitialized || _clip == null || _segments.isEmpty) return;
+    if (state == AppLifecycleState.paused) rememberPlace();
     // 새 플레이어는 앱을 내려도 알아서 이어 간다. 넘기면 되레 끊긴다(5차).
     if (engine.keepsPlayingInBackground) return;
 
@@ -447,16 +597,81 @@ class ClipPlayerViewModel extends ChangeNotifier
       if (!playing) return;
       // 영상은 멈추고 소리만 이어 간다. enterAudioOnlyMode가 지금 위치부터 튼다.
       await enterAudioOnlyMode(autoPlay: true);
+      await _rememberWhilePausedAway();
       return;
     }
 
     if (state == AppLifecycleState.resumed) {
       if (!_isBackground || !_wasPlayingBeforeBackground) return;
       _wasPlayingBeforeBackground = false;
+      // 밖에 있는 동안 알림이나 이어폰으로 멈췄으면 돌아와서 저절로 틀지 않는다.
+      // 전에는 나가기 전에 틀고 있었다는 것만 보고 다시 틀어, 알림에서 멈춘
+      // 클립이 앱을 여는 순간 다시 재생됐다(손님 눈 목록 7 '조', 12-24
+      // 에뮬레이터). 소리를 끄기 전에 물어야 한다 - 끄고 나면 늘 멈춤이다.
+      final stillPlaying = await _backgroundStillPlaying();
       await exitAudioOnlyMode();
-      if (engine.isReady) {
-        await engine.play();
+      if (stillPlaying && engine.isReady) {
+        // 다른 앱에서 글을 공유해 돌아왔으면 문장 추가 창이 위에 떠 있다. 창 뒤에서
+        // 틀지 않고, 닫히면 튼다.
+        if (_covered) {
+          _playWhenUncovered = true;
+        } else {
+          await engine.play();
+        }
       }
+    }
+  }
+
+  /// 멈춘 클립을 두고 앱을 나간 뒤 이어폰 단추를 눌렀다. 보던 자리부터 소리로 잇고,
+  /// 끌 수 있게 재생 카드를 띄운다. 돌아오면 영상이 그 자리에서 이어진다.
+  Future<void> continueWhileAway() async {
+    if (!_isInitialized || _isBackground || _segments.isEmpty) return;
+    if (!engine.isReady || engine.keepsPlayingInBackground) return;
+    await rewindIfEnded();
+    final length = engine.duration;
+    if (length > Duration.zero && engine.position >= length) {
+      await engine.seekTo(Duration.zero);
+    }
+    _wasPlayingBeforeBackground = true;
+    await enterAudioOnlyMode(autoPlay: true);
+    await _rememberWhilePausedAway();
+  }
+
+  /// 공유로 받은 글을 적는 창이 이 화면을 덮고 있는지.
+  bool _covered = false;
+
+  /// 덮여서 멈췄으면, 창이 닫힐 때 이어 튼다.
+  bool _playWhenUncovered = false;
+
+  /// 공유로 받은 글을 적는 창이 뜨거나 닫힐 때 부른다.
+  ///
+  /// 전에는 다른 앱에서 글을 공유하면, 멈춰 있던 클립이 문장 추가 창 뒤에서 다시
+  /// 재생됐다(손님 눈 목록 21 '마2', 12-25 에뮬레이터). 쇼츠·홈 앵무새처럼 적는
+  /// 동안 멈추고, 닫으면 그 자리에서 잇는다.
+  Future<void> setCovered(bool covered) async {
+    if (_covered == covered) return;
+    _covered = covered;
+    final playing =
+        _isBackground ? _bgPlaying : engine.isReady && engine.isPlaying;
+    if (covered) {
+      if (!playing) return;
+      _playWhenUncovered = true;
+      await playPause();
+      return;
+    }
+    if (!_playWhenUncovered) return;
+    _playWhenUncovered = false;
+    if (!playing) await playPause();
+  }
+
+  /// 소리로 넘겨 둔 재생이 아직 돌고 있는지. 알 수 없으면 돌고 있다고 본다
+  /// (전처럼 이어 튼다).
+  Future<bool> _backgroundStillPlaying() async {
+    try {
+      final handler = await bgAudioHandlerOf();
+      return handler.playbackState.value.playing;
+    } catch (_) {
+      return true;
     }
   }
 
@@ -493,13 +708,17 @@ class ClipPlayerViewModel extends ChangeNotifier
           : null,
       loop: _loopSegment,
       artUri: _resolvedArtUri,
+      lines: clipLinesOf(_segments),
     ));
     return true;
   }
 
   @override
   void dispose() {
+    rememberPlace();
+    unawaited(_awaySub?.cancel());
     _disposed = true;
+    KeepScreenOn.set(this, false);
     final handedOff = _handOffToBackground();
     if (_isBackground && !handedOff) {
       bgAudioHandlerOf().then((h) async {
@@ -531,17 +750,16 @@ class ClipPlayerViewModel extends ChangeNotifier
     return '${docs.path}/$src';
   }
 
+  /// 열 때 찾아 둔 표지. 앱을 내리는 순간에는 기다리지 않는다 - 소리가 늦어진다.
   @override
-  Future<Uri?> resolvedThumbUri() async {
-    Uint8List? thumbBytes;
-    try {
-      final item =
-          clipProvider.clipItems.firstWhere((it) => it.clip.id == clipId);
-      thumbBytes = item.thumbnail;
-    } catch (_) {
-      thumbBytes = null;
-    }
+  Future<Uri?> resolvedThumbUri() async => _resolvedArtUri;
 
+  /// 잠금 화면·알림에 띄울 표지를 찾는다.
+  ///
+  /// 전에는 옛 목록 화면이 채우던 `clipItems`에서만 찾아서, 지금 보관함에서 열면
+  /// 늘 못 찾고 그림 없는 카드가 떴다(손님 눈 목록 27 '조2', 12-26).
+  Future<Uri?> _findThumbUri() async {
+    final thumbBytes = await clipProvider.loadThumbnail(clipId);
     if (thumbBytes == null || thumbBytes.isEmpty) return null;
 
     final tmpDir = await getTemporaryDirectory();

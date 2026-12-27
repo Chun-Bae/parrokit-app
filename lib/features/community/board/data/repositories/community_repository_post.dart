@@ -2,6 +2,8 @@ part of '../../../shell/data/repositories/community_repository.dart';
 
 mixin CommunityRepositoryPost {
   FirebaseFirestore get _firestore;
+  Future<void> _writeNow(void Function(Transaction transaction) write,
+      {DocumentReference? on});
   Future<Map<String, String>> _getAuthorNicknames(Set<String> authorIds);
 
   Future<Post?> getPostById(String postId) async {
@@ -9,7 +11,9 @@ mixin CommunityRepositoryPost {
       final doc = await _firestore.collection('posts').doc(postId).get();
       if (!doc.exists) return null;
       return Post.fromJson(doc.data() as Map<String, dynamic>);
-    } catch (_) {
+    } catch (e) {
+      // 인터넷이 끊겨 못 읽은 것은 '지워진 글'이 아니다.
+      if (looksOffline(e)) rethrow;
       return null;
     }
   }
@@ -24,13 +28,11 @@ mixin CommunityRepositoryPost {
           ? _firestore.collection('posts').doc()
           : _firestore.collection('posts').doc(post.id);
 
-      final newPost = post.copyWith(
-        id: docRef.id,
-        createdAt: DateTime.now(),
-        updatedAt: DateTime.now(),
-      );
+      final now = await syncServerClock();
+      final newPost =
+          post.copyWith(id: docRef.id, createdAt: now, updatedAt: now);
 
-      await docRef.set(newPost.toJson());
+      await _writeNow((t) => t.set(docRef, newPost.toJson()));
       return newPost;
     } catch (e) {
       throw Exception('게시글 등록에 실패했습니다: $e');
@@ -39,7 +41,8 @@ mixin CommunityRepositoryPost {
 
   Future<void> deletePost(String postId) async {
     try {
-      await _firestore.collection('posts').doc(postId).delete();
+      await _writeNow(
+          (t) => t.delete(_firestore.collection('posts').doc(postId)));
     } catch (e) {
       throw Exception('게시글 삭제에 실패했습니다: $e');
     }
@@ -47,11 +50,12 @@ mixin CommunityRepositoryPost {
 
   Future<void> updatePost(String postId, Map<String, dynamic> data) async {
     try {
-      final now = DateTime.now().toIso8601String();
+      final now = kstStamp(serverNow());
       data['updatedAt'] = now;
       data['editHistory'] = FieldValue.arrayUnion([now]);
 
-      await _firestore.collection('posts').doc(postId).update(data);
+      final postRef = _firestore.collection('posts').doc(postId);
+      await _writeNow((t) => t.update(postRef, data), on: postRef);
     } catch (e) {
       throw Exception('게시글 수정에 실패했습니다: $e');
     }
@@ -79,7 +83,7 @@ mixin CommunityRepositoryPost {
         query = query.startAfterDocument(startAfter);
       }
 
-      final snapshot = await query.get();
+      final snapshot = await query.getList();
       final docs = snapshot.docs;
 
       final authorIds = <String>{};

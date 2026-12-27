@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:parrokit/core/shared/widgets/keyboard_focus_ring.dart';
 import 'package:parrokit/core/shared/theme/app_spacing.dart';
 import 'package:parrokit/features/community/shell/domain/data/community_filters.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
@@ -84,28 +85,33 @@ class CommunityShellFiltersSection extends StatelessWidget {
       // (5차).
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-        child: Row(
-          children: [
-            Expanded(
-              child: AppSegmentedTabs(
-                selectedIndex: CommunityFilters.questionStatus
-                    .indexOf(selectedQuestionStatus)
-                    .clamp(0, CommunityFilters.questionStatus.length - 1),
-                onChanged: (index) => onQuestionStatusSelected(
-                    CommunityFilters.questionStatus[index]),
-                segments: [
-                  for (final filter in CommunityFilters.questionStatus)
-                    AppSegment(label: filter),
-                ],
+        child: LayoutBuilder(builder: (context, box) {
+          final compactSort = questionSortIsCompact(
+              box.maxWidth, MediaQuery.textScalerOf(context).scale(14) / 14);
+          return Row(
+            children: [
+              Expanded(
+                child: AppSegmentedTabs(
+                  selectedIndex: CommunityFilters.questionStatus
+                      .indexOf(selectedQuestionStatus)
+                      .clamp(0, CommunityFilters.questionStatus.length - 1),
+                  onChanged: (index) => onQuestionStatusSelected(
+                      CommunityFilters.questionStatus[index]),
+                  segments: [
+                    for (final filter in CommunityFilters.questionStatus)
+                      AppSegment(label: filter),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            _QuestionSortButton(
-              selected: selectedQuestionSort,
-              onSelected: onQuestionSortSelected,
-            ),
-          ],
-        ),
+              const SizedBox(width: AppSpacing.sm),
+              _QuestionSortButton(
+                selected: selectedQuestionSort,
+                onSelected: onQuestionSortSelected,
+                compact: compactSort,
+              ),
+            ],
+          );
+        }),
       );
     }
 
@@ -138,40 +144,69 @@ class CommunityShellFiltersSection extends StatelessWidget {
 }
 
 /// 질문 정렬 고르기. 칸을 적게 쓰려고 세그먼트 대신 눌러서 고르는 메뉴로 둔다.
+/// 질문 줄이 좁아 정렬 단추를 그림만으로 줄여야 하는지.
+///
+/// 화면·글씨를 가장 크게 한 폰(너비 320dp, 글씨 1.3배)에서는 '최신 순' 단추가
+/// 자리를 차지해 상태 세 칸의 글자가 절반으로 줄고 서로 붙었다(손님 눈 목록 11
+/// '르', 12-24 에뮬레이터). 세 칸과 정렬 단추가 제 크기로 들어가는 데는 글씨
+/// 1배에서 280쯤이 든다. 그보다 좁으면 정렬은 그림만 둔다 - 무엇으로 정렬하는지는
+/// 길게 누르면 뜨는 말과 화면 읽기가 알려 준다.
+bool questionSortIsCompact(double width, double textScale) =>
+    width < 280 * textScale;
+
 class _QuestionSortButton extends StatelessWidget {
-  const _QuestionSortButton({required this.selected, required this.onSelected});
+  const _QuestionSortButton({
+    required this.selected,
+    required this.onSelected,
+    this.compact = false,
+  });
 
   final String selected;
   final ValueChanged<String> onSelected;
 
+  /// 좁을 때 이름을 빼고 그림만 둔다.
+  final bool compact;
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return PopupMenuButton<String>(
-      key: const ValueKey('question-sort'),
-      tooltip: '정렬',
-      initialValue: selected,
-      onSelected: onSelected,
-      itemBuilder: (context) => [
-        for (final sort in CommunityFilters.questionSort)
-          PopupMenuItem<String>(value: sort, child: Text(sort)),
-      ],
-      child: Container(
-        height: _boardChipHeight,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: BoxDecoration(
-          color: cs.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(AppRadius.full),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(selected,
-                style: context.texts.bodyMedium
-                    .copyWith(fontWeight: FontWeight.w600)),
-            const SizedBox(width: 2),
-            Icon(Icons.keyboard_arrow_down, size: 18, color: cs.onSurface),
-          ],
+    // 단추가 제 바탕색을 칠해서 초점 덮개가 그 밑에 깔렸다 — Tab이 여기 서도 아무
+    // 표시가 없었다(손님 눈 목록 14 '미', 12-24 에뮬레이터). 띠를 두른다.
+    return KeyboardFocusRing(
+      color: cs.onSurface,
+      borderRadius: BorderRadius.circular(AppRadius.full),
+      child: PopupMenuButton<String>(
+        key: const ValueKey('question-sort'),
+        tooltip: compact ? '정렬: $selected' : '정렬',
+        initialValue: selected,
+        onSelected: onSelected,
+        itemBuilder: (context) => [
+          for (final sort in CommunityFilters.questionSort)
+            PopupMenuItem<String>(value: sort, child: Text(sort)),
+        ],
+        child: Semantics(
+          button: true,
+          child: Container(
+            height: _boardChipHeight,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerHigh,
+              borderRadius: BorderRadius.circular(AppRadius.full),
+            ),
+            child: compact
+                ? Icon(Icons.sort_rounded, size: 20, color: cs.onSurface)
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(selected,
+                          style: context.texts.bodyMedium
+                              .copyWith(fontWeight: FontWeight.w600)),
+                      const SizedBox(width: 2),
+                      Icon(Icons.keyboard_arrow_down,
+                          size: 18, color: cs.onSurface),
+                    ],
+                  ),
+          ),
         ),
       ),
     );
@@ -191,30 +226,50 @@ class _BoardChip extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final isDropdown = label == '최신';
 
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        decoration: BoxDecoration(
-          color: isSelected ? cs.primary : cs.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(AppRadius.full),
-        ),
-        alignment: Alignment.center,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: context.texts.bodyMedium.copyWith(
-                  color: isSelected ? cs.onPrimary : cs.onSurface,
-                  fontWeight: isSelected ? FontWeight.bold : FontWeight.w600),
+    // 고른 갈래는 색으로만 보였다. 화면 읽기에 '고름'과 단추임을 알린다
+    // (손님 눈 목록 5 '허', 12-24).
+    //
+    // 전에는 `GestureDetector`라 자판 초점을 받지 못했다 — Tab이 위 탭에서 첫 글로
+    // 건너뛰어, 자판으로는 갈래를 고를 수 없었다(손님 눈 목록 13 '디', 12-24
+    // 에뮬레이터). 손가락으로 누를 때의 모습은 그대로 두고(물결·덮개 없음), 자판
+    // 초점은 띠로 보인다.
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      child: KeyboardFocusRing(
+        color: cs.onSurface,
+        borderRadius: BorderRadius.circular(AppRadius.full),
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const StadiumBorder(),
+          splashFactory: NoSplash.splashFactory,
+          overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              color: isSelected ? cs.primary : cs.surfaceContainerHigh,
+              borderRadius: BorderRadius.circular(AppRadius.full),
             ),
-            if (isDropdown) ...[
-              const SizedBox(width: 4),
-              Icon(Icons.keyboard_arrow_down,
-                  color: isSelected ? cs.onPrimary : cs.onSurface, size: 18),
-            ],
-          ],
+            alignment: Alignment.center,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  style: context.texts.bodyMedium.copyWith(
+                      color: isSelected ? cs.onPrimary : cs.onSurface,
+                      fontWeight:
+                          isSelected ? FontWeight.bold : FontWeight.w600),
+                ),
+                if (isDropdown) ...[
+                  const SizedBox(width: 4),
+                  Icon(Icons.keyboard_arrow_down,
+                      color: isSelected ? cs.onPrimary : cs.onSurface,
+                      size: 18),
+                ],
+              ],
+            ),
+          ),
         ),
       ),
     );

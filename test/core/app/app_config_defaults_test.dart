@@ -16,6 +16,7 @@ Map<String, bool> _now() => {
       'loopSegment': AppConfig.loopSegment,
       'showSubtitles': AppConfig.showSubtitles,
       'pauseEachLine': AppConfig.pauseEachLine,
+      'showPronunciation': AppConfig.showPronunciation.value,
       'autoNext': AppConfig.autoNext,
       'shortsShowSubtitles': AppConfig.shortsShowSubtitles,
       'sentenceExplore': AppConfig.sentenceExplore,
@@ -27,6 +28,7 @@ const _defaults = {
   'loopSegment': false,
   'showSubtitles': true,
   'pauseEachLine': false,
+  'showPronunciation': true,
   'autoNext': true,
   'shortsShowSubtitles': true,
   'sentenceExplore': true,
@@ -45,6 +47,7 @@ void main() {
     AppConfig.loopSegment = true;
     AppConfig.showSubtitles = false;
     AppConfig.pauseEachLine = true;
+    AppConfig.showPronunciation.value = false;
     AppConfig.autoNext = false;
     AppConfig.shortsShowSubtitles = false;
     AppConfig.sentenceExplore = false;
@@ -77,6 +80,26 @@ void main() {
     expect(AppConfig.libraryTab, 0);
   });
 
+  // 다른 설정을 바꿀 때 같이 적히면, 고른 적 없는 사람이 '문장 탭을 골랐다'가 된다
+  // (손님 눈 목록 29 '누2').
+  test('보관함 탭은 고른 적이 있을 때만 적는다', () async {
+    SharedPreferences.setMockInitialValues({});
+    await AppConfig.loadFromPrefs();
+    expect(AppConfig.libraryTabChosen, isFalse);
+    await AppConfig.saveToPrefs();
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.containsKey('libraryTab'), isFalse);
+
+    AppConfig.libraryTab = 1;
+    AppConfig.libraryTabChosen = true;
+    await AppConfig.saveToPrefs();
+    expect(prefs.getInt('libraryTab'), 1);
+    await AppConfig.loadFromPrefs();
+    expect(AppConfig.libraryTabChosen, isTrue);
+    AppConfig.libraryTab = 0;
+    AppConfig.libraryTabChosen = false;
+  });
+
   test('저장한 값은 예전 키 이름으로도 그대로 읽는다', () async {
     SharedPreferences.setMockInitialValues({
       'segmentLoop': true,
@@ -101,4 +124,3 @@ void main() {
     expect(AppConfig.homeLanguage, '일본어');
   });
 }
-

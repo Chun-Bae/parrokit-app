@@ -23,6 +23,7 @@ Future<bool?> showLeaveConfirmSheet(
 }) {
   return showAppSheet<bool>(
     context: context,
+    scrolls: true,
     builder: (ctx) {
       final cs = Theme.of(ctx).colorScheme;
       return SafeArea(

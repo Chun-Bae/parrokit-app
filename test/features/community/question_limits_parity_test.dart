@@ -56,6 +56,20 @@ void main() {
     }
   });
 
+  // 제목이 길면 '올리지 못했어요'만 되풀이됐다(손님 눈 목록 30 '푸2').
+  test('제목·내용 글자 수가 서버와 같고, 넘기면 까닭을 말한다', () {
+    int limit(String field) => int.parse(
+        RegExp('text\\(post\\.$field, "[^"]+", (\\d+)\\)').firstMatch(ts)![1]!);
+    expect(questionMaxTitleLength, limit('title'));
+    expect(questionMaxContentLength, limit('content'));
+
+    String? reason(int title, int content) =>
+        questionLengthReason(title: 'a' * title, content: 'a' * content);
+    expect(reason(questionMaxTitleLength, questionMaxContentLength), isNull);
+    expect(reason(questionMaxTitleLength + 1, 1), '제목은 200글자까지 쓸 수 있어요.');
+    expect(reason(1, questionMaxContentLength + 1), '내용은 20000글자까지 쓸 수 있어요.');
+  });
+
   // 앱이 더 좁은 것은 괜찮다. 넓어지면 거절된다.
   test('마감 날수가 서버 한도 안이다', () {
     const dayMs = 24 * 60 * 60 * 1000;
@@ -95,6 +109,7 @@ void main() {
     expect(PostValidator.maxTags, server('MAX_TAGS'));
     expect(PostValidator.maxTagLength, server('MAX_TAG_LENGTH'));
     // 서버가 그 둘로 태그를 본다.
-    expect(ts, contains('stringList(post.tags, "태그", MAX_TAGS, MAX_TAG_LENGTH)'));
+    expect(
+        ts, contains('stringList(post.tags, "태그", MAX_TAGS, MAX_TAG_LENGTH)'));
   });
 }

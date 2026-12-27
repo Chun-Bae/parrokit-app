@@ -58,6 +58,27 @@ void main() {
       .doc(id)
       .set({'title': id, 'durationMs': 1000, ...extra});
 
+  // 망이 없으면 Firestore는 목록 읽기에 오류 대신 빈 결과를 줄 수 있다. 그것을
+  // '서버에서 지워졌다'로 읽으면 기기의 서버 클립과 폴더를 지우고, 학습 기록
+  // (`ProgressCloudSync._ref`)은 빈 기록으로 서버를 덮는다(안드로이드 점검
+  // 208번). 가짜 Firestore는 이를 흉내 내지 못해 부르는 꼴을 본다.
+  test('서버 목록은 서버에서만 읽는다', () {
+    final lists = [
+      for (final file in Directory('lib')
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.dart')))
+        ...RegExp(
+                r'\b(libraryClipsRef|libraryCollectionRef|_ref)\([^)]*\)\s*\.get\((.*)\)')
+            .allMatches(file.readAsStringSync()),
+    ];
+    expect(lists.map((m) => m[1]).toSet(),
+        {'libraryClipsRef', 'libraryCollectionRef', '_ref'});
+    for (final read in lists) {
+      expect(read[2], contains('Source.server'), reason: read[1]);
+    }
+  });
+
   /// 이 기기에 이미 있는 서버 클립(연결 줄 포함).
   Future<int> localServerClip(String docId,
       {String owner = 'u1',

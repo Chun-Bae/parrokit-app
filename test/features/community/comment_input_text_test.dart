@@ -89,7 +89,7 @@ void main() {
   test('답글을 쓰는 중이었는지 보내기 전에 잡아 둔다', () {
     // 성공하면 provider가 답글 대상을 지운다. 그 뒤에 물으면 늘 '댓글'이다.
     final code = _code(_submitPath);
-    final captured = code.indexOf('provider.replyingTo != null');
+    final captured = code.indexOf('provider.replyingToIn(postId) != null');
     final sent = code.indexOf('await provider.addComment(');
     expect(captured, greaterThan(0));
     expect(sent, greaterThan(captured), reason: '보내기 전에 잡는다');

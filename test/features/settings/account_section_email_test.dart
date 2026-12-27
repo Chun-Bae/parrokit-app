@@ -14,6 +14,7 @@ import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/data/models/user.dart';
+import 'package:parrokit/features/auth/sign_in_way.dart';
 import 'package:parrokit/features/settings/more/presentation/sections/account_section.dart';
 import 'package:parrokit/features/settings/more/presentation/sections/email_verification_section.dart';
 import 'package:provider/provider.dart';
@@ -44,6 +45,20 @@ class _User extends ChangeNotifier implements UserProvider {
     return verifiedOnServer;
   }
 
+  /// 화면이 스스로 살핀 횟수. 단추로 부른 것과 섞이지 않게 따로 센다.
+  int looks = 0;
+
+  /// 이 폰이 알고 있는 인증 여부. 새로 읽어야 서버를 따라간다.
+  bool verifiedHere = false;
+
+  @override
+  Future<void> refreshEmailVerified() async {
+    looks++;
+    if (!verifiedOnServer) return;
+    verifiedHere = true;
+    notifyListeners();
+  }
+
   @override
   Future<void> sendEmailVerification() async {
     calls.add('send');
@@ -58,14 +73,19 @@ const _emailUser = AppUser(id: 'u1', displayName: '앵무', email: 'a@b.c');
 
 void main() {
   Future<_User> pump(WidgetTester tester,
-      {AppUser? user = _emailUser, required bool verified}) async {
+      {AppUser? user = _emailUser,
+      required bool verified,
+      String? social}) async {
     final provider = _User(user);
     await tester.pumpWidget(ChangeNotifierProvider<UserProvider>.value(
       value: provider,
       child: MaterialApp(
         theme: AppTheme.light,
         scaffoldMessengerKey: scaffoldMessengerKey,
-        home: Scaffold(body: AccountSection(emailVerified: () => verified)),
+        home: Scaffold(
+            body: AccountSection(
+                emailVerified: () => verified || provider.verifiedHere,
+                socialName: () => social)),
       ),
     ));
     return provider;
@@ -99,6 +119,65 @@ void main() {
     expect(find.text('이메일 미인증'), findsNothing);
     expect(find.text('이메일 인증됨'), findsNothing);
     expect(find.byType(EmailVerificationSection), findsNothing);
+  });
+
+  // 잘못 적고 가입한 사람은 메일이 왜 안 오는지 알 길이 없었다(12-26).
+  testWidgets('어느 이메일로 보냈는지 적는다', (tester) async {
+    await pump(tester, verified: false);
+    expect(find.text('a@b.c'), findsOneWidget);
+  });
+
+  group('메일에서 인증하고 돌아오면', () {
+    testWidgets('단추를 누르지 않아도 바뀐다', (tester) async {
+      final user = await pump(tester, verified: false);
+      await tester.pump();
+      expect(user.looks, 1, reason: '들어왔을 때 한 번');
+      expect(find.text('이메일 미인증'), findsOneWidget);
+
+      user.verifiedOnServer = true;
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pump();
+      expect(user.looks, 2);
+      expect(find.text('이메일 인증됨'), findsOneWidget);
+      expect(find.byType(EmailVerificationSection), findsNothing);
+      expect(user.calls, isEmpty);
+    });
+
+    testWidgets('인증한 사람과 소셜로 가입한 사람은 살피지 않는다', (tester) async {
+      expect((await pump(tester, verified: true)).looks, 0);
+      await tester.pumpWidget(const SizedBox());
+      expect((await pump(tester, verified: false, social: '카카오')).looks, 0);
+    });
+  });
+
+  // 카카오·네이버는 이메일을 인증했다고 알려 주지 않아, 그 길로 가입한 사람에게
+  // 인증하라는 빨간 표시가 떴다(12-26).
+  group('소셜로 가입한 사람', () {
+    testWidgets('인증 대신 어느 계정인지 보인다', (tester) async {
+      await pump(tester, verified: false, social: '카카오');
+      expect(find.text('카카오 계정'), findsOneWidget);
+      expect(find.text('이메일 미인증'), findsNothing);
+      expect(find.byType(EmailVerificationSection), findsNothing);
+    });
+
+    test('가입한 길을 uid와 Firebase 길 이름에서 안다', () {
+      expect(socialAccountName('naver:12', const []), '네이버');
+      expect(socialAccountName('naver:12', const ['password']), '네이버');
+      expect(socialAccountName('u', const ['oidc.kakao']), '카카오');
+      expect(socialAccountName('u', const ['password', 'google.com']), '구글');
+      expect(socialAccountName('u', const ['apple.com']), '애플');
+      expect(socialAccountName('u', const ['password']), isNull);
+      expect(socialAccountName('u', const []), isNull);
+    });
   });
 
   group('인증 여부 확인', () {
@@ -147,7 +226,9 @@ void main() {
       value: provider,
       child: MaterialApp(
         theme: AppTheme.light,
-        home: Scaffold(body: AccountSection(emailVerified: () => false)),
+        home: Scaffold(
+            body: AccountSection(
+                emailVerified: () => false, socialName: () => null)),
       ),
     ));
     for (final label in ['인증 여부 확인', '인증 메일 재전송']) {
