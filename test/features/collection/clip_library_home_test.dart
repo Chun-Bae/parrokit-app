@@ -517,7 +517,8 @@ void main() {
 
       expect(shownClips(tester), hasLength(4));
       expect(find.text('4개'), findsOneWidget);
-      expect(tester.widget<ChoiceChip>(chip('전체')).selected, isTrue);
+      // 태그가 하나도 안 남으면 고를 것이 '전체'뿐이라 칩 줄이 없다(12-28).
+      expect(chip('전체'), findsNothing);
     });
 
     testWidgets('고른 위치의 클립이 다 사라져도 전체로 돌아간다', (tester) async {

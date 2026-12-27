@@ -899,6 +899,9 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
     List<String> tags,
   ) {
     final modes = _chipModes(provider);
+    // 고를 것이 '전체' 하나뿐이면 줄을 두지 않는다. 태그도 없고 저장 자리도 한
+    // 가지인 사람에게는 눌러도 달라질 것이 없는 칩이었다(군더더기 덜기, 12-28).
+    if (modes.length <= 1 && tags.isEmpty) return const SizedBox.shrink();
     // 거르개도 목록 칩과 같은 말을 쓴다(5차).
     String label(String mode) => storageStateLabel(mode) ?? mode;
     Widget chip(String text, bool selected, VoidCallback onTap) => Padding(
