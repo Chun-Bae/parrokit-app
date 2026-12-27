@@ -41,7 +41,7 @@ void main() {
     expect(heard.where((t) => t == 1), hasLength(2));
   });
 
-  testWidgets('영상 찾기 줄은 앱이 쓰는 말(클립)로 부른다', (tester) async {
+  testWidgets('쇼츠 탭·클립 탭으로 가는 줄과 머리말을 두지 않는다', (tester) async {
     tester.view.physicalSize = const Size(440, 1100);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -51,11 +51,14 @@ void main() {
     ));
     await tester.pump();
 
-    // '동영상'은 앱 다른 곳에서 안 쓰는 말이고, '영상과 학습 클립'은 같은
-    // 것을 두 이름으로 부른 것이었다(5차).
+    // '동영상'은 앱 다른 곳에서 안 쓰는 말이다(5차).
     expect(find.textContaining('동영상'), findsNothing);
-    expect(find.text('클립으로 보기'), findsOneWidget);
-    expect(find.text('쇼츠로 발견하기'), findsOneWidget);
+    // 쇼츠와 클립은 아래 탭에 있고, 방식 칸이 클립 탭을 연다. 같은 곳으로 가는
+    // 줄 둘과 '오늘은 어떻게 학습해 볼까요?'를 뺐다(군더더기 덜기, 12-28).
+    expect(find.text('클립으로 보기'), findsNothing);
+    expect(find.text('쇼츠로 발견하기'), findsNothing);
+    expect(find.text('학습할 영상 찾기'), findsNothing);
+    expect(find.textContaining('학습해 볼까요'), findsNothing);
   });
 
   test('저장 키는 예전 이름 그대로라 예전 값도 읽는다(5차 353)', () async {

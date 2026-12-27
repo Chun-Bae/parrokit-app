@@ -11,11 +11,7 @@
 /// 홈의 버튼 이름이자 그 화면의 제목.
 const String learningHubTitle = '학습하기';
 
-/// 화면 머리말.
-const String learningHubHeadline = '오늘은 어떻게\n학습해 볼까요?';
-
-/// 섹션 제목 셋. 위의 '오늘 할 것'에도 '따라 말하기'가 있어, 아래 카드는 영상으로
-/// 하는 것임을 제목에 적는다(12-27).
+/// 섹션 제목 둘. 위의 '오늘 할 것'에도 '따라 말하기'가 있어, 아래 카드는 영상으로
+/// 하는 것임을 제목에 적는다(12-27). 머리말과 '학습할 영상 찾기'는 뺐다(12-28).
 const String learningHubTodayTitle = '오늘 할 것';
 const String learningHubMethodTitle = '영상으로 학습';
-const String learningHubFindVideoTitle = '학습할 영상 찾기';

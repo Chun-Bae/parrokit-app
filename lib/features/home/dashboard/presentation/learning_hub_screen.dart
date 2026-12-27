@@ -29,6 +29,12 @@ Future<void> applyStudyMode(int mode) async {
   await AppConfig.saveToPrefs();
 }
 
+/// 학습하기 화면. 오늘 할 것 셋과, 영상으로 하는 두 방식.
+///
+/// 전에는 머리말 두 줄('오늘은 어떻게 학습해 볼까요?'), 방식을 고른 뒤 누르는
+/// '영상 고르기' 단추와 그 풀이, 쇼츠 탭·클립 탭으로 가는 줄 둘이 더 있었다.
+/// 방식 칸을 누르면 바로 영상을 고르러 가고, 쇼츠와 클립은 아래 탭에 있다
+/// (군더더기 덜기, 12-28).
 class LearningHubScreen extends StatefulWidget {
   const LearningHubScreen({super.key});
 
@@ -37,7 +43,13 @@ class LearningHubScreen extends StatefulWidget {
 }
 
 class _LearningHubScreenState extends State<LearningHubScreen> {
-  int mode = 0;
+  /// 방식을 적용하고 영상을 고르는 곳(보관함의 클립 탭)을 연다.
+  Future<void> _pickVideo(int mode) async {
+    await applyStudyMode(mode);
+    // 마지막에 본 탭이 아니라 클립 탭을 연다.
+    CollectionShellScreen.openTab(CollectionShellScreen.clipTab);
+    if (mounted) unawaited(context.push(AppRoutes.collectionPath));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -46,36 +58,6 @@ class _LearningHubScreenState extends State<LearningHubScreen> {
     final surface = palette.surface;
     final ink = palette.ink;
     final muted = palette.muted;
-    final accent = palette.accent;
-
-    Widget destination(
-        IconData icon, String title, String subtitle, String path) {
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 10),
-        child: Material(
-          color: surface,
-          borderRadius: BorderRadius.circular(AppRadius.xl),
-          child: ListTile(
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppRadius.xl)),
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-            leading: Icon(icon, color: ink),
-            title: Text(title,
-                style: TextStyle(color: ink, fontWeight: FontWeight.w700)),
-            subtitle: Text(subtitle,
-                style: context.texts.bodySmall.copyWith(color: muted)),
-            trailing: Icon(Icons.arrow_forward_rounded, color: muted),
-            onTap: () {
-              if (path == AppRoutes.collectionPath) {
-                CollectionShellScreen.openTab(CollectionShellScreen.clipTab);
-              }
-              context.push(path);
-            },
-          ),
-        ),
-      );
-    }
 
     return Scaffold(
       backgroundColor: background,
@@ -89,14 +71,6 @@ class _LearningHubScreenState extends State<LearningHubScreen> {
         padding: EdgeInsets.fromLTRB(
             24, 16, 24, MediaQuery.paddingOf(context).bottom + 120),
         children: [
-          // 눕힌 폰은 머리말 두 줄이 화면을 차지해 '오늘 할 것'이 안 보였다.
-          Text(
-              MediaQuery.sizeOf(context).width >= 600
-                  ? learningHubHeadline.replaceAll('\n', ' ')
-                  : learningHubHeadline,
-              style: context.texts.headlineLarge
-                  .copyWith(color: ink, height: 1.3)),
-          const SizedBox(height: 28),
           TodayStudyList(
             accountId: context.read<UserProvider?>()?.currentUser?.id ??
                 guestAccountId,
@@ -113,16 +87,15 @@ class _LearningHubScreenState extends State<LearningHubScreen> {
           const SizedBox(height: 12),
           LayoutBuilder(builder: (context, constraints) {
             final cards = List.generate(2, (index) {
-              final selected = mode == index;
               return Semantics(
-                selected: selected,
                 button: true,
                 child: Material(
-                  color: selected ? accent : surface,
+                  color: surface,
                   borderRadius: BorderRadius.circular(AppRadius.xl),
                   child: InkWell(
+                    key: ValueKey('study-mode-$index'),
                     borderRadius: BorderRadius.circular(AppRadius.xl),
-                    onTap: () => setState(() => mode = index),
+                    onTap: () => _pickVideo(index),
                     child: Padding(
                       padding: const EdgeInsets.all(18),
                       child: Column(
@@ -133,30 +106,23 @@ class _LearningHubScreenState extends State<LearningHubScreen> {
                                   index == 0
                                       ? Icons.record_voice_over_rounded
                                       : Icons.headphones_rounded,
-                                  color: selected ? palette.onAccent : ink,
+                                  color: ink,
                                   size: 30),
                               const Spacer(),
-                              if (selected)
-                                Icon(Icons.check_circle_rounded,
-                                    color: palette.onAccent, size: 20),
+                              Icon(Icons.arrow_forward_rounded,
+                                  color: muted, size: 20),
                             ]),
                             const SizedBox(height: 20),
                             Text(index == 0 ? '따라 말하기' : '반복 듣기',
-                                style: context.texts.titleLarge.copyWith(
-                                    color: selected ? palette.onAccent : ink)),
+                                style: context.texts.titleLarge
+                                    .copyWith(color: ink)),
                             const SizedBox(height: 6),
                             Text(
                                 index == 0
                                     ? '듣고 내 목소리로\n소리 내어 연습해요'
                                     : '좋아하는 구간을\n여러 번 들어요',
-                                style: context.texts.bodySmall.copyWith(
-                                    // inkSoft는 브랜드가 파랑으로 바뀐 뒤 선택된
-                                    // 파란 카드 위에서 거의 안 보였다
-                                    color: selected
-                                        ? palette.onAccent
-                                            .withValues(alpha: 0.85)
-                                        : muted,
-                                    height: 1.6)),
+                                style: context.texts.bodySmall
+                                    .copyWith(color: muted, height: 1.6)),
                           ]),
                     ),
                   ),
@@ -179,49 +145,6 @@ class _LearningHubScreenState extends State<LearningHubScreen> {
               Expanded(child: cards[1]),
             ]);
           }),
-          // 카드 아래에 있던 설명 문단(카드 설명과 겹치고 '준비 중' 안내가
-          // 섞여 있었다)은 지웠다. 할 일은 아래 버튼 문구가 말해준다.
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            key: const ValueKey('study-start'),
-            onPressed: () async {
-              await applyStudyMode(mode);
-              // 영상을 고르는 곳이라 클립 탭을 연다(마지막에 본 탭이 아니라).
-              CollectionShellScreen.openTab(CollectionShellScreen.clipTab);
-              if (context.mounted) context.push(AppRoutes.collectionPath);
-            },
-            style: FilledButton.styleFrom(
-              backgroundColor: accent,
-              foregroundColor: palette.onAccent,
-              iconColor: palette.onAccent,
-              minimumSize: const Size.fromHeight(56),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(AppRadius.lg)),
-            ),
-            icon: const Icon(Icons.play_arrow_rounded),
-            label: Text(mode == 0 ? '따라 말할 영상 고르기' : '반복해서 들을 영상 고르기',
-                style: const TextStyle(fontWeight: FontWeight.w800)),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            mode == 0
-                ? '영상을 고르면 자막 한 줄마다 멈춰 따라 말할 틈을 줘요.'
-                : '영상을 고르면 한 구간을 계속 반복해서 들려줘요.',
-            key: const ValueKey('study-mode-hint'),
-            textAlign: TextAlign.center,
-            style: context.texts.bodySmall.copyWith(color: muted),
-          ),
-          const SizedBox(height: 30),
-          Text(learningHubFindVideoTitle,
-              style: context.texts.titleLarge.copyWith(color: ink)),
-          const SizedBox(height: 14),
-          destination(Icons.swipe_up_rounded, '쇼츠로 발견하기',
-              '짧은 영상을 넘기며 마음에 드는 표현 찾기', AppRoutes.explorePath),
-          // '동영상'은 앱 다른 곳에서 쓰지 않는 말이고, '영상과 학습 클립'은
-          // 같은 것을 두 이름으로 부른 것이었다(5차).
-          destination(Icons.video_library_outlined, '클립으로 보기',
-              '보관함에 모아 둔 클립에서 고르기', AppRoutes.collectionPath),
-          // 눌러도 아무 일 없던 '함께 나눈 영상 보기(준비 중)' 줄은 지웠다(4차).
         ],
       ),
     );

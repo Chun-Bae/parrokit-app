@@ -1,10 +1,9 @@
-// 학습하기 화면의 방법 고르기·시작·영상 찾기 줄(정리 잡 반복 512).
+// 학습하기 화면의 방식 칸(정리 잡 반복 512, 12-28에 고침).
 //
 // `applyStudyMode`와 탭 요청은 `learning_hub_test`가 본다. 남은 것은 화면:
-// 방법 카드를 누르면 그 방법이 골라지고 단추·안내 글이 바뀐다. 시작하면
-// 고른 방법을 적용하고 보관함의 **클립 탭**을 연다. '쇼츠로 발견하기'는
-// 쇼츠로, '클립으로 보기'는 클립 탭으로. 좁은 화면·큰 글자면 카드를 세로로
-// 쌓는다.
+// 방식 칸을 누르면 그 방식을 적용하고 보관함의 **클립 탭**을 연다. 전에는 칸을
+// 골라 놓고 아래 '영상 고르기' 단추를 한 번 더 눌러야 했다. 좁은 화면·큰
+// 글자면 칸을 세로로 쌓는다.
 //
 // 실행: flutter test test/features/home/learning_hub_actions_test.dart
 import 'package:flutter/material.dart';
@@ -50,36 +49,17 @@ void main() {
   Finder card(String title) =>
       find.ancestor(of: find.text(title), matching: find.byType(InkWell)).first;
 
-  /// 카드 둘레의 Semantics(골랐는지 알리는 것). 가장 가까운 것은 InkWell이
-  /// 단 것이라 selected를 가진 것을 고른다.
-  bool selected(WidgetTester tester, String title) => tester
-      .widgetList<Semantics>(
-          find.ancestor(of: find.text(title), matching: find.byType(Semantics)))
-      .firstWhere((s) => s.properties.selected != null)
-      .properties
-      .selected!;
-
-  testWidgets('처음은 따라 말하기, 반복 듣기를 누르면 그것이 골라지고 단추·안내가 바뀐다', (tester) async {
+  testWidgets('고르는 표시와 따로 누르는 단추가 없다', (tester) async {
     await pump(tester);
-    expect(selected(tester, '따라 말하기'), isTrue);
-    expect(selected(tester, '반복 듣기'), isFalse);
-    expect(find.text('따라 말할 영상 고르기'), findsOneWidget);
-    expect(find.textContaining('자막 한 줄마다 멈춰'), findsOneWidget);
-
-    await tester.tap(card('반복 듣기'));
-    await tester.pump();
-    expect(selected(tester, '따라 말하기'), isFalse);
-    expect(selected(tester, '반복 듣기'), isTrue);
-    expect(find.text('반복해서 들을 영상 고르기'), findsOneWidget);
-    expect(find.textContaining('한 구간을 계속 반복'), findsOneWidget);
-    expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
+    expect(find.byKey(const ValueKey('study-start')), findsNothing);
+    expect(find.byKey(const ValueKey('study-mode-hint')), findsNothing);
+    expect(find.byIcon(Icons.check_circle_rounded), findsNothing);
+    expect(find.textContaining('영상 고르기'), findsNothing);
   });
 
-  testWidgets('시작하면 고른 방법을 적용하고 보관함의 클립 탭을 연다', (tester) async {
+  testWidgets('반복 듣기 칸을 누르면 그 방식으로 보관함의 클립 탭을 연다', (tester) async {
     await pump(tester);
     await tester.tap(card('반복 듣기'));
-    await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('study-start')));
     await tester.pumpAndSettle();
     expect(AppConfig.loopSegment, isTrue);
     expect(AppConfig.playWholeClip, isFalse);
@@ -89,21 +69,17 @@ void main() {
     expect(find.text('보관함'), findsOneWidget);
   });
 
-  testWidgets('쇼츠로 발견하기는 쇼츠로 가고 보관함 탭은 건드리지 않는다', (tester) async {
+  testWidgets('따라 말하기 칸을 누르면 한 줄마다 멈추는 방식으로 클립 탭을 연다', (tester) async {
+    AppConfig.loopSegment = true;
     await pump(tester);
-    await tester.tap(find.text('쇼츠로 발견하기'));
+    // '오늘 할 것'에도 '따라 말하기'가 있다. 방식 칸은 열쇠로 찾는다.
+    await tester.tap(find.byKey(const ValueKey('study-mode-0')));
     await tester.pumpAndSettle();
-    expect(find.text('쇼츠'), findsOneWidget);
-    expect(AppConfig.libraryTab, CollectionShellScreen.wordTab);
-    expect(CollectionShellScreen.requestedTab.value, isNull);
-  });
-
-  testWidgets('클립으로 보기는 보관함의 클립 탭으로 간다', (tester) async {
-    await pump(tester);
-    await tester.tap(find.text('클립으로 보기'));
-    await tester.pumpAndSettle();
-    expect(find.text('보관함'), findsOneWidget);
+    expect(AppConfig.playWholeClip, isTrue);
+    expect(AppConfig.pauseEachLine, isTrue);
+    expect(AppConfig.loopSegment, isFalse);
     expect(AppConfig.libraryTab, CollectionShellScreen.clipTab);
+    expect(find.text('보관함'), findsOneWidget);
   });
 
   for (final (label, size, scale, stacked) in [

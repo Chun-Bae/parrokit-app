@@ -14,8 +14,10 @@ String _code(String path) => File(path)
     .where((line) => !line.trimLeft().startsWith('//'))
     .join('\n');
 
-const _screen = 'lib/features/home/dashboard/presentation/learning_hub_screen.dart';
-const _bar = 'lib/features/home/dashboard/presentation/widgets/today_start_bar.dart';
+const _screen =
+    'lib/features/home/dashboard/presentation/learning_hub_screen.dart';
+const _bar =
+    'lib/features/home/dashboard/presentation/widgets/today_start_bar.dart';
 
 void main() {
   test('화면 제목이 눌러서 들어온 버튼 이름과 같다', () {
@@ -34,8 +36,6 @@ void main() {
   test("한 화면 안에서 '학습'과 '공부'가 섞이지 않는다", () {
     expect(learningHubTodayTitle, '오늘 할 것');
     expect(learningHubMethodTitle, '영상으로 학습');
-    expect(learningHubFindVideoTitle, '학습할 영상 찾기');
-    expect(learningHubHeadline, contains('학습해'));
     // 화면 파일에도 '공부'가 남지 않았다.
     expect(_code(_screen).contains('공부'), isFalse);
   });
