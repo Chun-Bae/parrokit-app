@@ -1062,39 +1062,35 @@ class _SentenceCollectionPreviewState extends State<SentenceCollectionPreview>
                   // 보였지만 내용이 없는 자리표시라 눌러도 아무 일이 없었다(원칙 5).
                   // 실제 묶음이 생기면 이 자리에 다시 붙인다.
                   // 커뮤니티 '문장' 탭 안이라 큰 제목('공유된 문장')은 탭 이름과
-                  // 겹쳤다(5차 343). 안내 한 줄과 고르는 칩만 남긴다.
-                  // 좁고 글씨가 크면 칩을 아랫줄로 내린다. 한 줄(Row)일 때는
-                  // 안내 글이 칩 옆 좁은 틈에서 세 줄로 꺾였다(손님 눈 목록 11
-                  // '르', 12-24).
-                  WrappingHeader(spacing: 4, runSpacing: 0, leading: [
-                    Text('저장해서 내 문장으로 연습해요',
-                        softWrap: false,
-                        style: context.texts.bodySmall.copyWith(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurfaceVariant)),
-                  ], trailing: [
-                    for (final (popular, label) in [
-                      (true, '인기'),
-                      (false, '최신')
-                    ])
-                      Padding(
-                        padding: const EdgeInsets.only(left: 4),
-                        child: ChoiceChip(
-                          label: Text(label),
-                          selected: sortPopular == popular,
-                          showCheckmark: false,
-                          visualDensity: VisualDensity.compact,
-                          onSelected: (_) =>
-                              setState(() => sortPopular = popular),
-                        ),
-                      ),
-                    IconButton(
-                        key: const ValueKey('refresh-shared'),
-                        tooltip: '새로고침',
-                        onPressed: sharedLoading ? null : refreshExplore,
-                        icon: const Icon(Icons.refresh_rounded)),
-                  ]),
+                  // 겹쳤다(5차 343). 그 뒤 남겨 둔 안내 한 줄('저장해서 내 문장으로
+                  // 연습해요')도 뺐다 - 카드의 책갈피 단추가 하는 말이다(군더더기
+                  // 덜기, 12-28). 고르는 칩만 오른쪽에 둔다.
+                  WrappingHeader(
+                      spacing: 4,
+                      runSpacing: 0,
+                      leading: const [],
+                      trailing: [
+                        for (final (popular, label) in [
+                          (true, '인기'),
+                          (false, '최신')
+                        ])
+                          Padding(
+                            padding: const EdgeInsets.only(left: 4),
+                            child: ChoiceChip(
+                              label: Text(label),
+                              selected: sortPopular == popular,
+                              showCheckmark: false,
+                              visualDensity: VisualDensity.compact,
+                              onSelected: (_) =>
+                                  setState(() => sortPopular = popular),
+                            ),
+                          ),
+                        IconButton(
+                            key: const ValueKey('refresh-shared'),
+                            tooltip: '새로고침',
+                            onPressed: sharedLoading ? null : refreshExplore,
+                            icon: const Icon(Icons.refresh_rounded)),
+                      ]),
                   const SizedBox(height: 10),
                   if (sharedLoading)
                     const Padding(

@@ -862,9 +862,10 @@ void main() {
     expect(find.text('문장 가져오기'), findsOneWidget);
   });
 
-  // 커뮤니티 '문장' 탭의 안내·정렬 줄. 화면·글씨를 가장 크게 한 폰에서 안내 글이
-  // 칩 옆 좁은 틈에서 세 줄로 꺾였다(손님 눈 목록 11 '르', 12-24 에뮬레이터).
-  testWidgets('좁고 글씨가 커도 둘러보기의 안내 글은 한 줄이고 칩은 아랫줄로 간다', (tester) async {
+  // 커뮤니티 '문장' 탭의 정렬 줄. 전에는 왼쪽에 안내 글('저장해서 내 문장으로
+  // 연습해요')이 있었고, 화면·글씨를 가장 크게 한 폰에서 칩 옆 좁은 틈에 세 줄로
+  // 꺾였다(손님 눈 목록 11 '르', 12-24). 그 글은 뺐다(군더더기 덜기, 12-28).
+  testWidgets('둘러보기에 안내 글은 없고, 좁고 글씨가 커도 정렬 칩과 새로고침이 화면 안에 있다', (tester) async {
     addTearDown(tester.view.reset);
     tester.platformDispatcher.textScaleFactorTestValue = 1.3;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -876,22 +877,22 @@ void main() {
     };
     addTearDown(() => FlutterError.onError = onError);
 
-    Future<Rect> hintAt(double width) async {
-      tester.view.physicalSize = Size(width, 900);
-      tester.view.devicePixelRatio = 1;
-      await tester.pumpWidget(exploreApp());
-      await tester.pumpAndSettle();
-      return tester.getRect(find.text('저장해서 내 문장으로 연습해요'));
-    }
+    tester.view.physicalSize = const Size(320, 900);
+    tester.view.devicePixelRatio = 1;
+    await tester.pumpWidget(exploreApp());
+    await tester.pumpAndSettle();
 
-    final wide = await hintAt(1200);
-    final narrow = await hintAt(320);
-    expect(narrow.height, wide.height, reason: '안내 글이 여러 줄로 꺾였다');
-    final chip = tester.getRect(find.widgetWithText(ChoiceChip, '인기'));
-    expect(chip.top, greaterThanOrEqualTo(narrow.bottom));
+    expect(find.text('저장해서 내 문장으로 연습해요'), findsNothing);
+    final popular = tester.getRect(find.widgetWithText(ChoiceChip, '인기'));
+    final latest = tester.getRect(find.widgetWithText(ChoiceChip, '최신'));
     final refresh =
         tester.getRect(find.byKey(const ValueKey('refresh-shared')));
+    expect(popular.left, greaterThanOrEqualTo(0));
+    expect(latest.left, greaterThanOrEqualTo(popular.right));
+    expect(refresh.left, greaterThanOrEqualTo(latest.right));
     expect(refresh.right, lessThanOrEqualTo(320));
+    // 한 줄에 있다.
+    expect(latest.center.dy, closeTo(popular.center.dy, 1));
   });
 
   // 받다가 실패하면 창은 이미 닫혀 있다. 전에는 메뉴를 다시 열고 주소를 처음부터
