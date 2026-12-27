@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -109,6 +111,7 @@ class _WordTypingSheetState extends State<WordTypingSheet> with NoticeState {
 
   @override
   void dispose() {
+    _autoNext?.cancel();
     disposeNotice();
     _input.dispose();
     _focus.dispose();
@@ -117,6 +120,26 @@ class _WordTypingSheetState extends State<WordTypingSheet> with NoticeState {
   }
 
   final ScrollController _scroll = ScrollController();
+
+  /// 맞힌 뒤 저절로 다음 문제로 넘기려고 걸어 둔 것([wordGameAutoNextDelay]).
+  Timer? _autoNext;
+
+  /// 맞혔으면 잠깐 뒤 다음 문제로 넘긴다(군더더기 덜기, 12-28). 보기 고르는
+  /// 게임과 같다: 더 읽을 것이 있거나 화면 읽기를 쓰면 걸지 않는다.
+  void _scheduleAutoNext(WordTypingQuestion question) {
+    _autoNext?.cancel();
+    // 뜻을 하나만 적어 맞혔으면 나머지 뜻까지 적힌 정답을 보여 준다. 읽을 틈을
+    // 뺏지 않는다.
+    if (question.leavesOutMeaning(_input.text)) return;
+    if (MediaQuery.accessibleNavigationOf(context)) return;
+    final at = index;
+    _autoNext = Timer(wordGameAutoNextDelay, () {
+      if (!mounted || correct != true || index != at) return;
+      // 그만할지 묻는 창이 떠 있으면 그 뒤에서 넘기지 않는다.
+      if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+      _next();
+    });
+  }
 
   // 확인 단추는 적은 것이 있을 때만 켠다.
   void _onTyped() => setState(() {});
@@ -153,6 +176,7 @@ class _WordTypingSheetState extends State<WordTypingSheet> with NoticeState {
     revealWordGameFeedback(this, _scroll);
     if (_played.add(question.wordId)) widget.onPlayed?.call(question.wordId);
     if (!isCorrect) widget.onWrongAnswer?.call(question.wordId);
+    if (isCorrect) _scheduleAutoNext(question);
   }
 
   /// 매긴 뒤에 알리는 한 줄. 화면에 적고, 화면 읽기에도 같은 말을 한다.
@@ -275,6 +299,7 @@ class _WordTypingSheetState extends State<WordTypingSheet> with NoticeState {
     // 아직 매기지 않은 문제는 넘기지 않는다. '다음'이 두 번 눌리면 한 문제를
     // 건너뛴다.
     if (correct == null) return;
+    _autoNext?.cancel();
     setState(() {
       index++;
       correct = null;
@@ -464,6 +489,8 @@ class _WordTypingSheetState extends State<WordTypingSheet> with NoticeState {
       say: alike ? '' : question.say,
       language: widget.language,
       onNotice: showNotice,
+      // 듣겠다는 사람을 두고 넘어가지 않는다.
+      onSay: () => _autoNext?.cancel(),
     );
     final buttons = Row(
       children: [

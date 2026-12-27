@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -209,12 +210,38 @@ class _WordGamePlaySheetState extends State<WordGamePlaySheet>
 
   @override
   void dispose() {
+    _autoNext?.cancel();
     disposeNotice();
     _scroll.dispose();
     super.dispose();
   }
 
   final ScrollController _scroll = ScrollController();
+
+  /// 맞힌 뒤 저절로 다음 문제로 넘기려고 걸어 둔 것([wordGameAutoNextDelay]).
+  Timer? _autoNext;
+
+  /// 맞혔으면 잠깐 뒤 다음 문제로 넘긴다. 더 읽을 것이 있으면 걸지 않는다.
+  void _scheduleAutoNext(WordGameQuestion question) {
+    _autoNext?.cancel();
+    // 답한 뒤에 새로 보이는 것(채워진 예문, 들은 단어의 글자, 덧붙인 말)이
+    // 있으면 읽을 틈을 뺏지 않는다. 그래서 '뜻 고르기'와 맞는 짝의 OX에서만
+    // 저절로 넘어간다.
+    if (question.reveal.isNotEmpty ||
+        question.hintReveal.isNotEmpty ||
+        question.rightNote.isNotEmpty) {
+      return;
+    }
+    // 화면 읽기는 '맞았어요'를 읽는 도중에 화면이 바뀌면 끊긴다.
+    if (MediaQuery.accessibleNavigationOf(context)) return;
+    final at = index;
+    _autoNext = Timer(wordGameAutoNextDelay, () {
+      if (!mounted || picked == null || index != at) return;
+      // 그만할지 묻는 창이 떠 있으면 그 뒤에서 넘기지 않는다.
+      if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+      _next();
+    });
+  }
 
   int index = 0;
 
@@ -269,12 +296,14 @@ class _WordGamePlaySheetState extends State<WordGamePlaySheet>
     if (choice != question.answerIndex) {
       widget.onWrongAnswer?.call(question.wordId);
     }
+    if (isCorrect) _scheduleAutoNext(question);
   }
 
   void _next() {
     // 같은 까닭으로, 아직 답하지 않은 문제는 넘기지 않는다. '다음'이 두 번
     // 눌리면 한 문제를 건너뛴다.
     if (picked == null) return;
+    _autoNext?.cancel();
     setState(() {
       index++;
       picked = null;
@@ -432,6 +461,8 @@ class _WordGamePlaySheetState extends State<WordGamePlaySheet>
       say: question.say,
       language: widget.language,
       onNotice: showNotice,
+      // 듣겠다는 사람을 두고 넘어가지 않는다.
+      onSay: () => _autoNext?.cancel(),
     );
     final next = SizedBox(
       width: double.infinity,

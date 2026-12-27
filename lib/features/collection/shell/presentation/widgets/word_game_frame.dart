@@ -123,6 +123,14 @@ class _WordGameSayButtonState extends State<WordGameSayButton> {
 ///
 /// 답하기 전에도 자리를 차지해 답한 뒤에 화면이 밀리지 않는다. 그동안에는
 /// 보이지도 눌리지도 않는다. 문제가 바뀌면 key를 바꿔 듣기 단추가 새로 서게 한다.
+/// 맞힌 뒤 저절로 다음 문제로 넘어갈 때까지의 틈.
+///
+/// 전에는 맞혀도 '다음'을 눌러야 해서 10문제에 스무 번 눌렀다(군더더기 덜기,
+/// 12-28). 초록 표시와 '맞았어요!'를 볼 만큼만 둔다. 틀렸을 때, 더 읽을 것이
+/// 있을 때(덧붙인 말·채워진 해석), 화면 읽기를 쓸 때, '듣기'를 눌렀을 때는
+/// 넘기지 않고 '다음'을 기다린다.
+const Duration wordGameAutoNextDelay = Duration(milliseconds: 900);
+
 class WordGameFeedback extends StatelessWidget {
   const WordGameFeedback({
     super.key,
@@ -132,6 +140,7 @@ class WordGameFeedback extends StatelessWidget {
     this.say = '',
     this.language = '',
     this.onNotice,
+    this.onSay,
     this.answer = '',
     this.missed = const {},
     this.neutral = false,
@@ -161,6 +170,9 @@ class WordGameFeedback extends StatelessWidget {
 
   /// 소리를 낼 수 없을 때 알릴 말을 받는다.
   final ValueChanged<String>? onNotice;
+
+  /// 듣기 단추에 손이 닿았을 때. 게임이 저절로 넘어가려던 것을 멈춘다.
+  final VoidCallback? onSay;
 
   @override
   Widget build(BuildContext context) {
@@ -227,8 +239,11 @@ class WordGameFeedback extends StatelessWidget {
             ),
             if (say.trim().isNotEmpty) ...[
               const SizedBox(width: AppSpacing.sm),
-              WordGameSayButton(
-                  text: say.trim(), language: language, onNotice: onNotice),
+              Listener(
+                onPointerDown: (_) => onSay?.call(),
+                child: WordGameSayButton(
+                    text: say.trim(), language: language, onNotice: onNotice),
+              ),
             ],
           ],
         ),
