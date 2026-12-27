@@ -103,7 +103,11 @@ class _SentenceFilterRowState extends State<SentenceFilterRow> {
                 value: widget.language,
                 onChanged: widget.onLanguageChanged,
               ),
-              for (final item in widget.categories)
+              // 고를 것이 '전체' 하나뿐이면 칩을 두지 않는다. 눌러도 달라지는
+              // 것이 없는 칩이다(군더더기 덜기, 12-28).
+              for (final item in widget.categories.length > 1
+                  ? widget.categories
+                  : const <String>[])
                 ChoiceChip(
                   key: _chips.putIfAbsent(item, GlobalKey.new),
                   label: Text(item),

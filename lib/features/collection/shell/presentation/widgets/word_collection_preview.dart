@@ -127,6 +127,16 @@ class _WordCollectionPreviewState extends State<WordCollectionPreview>
   /// 돌아가게 한다.
   List<String> get _shownCategories {
     final usedTopics = wordTopicsIn(languageWords);
+    // '문장에서'와 '직접 추가'는 두 가지가 다 있을 때만 둔다. 한 가지뿐이면
+    // 골라도 '전체'와 같은 목록이고, 단어가 없으면 거를 것도 없다(군더더기
+    // 덜기, 12-28). 다른 칩과 같이, 고른 채로 그 단어들이 없어져도 남겨 둔다.
+    final fromSentence =
+        languageWords.any((w) => w.sourceSentenceId.isNotEmpty);
+    final byHand = languageWords.any((w) => w.sourceSentenceId.isEmpty);
+    final bySource = [
+      for (final item in categories.skip(1))
+        if (category == item || (fromSentence && byHand)) item,
+    ];
     return [
       categories.first,
       if (category == wordMissedLabel || languageWords.any(_isMissed))
@@ -136,7 +146,7 @@ class _WordCollectionPreviewState extends State<WordCollectionPreview>
         reviewRestingLabel,
       for (final topic in pickableSentenceTopics)
         if (category == topic || usedTopics.contains(topic)) topic,
-      ...categories.skip(1),
+      ...bySource,
     ];
   }
 

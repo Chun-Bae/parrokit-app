@@ -128,18 +128,35 @@ void main() {
           tester.widget<WordReviewDeck>(find.byType(WordReviewDeck)).count, 2);
     });
 
-    testWidgets('주제를 안 쓰면 칩이 전과 같다', (tester) async {
+    List<String?> chips(WidgetTester tester) => [
+          for (final chip
+              in tester.widgetList<ChoiceChip>(find.byType(ChoiceChip)))
+            (chip.label as Text).data,
+        ];
+
+    // '문장에서'와 '직접 추가'는 늘 떠 있었다. 한 가지뿐이면 골라도 '전체'와
+    // 같은 목록이라, 두 가지가 다 있을 때만 둔다(군더더기 덜기, 12-28).
+    testWidgets('주제를 안 쓰고 직접 넣은 단어뿐이면 칩이 없다', (tester) async {
       await seed('desk');
       await open(tester);
-      expect([
-        for (final chip
-            in tester.widgetList<ChoiceChip>(find.byType(ChoiceChip)))
-          (chip.label as Text).data,
-      ], [
-        '전체',
-        '문장에서',
-        '직접 추가'
-      ]);
+      expect(chips(tester), isEmpty);
+    });
+
+    testWidgets('문장에서 건진 단어와 직접 넣은 단어가 다 있으면 그 둘로 거른다', (tester) async {
+      await seed('desk');
+      await MyWordStore.add('guest',
+          language: '영어',
+          word: 'ticket',
+          meaning: '표',
+          example: 'One ticket, please.',
+          sourceSentenceId: 's1');
+      await open(tester);
+      expect(chips(tester), ['전체', '문장에서', '직접 추가']);
+    });
+
+    testWidgets('단어가 하나도 없으면 칩이 없다', (tester) async {
+      await open(tester);
+      expect(chips(tester), isEmpty);
     });
 
     testWidgets('여러 단어를 골라 주제를 붙이고 되돌린다', (tester) async {
