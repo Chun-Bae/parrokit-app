@@ -166,6 +166,11 @@ class _SentenceCollectionPreviewState extends State<SentenceCollectionPreview>
     with NewDayOnResume, RefreshAfterAway {
   bool get explore => widget.exploreOnly;
 
+  /// 지난번에 불러왔을 때 공유된 문장이 하나도 없던 언어들. 앱이 켜져 있는
+  /// 동안만 기억한다. 그런 언어는 다시 불러오는 동안에도 둘러보기 줄의 자리를
+  /// 잡지 않는다.
+  static final Set<String> _languagesWithoutShared = {};
+
   final _swipeKeys = <String, GlobalKey<SwipeActionTileState>>{};
 
   /// 둘러보기 화면의 공유 문장 정렬. true면 좋아요 순, false면 최신 순.
@@ -1011,6 +1016,21 @@ class _SentenceCollectionPreviewState extends State<SentenceCollectionPreview>
     // 휑하게 비었다(안드로이드 점검 12-23).
     final exploreNoticeOnly =
         !sharedLoading && (sharedFailed || visibleShared.isEmpty);
+    // 이 언어로 공유된 문장이 하나도 없으면 둘러보기 줄을 통째로 두지 않는다.
+    // 전에는 제목과 '아직 공유된 문장이 없어요. 내 문장을 공유해 보세요.' 한 줄이
+    // 남아 있었다 - 일본어·중국어에서는 늘 그랬다(에뮬레이터에서 봄, 12-28).
+    // 주제로 걸러서 빈 것은 까닭을 적어야 해서 둔다. 못 불러온 것도 다시 불러올
+    // 길이 있어야 해서 둔다.
+    final noneShared = !sharedFailed && shared.isEmpty;
+    if (!sharedLoading && !sharedFailed) {
+      // 다음에 불러오는 동안 빈 자리를 잡아 둘지 정하려고 적어 둔다. 없던
+      // 언어는 자리를 잡지 않아야 줄이 생겼다 사라지지 않는다.
+      noneShared
+          ? _languagesWithoutShared.add(language)
+          : _languagesWithoutShared.remove(language);
+    }
+    final hideExplore = noneShared &&
+        (!sharedLoading || _languagesWithoutShared.contains(language));
     final double exploreHeight = !exploreNoticeOnly
         ? 158
         : sharedFailed
@@ -1023,9 +1043,9 @@ class _SentenceCollectionPreviewState extends State<SentenceCollectionPreview>
         if (!mounted) return;
         slot.put(
           // 언어·주제 54(여백 14 + 줄 40), 둘러보기 158(제목 + 카드 92 + 여백).
-          heights: [54, if (!explore) exploreHeight],
+          heights: [54, if (!explore && !hideExplore) exploreHeight],
           // 큰 글자에서 글줄 수만큼 높인다.
-          textLines: [1, if (!explore) 4],
+          textLines: [1, if (!explore && !hideExplore) 4],
           build: (index) => index == 0 ? filterRow : exploreRow,
         );
       });
@@ -1044,7 +1064,7 @@ class _SentenceCollectionPreviewState extends State<SentenceCollectionPreview>
                   HeaderTier(height: 54, child: filterRow),
                 ]),
               ),
-              if (!explore)
+              if (!explore && !hideExplore)
                 SliverPersistentHeader(
                   floating: true,
                   delegate: TieredHeaderDelegate(tiers: [

@@ -86,8 +86,11 @@ void main() {
     expect(find.text('おはよう'), findsOneWidget);
   });
 
-  // 공유 문장이 없는 언어(일본어·중국어)에서 화면 가운데가 휑하게 비었다.
-  testWidgets('공유 문장이 없으면 안내 가까이에 내 문장이 온다', (tester) async {
+  // 공유 문장이 없는 언어(일본어·중국어)에서 화면 가운데가 휑하게 비었다. 처음
+  // 에는 빈 자리를 줄였고(12-23), 그 뒤 제목과 안내 한 줄('아직 공유된 문장이
+  // 없어요…')까지 뺐다 - 그 언어에서는 늘 떠 있는 빈 칸이었다(군더더기 덜기,
+  // 12-28).
+  testWidgets('공유 문장이 없으면 둘러보기 줄 없이 칩 바로 아래에 내 문장이 온다', (tester) async {
     tester.view.physicalSize = const Size(800, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -100,8 +103,10 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
-    final notice = tester.getBottomLeft(find.textContaining('아직 공유된 문장이')).dy;
+    expect(find.text('공유 문장 둘러보기'), findsNothing);
+    expect(find.textContaining('아직 공유된 문장이'), findsNothing);
+    final chips = tester.getBottomLeft(find.text('전체')).dy;
     final mine = tester.getTopLeft(find.text('내 문장')).dy;
-    expect(mine - notice, inInclusiveRange(0, 80));
+    expect(mine - chips, inInclusiveRange(0, 60));
   });
 }
