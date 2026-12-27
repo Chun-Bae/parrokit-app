@@ -106,6 +106,26 @@ void main() {
       await pumpBar(tester, _phone);
       expect(find.byType(NativeGlassNavBar), findsOneWidget);
     });
+
+    // 직접 그리는 막대(안드로이드, iOS 26 아래)는 눕힌 폰에서 화면 너비를 다
+    // 덮어 아래 내용을 가렸다(에뮬레이터에서 봄, 12-28). 태블릿처럼 폭을 묶는다.
+    testWidgets('눕힌 폰에서도 직접 그린 막대는 520을 넘지 않고 가운데에 있다', (tester) async {
+      await pumpBar(tester, _phone.flipped);
+      expect(find.byType(NativeGlassNavBar), findsOneWidget);
+      final left = tester.getTopLeft(find.text('쇼츠')).dx;
+      final right = tester.getTopRight(find.text('더보기')).dx;
+      expect(right - left, lessThan(520));
+      expect((left + right) / 2, closeTo(_phone.flipped.width / 2, 12));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('세로로 든 폰에서는 전처럼 화면 너비를 쓴다', (tester) async {
+      await pumpBar(tester, _phone);
+      final left = tester.getTopLeft(find.text('쇼츠')).dx;
+      final right = tester.getTopRight(find.text('더보기')).dx;
+      // 양쪽 여백(16)과 칸 안의 여백을 빼고도 화면의 대부분을 쓴다.
+      expect(right - left, greaterThan(_phone.width * 0.7));
+      expect(right, lessThanOrEqualTo(_phone.width));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   });
 
   group('홈 두 칸', () {

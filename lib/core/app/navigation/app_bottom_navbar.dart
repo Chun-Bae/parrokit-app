@@ -60,14 +60,7 @@ class AppBottomNavBar extends StatelessWidget {
     // 바를 쓰고, 화면을 가로로 다 차지하지 않게 폭을 묶어 가운데 둔다
     // (2026-12-09, 사용자 요청).
     if (usesDrawnNavBar(MediaQuery.sizeOf(context))) {
-      return Align(
-        alignment: Alignment.bottomCenter,
-        heightFactor: 1,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: tabletNavBarMaxWidth),
-          child: _drawn(),
-        ),
-      );
+      return _boundedDrawn();
     }
     return NativeGlassNavBar(
       currentIndex: currentIndex,
@@ -80,9 +73,22 @@ class AppBottomNavBar extends StatelessWidget {
         NativeGlassNavBarItem(label: '보관함', symbol: 'archivebox.fill'),
         NativeGlassNavBarItem(label: '더보기', symbol: 'ellipsis'),
       ],
-      fallback: _drawn(),
+      // 직접 그리는 막대는 폰에서도 폭을 묶는다. 세로로 든 폰은 그보다 좁아
+      // 달라지는 것이 없고, 눕힌 폰에서는 막대가 화면 너비(900dp쯤)를 다 덮어
+      // 아래 내용을 가렸다(에뮬레이터에서 봄, 12-28).
+      fallback: _boundedDrawn(),
     );
   }
+
+  /// 폭을 [tabletNavBarMaxWidth]로 묶어 가운데 둔 직접 그린 막대.
+  Widget _boundedDrawn() => Align(
+        alignment: Alignment.bottomCenter,
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: tabletNavBarMaxWidth),
+          child: _drawn(),
+        ),
+      );
 }
 
 /// 직접 그리는 탭 막대. 불투명한 캡슐에 옅은 그림자를 두고, 고른 칸은 그림 뒤의
