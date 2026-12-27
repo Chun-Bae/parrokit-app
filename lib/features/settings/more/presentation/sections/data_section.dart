@@ -14,14 +14,10 @@ import 'package:parrokit/core/content/study_file_name.dart';
 // 각각 제목이 붙은 섹션이었다. 하는 일은 그대로이고 글만 줄였다.
 
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
-import 'package:parrokit/core/app/router/app_routes.dart';
 import 'package:parrokit/core/infrastructure/services/backup_service.dart';
-import 'package:parrokit/core/infrastructure/services/cache_service.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
-import 'package:parrokit/core/shared/utils/format_bytes.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/core/state/provider/clip_provider.dart';
 import 'package:parrokit/core/content/study_data_transfer.dart';
@@ -30,15 +26,10 @@ import '../widgets/backup_parts_sheet.dart';
 import '../widgets/backup_progress_dialog.dart';
 import '../widgets/nav_tile.dart';
 import 'remote_storage_section.dart';
+export 'remote_storage_section.dart'
+    show cacheClearedMessage, cacheClearPartialMessage;
 import 'study_file_save.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
-
-/// 임시 파일을 다 지웠을 때.
-const String cacheClearedMessage = '임시 파일을 정리했어요.';
-
-/// 쓰는 중인 것이 남았을 때. 무엇도 안 지워졌는데 '정리했어요'만 뜨면
-/// 용량이 그대로인 것을 보고 고장으로 여긴다(5차 566).
-const String cacheClearPartialMessage = '쓰는 중인 파일은 남겨 뒀어요.';
 
 /// 무엇을 담거나 되돌릴지 먼저 고르고(5차 345, 사용자 요청) 진행한다.
 ///
@@ -92,38 +83,13 @@ class DataSection extends StatefulWidget {
 }
 
 class _DataSectionState extends State<DataSection> {
-  bool _clearingCache = false;
-
-  /// 지금 보여 줄 임시 파일 크기. 잰 값은 CacheService가 들고 있다.
-  String get _cacheSize {
-    final bytes = CacheService.instance.sizeBytes.value;
-    return bytes == null ? '' : formatBytes(bytes);
-  }
-
-  void _onCacheSizeChanged() {
-    if (mounted) setState(() {});
-  }
-
   @override
   void initState() {
     super.initState();
-    CacheService.instance.sizeBytes.addListener(_onCacheSizeChanged);
-    _refreshCache();
-    // 캐시 관리 화면을 한 번 열어야만 숫자가 최신으로 보이던 문제 — 이
-    // 카드가 보이는 시점에 바로 최신 값을 받아오도록 한다.
+    // '저장 용량' 창을 열었을 때 숫자가 최신이게, 이 칸이 보이는 때에 받아 둔다.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) context.read<ClipProvider>().refreshStorageUsage();
     });
-  }
-
-  /// 다시 재게 한다. 잰 값은 CacheService가 들고 있어 저장 용량 시트와
-  /// 늘 같다(5차 477, 565). 전에는 각자 재서 숫자가 어긋났다.
-  Future<void> _refreshCache() => CacheService.instance.getCacheSize();
-
-  @override
-  void dispose() {
-    CacheService.instance.sizeBytes.removeListener(_onCacheSizeChanged);
-    super.dispose();
   }
 
   /// 문장·단어를 파일로 주고받는다(사용자 요청 2026-11-17).
@@ -269,46 +235,6 @@ class _DataSectionState extends State<DataSection> {
     }
   }
 
-  Future<void> _clearCache() async {
-    final theme = Theme.of(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('임시 파일 정리'),
-        content: Text(
-          '앱이 잠깐 보관해 둔 파일을 지워요. 쓰는 동안 다시 생길 수 있어요.\n\n정리할 용량: $_cacheSize',
-          style: theme.textTheme.bodyMedium?.copyWith(
-            height: 1.5,
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('취소'),
-          ),
-          FilledButton(
-            key: const ValueKey('clear-cache-confirm'),
-            onPressed: () => Navigator.pop(context, true),
-            // 제목·완료 안내('정리했어요')와 같은 말로(5차). 예전 '삭제'.
-            child: const Text('정리'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    setState(() => _clearingCache = true);
-    // UX: 너무 빨리 끝나면 어색하므로 최소 지연
-    await Future.delayed(const Duration(milliseconds: 500));
-    // 지운 뒤 남은 양을 그대로 돌려준다. 안에서 이미 다시 쟀다.
-    final left = await CacheService.instance.clearCache();
-    if (!mounted) return;
-    setState(() => _clearingCache = false);
-    // 다 못 지웠는데 '정리했어요'만 띄우면, 용량이 그대로인 것을 보고
-    // 고장으로 여긴다(5차 566).
-    showToast(left > 0 ? cacheClearPartialMessage : cacheClearedMessage);
-  }
-
   void _openStorageSheet() {
     showAppSheet<void>(
       context: context,
@@ -335,8 +261,6 @@ class _DataSectionState extends State<DataSection> {
   @override
   Widget build(BuildContext context) {
     final clipProvider = context.watch<ClipProvider>();
-    final cachedCount = clipProvider.cachedRemoteClipCount;
-    final cachedBytes = clipProvider.cachedRemoteStorageUsedBytes;
     final driveLinked = clipProvider.hasGoogleDriveLinked;
 
     // 카드 테두리·그림자·여백 없이 목록으로 붙인다.
@@ -357,21 +281,9 @@ class _DataSectionState extends State<DataSection> {
                 label: '불러오기',
                 onTap: () => runBackup(context, BackupDialogType.restore),
               ),
-              _GridAction(
-                icon: Icons.video_library_outlined,
-                // 화면 제목과 같은 말로 둔다(5차). '보관 영상'은 보관함
-                // 영상과 헷갈렸고, 여는 화면은 '기기 보관 관리'였다.
-                label: '받아 둔 영상',
-                caption: '$cachedCount개 · ${formatBytes(cachedBytes)}',
-                onTap: () =>
-                    context.pushNamed(AppRoutes.storageCacheManagement),
-              ),
-              _GridAction(
-                icon: Icons.cleaning_services_outlined,
-                label: '임시 파일',
-                caption: _clearingCache ? '정리 중' : _cacheSize,
-                onTap: _clearingCache ? null : _clearCache,
-              ),
+              // '받아 둔 영상'과 '임시 파일' 칸이 여기 더 있었다. 같은 숫자가 아래
+              // '저장 용량' 창에도 있어, 정리와 보기를 그 창으로 모았다(군더더기
+              // 덜기, 12-28).
             ],
           ),
           const SizedBox(height: 4),
@@ -414,18 +326,16 @@ class _DataSectionState extends State<DataSection> {
   }
 }
 
-/// 아이콘 위, 이름 아래인 격자 한 칸. 필요하면 작은 숫자를 한 줄 더 붙인다.
+/// 아이콘 위, 이름 아래인 격자 한 칸.
 class _GridAction extends StatelessWidget {
   const _GridAction({
     required this.icon,
     required this.label,
     required this.onTap,
-    this.caption,
   });
 
   final IconData icon;
   final String label;
-  final String? caption;
   final VoidCallback? onTap;
 
   @override
@@ -461,16 +371,6 @@ class _GridAction extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (caption != null && caption!.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      caption!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.texts.labelSmall
-                          .copyWith(color: cs.onSurfaceVariant),
-                    ),
-                  ],
                 ],
               ),
             ),

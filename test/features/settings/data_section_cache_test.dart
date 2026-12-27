@@ -1,6 +1,7 @@
-// 더보기 '데이터' 칸의 임시 파일 정리(정리 잡 반복 345).
+// 저장 용량 창의 임시 파일 정리(정리 잡 반복 345, 12-28에 자리를 옮김).
 //
-// `data_section.dart`는 154줄 중 1줄만 돌았다. 이 칸의 '임시 파일'은 앱의 임시
+// 전에는 더보기 '데이터' 칸의 '임시 파일' 칸이 했다. 같은 숫자가 저장 용량 창
+// 에도 있어 정리를 그 창으로 모았다(군더더기 덜기, 12-28). 이 단추는 앱의 임시
 // 폴더를 **비운다.** 깨지면 조용하다 - 취소했는데 지워지거나, 못 지운 것이
 // 남았는데 '정리했어요'라고 하거나(용량이 그대로라 고장으로 보인다, 5차 566),
 // 정리하는 동안 또 눌린다.
@@ -18,6 +19,9 @@ import 'package:parrokit/core/shared/utils/format_bytes.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/core/state/provider/clip_provider.dart';
 import 'package:parrokit/features/settings/more/presentation/sections/data_section.dart';
+import 'package:parrokit/features/settings/more/presentation/sections/remote_storage_section.dart';
+import 'package:parrokit/features/settings/subscription/domain/subscription_tier.dart';
+import 'package:parrokit/features/settings/subscription/presentation/providers/subscription_provider.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:provider/provider.dart';
@@ -33,13 +37,27 @@ class _Clips extends ChangeNotifier implements ClipProvider {
   int usageRefreshes = 0;
 
   @override
+  int localStorageUsedBytes = 0;
+  @override
   int cachedRemoteClipCount = 3;
   @override
   int cachedRemoteStorageUsedBytes = 5 * 1024 * 1024;
   @override
+  int get serverStorageUsedBytes => 0;
+  @override
   bool get hasGoogleDriveLinked => false;
   @override
   Future<void> refreshStorageUsage() async => usageRefreshes++;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Sub extends ChangeNotifier implements SubscriptionProvider {
+  @override
+  SubscriptionTier get tier => SubscriptionTier.free;
+  @override
+  int? get storageUsedBytes => null;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -91,21 +109,27 @@ void main() {
     tester.view.physicalSize = const Size(800, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(ChangeNotifierProvider<ClipProvider>.value(
-      value: clips,
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<ClipProvider>.value(value: clips),
+        ChangeNotifierProvider<SubscriptionProvider>.value(value: _Sub()),
+      ],
       child: MaterialApp(
         theme: AppTheme.light,
         scaffoldMessengerKey: scaffoldMessengerKey,
-        home: const Scaffold(body: DataSection()),
+        home: const Scaffold(
+            body: SingleChildScrollView(child: RemoteStorageDetails())),
       ),
     ));
     await settleIo(tester, measured);
   }
 
-  /// '임시 파일' 칸을 누르고 묻는 창에서 정리까지 누른다. 묻는 창이 다 닫힌
+  final clearButton = find.byKey(const ValueKey('storage-clear-cache'));
+
+  /// '임시 파일 정리'를 누르고 묻는 창에서 정리까지 누른다. 묻는 창이 다 닫힌
   /// 데까지(0.25초) 간다 - 그 뒤 0.5초 기다림은 아직 안 끝났다.
   Future<void> confirmClear(WidgetTester tester) async {
-    await tester.tap(find.text('임시 파일'));
+    await tester.tap(clearButton);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('clear-cache-confirm')));
     await tester.pump();
@@ -119,24 +143,58 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('열면 임시 파일을 재서 적고, 받아 둔 영상의 개수·용량도 적는다', (tester) async {
+  testWidgets('열면 임시 파일을 재서 칩에 적고, 받아 둔 영상의 용량도 적는다', (tester) async {
     file('a.wav', 1024);
     file('stt/b.mp4', 2048);
     await open(tester);
 
-    expect(find.text(formatBytes(3072)), findsOneWidget);
-    expect(find.text('3개 · ${formatBytes(5 * 1024 * 1024)}'), findsOneWidget);
-    // 이 칸이 보일 때 용량을 바로 다시 잰다.
+    expect(find.text('임시 파일 ${formatBytes(3072)}'), findsOneWidget);
+    expect(
+        find.text('받아 둔 영상 ${formatBytes(5 * 1024 * 1024)}'), findsOneWidget);
+    // 기기 숫자는 칩 셋을 더한 것이다.
+    expect(find.text(formatBytes(5 * 1024 * 1024 + 3072)), findsOneWidget);
+  });
+
+  // 받아 둔 영상이 없으면 그 화면에는 볼 것이 없다.
+  testWidgets('받아 둔 영상이 있을 때만 보러 가는 단추를 둔다', (tester) async {
+    await open(tester);
+    expect(find.byKey(const ValueKey('storage-open-cached')), findsOneWidget);
+
+    clips
+      ..cachedRemoteClipCount = 0
+      ..cachedRemoteStorageUsedBytes = 0
+      ..notifyListeners();
+    await tester.pump();
+    expect(find.byKey(const ValueKey('storage-open-cached')), findsNothing);
+    expect(clearButton, findsOneWidget);
+  });
+
+  // 더보기 '데이터' 칸에는 '받아 둔 영상'과 '임시 파일' 칸이 따로 있었다. 같은
+  // 숫자가 저장 용량 창에도 있어 뺐다(군더더기 덜기, 12-28).
+  testWidgets('더보기 데이터 칸에는 그 두 칸이 없고, 보일 때 용량을 다시 재게 한다', (tester) async {
+    await tester.pumpWidget(ChangeNotifierProvider<ClipProvider>.value(
+      value: clips,
+      child: MaterialApp(
+        theme: AppTheme.light,
+        home: const Scaffold(body: DataSection()),
+      ),
+    ));
+    await tester.pump();
+
+    expect(find.text('백업'), findsOneWidget);
+    expect(find.text('불러오기'), findsOneWidget);
+    expect(find.text('저장 용량'), findsOneWidget);
+    expect(find.text('받아 둔 영상'), findsNothing);
+    expect(find.text('임시 파일'), findsNothing);
     expect(clips.usageRefreshes, 1);
   });
 
   testWidgets('얼마를 정리하는지 묻고, 취소하면 지우지 않는다', (tester) async {
     file('a.wav', 1024);
     await open(tester);
-    await tester.tap(find.text('임시 파일'));
+    await tester.tap(clearButton);
     await tester.pumpAndSettle();
 
-    expect(find.text('임시 파일 정리'), findsOneWidget);
     expect(find.textContaining('정리할 용량: ${formatBytes(1024)}'), findsOneWidget);
 
     await tester.tap(find.text('취소'));
@@ -164,7 +222,8 @@ void main() {
     expect(temp.listSync(), isEmpty);
     expect(temp.existsSync(), isTrue, reason: '폴더 자체는 남긴다');
     expect(find.text(cacheClearedMessage), findsOneWidget);
-    expect(find.text(formatBytes(0)), findsOneWidget);
+    // 알림이 창에 가려도 줄어든 숫자로 알 수 있다.
+    expect(find.text('임시 파일 ${formatBytes(0)}'), findsOneWidget);
   });
 
   // 다 못 지웠는데 '정리했어요'만 띄우면 용량이 그대로인 것을 보고 고장으로
@@ -183,7 +242,7 @@ void main() {
     expect(File('${temp.path}/busy/in-use.pcm').existsSync(), isTrue);
     expect(find.text(cacheClearPartialMessage), findsOneWidget);
     expect(find.text(cacheClearedMessage), findsNothing);
-    expect(find.text(formatBytes(4096)), findsOneWidget);
+    expect(find.text('임시 파일 ${formatBytes(4096)}'), findsOneWidget);
   });
 
   testWidgets('정리하는 동안에는 "정리 중"이라 적고 다시 눌리지 않는다', (tester) async {
@@ -192,11 +251,14 @@ void main() {
     await confirmClear(tester);
 
     expect(find.text('정리 중'), findsOneWidget);
-    await tester.tap(find.text('임시 파일'));
+    expect(tester.widget<TextButton>(clearButton).onPressed, isNull);
+    await tester.tap(clearButton, warnIfMissed: false);
     await tester.pump();
-    expect(find.text('임시 파일 정리'), findsNothing, reason: '묻는 창이 또 뜨지 않는다');
+    expect(find.textContaining('정리할 용량'), findsNothing,
+        reason: '묻는 창이 또 뜨지 않는다');
 
     await finishClear(tester);
     expect(find.text('정리 중'), findsNothing);
+    expect(tester.widget<TextButton>(clearButton).onPressed, isNotNull);
   });
 }

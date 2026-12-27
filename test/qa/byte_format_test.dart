@@ -24,10 +24,11 @@ void main() {
     expect(cache.contains('String formatSize('), isFalse,
         reason: 'CacheService가 제 포맷 함수를 다시 들고 있으면 또 갈라진다');
 
-    final data = File(
-            'lib/features/settings/more/presentation/sections/data_section.dart')
+    // 임시 파일 크기는 저장 용량 창이 적는다(12-28에 더보기 칸에서 옮겼다).
+    final sheet = File('lib/features/settings/more/presentation/sections/'
+            'remote_storage_section.dart')
         .readAsStringSync();
-    expect(data.contains('formatBytes('), isTrue);
+    expect(sheet.contains('formatBytes('), isTrue);
   });
 
   // 위 테스트는 **파일 둘만** 보고 있었다. 그래서 라이브러리 폴더 섹션과 구독

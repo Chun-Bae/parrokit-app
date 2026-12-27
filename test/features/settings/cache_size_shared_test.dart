@@ -15,9 +15,8 @@ void main() {
     expect(CacheService.instance.sizeBytes, isNotNull);
   });
 
-  final service =
-      File('lib/core/infrastructure/services/cache_service.dart')
-          .readAsStringSync();
+  final service = File('lib/core/infrastructure/services/cache_service.dart')
+      .readAsStringSync();
   final dataSection = File(
     'lib/features/settings/more/presentation/sections/data_section.dart',
   ).readAsStringSync();
@@ -35,15 +34,21 @@ void main() {
     expect(service.contains('sizeBytes.value = totalSize'), isTrue);
   });
 
-  test('더보기 칸은 제 값을 따로 두지 않는다', () {
-    expect(dataSection.contains('CacheService.instance.sizeBytes'), isTrue);
-    expect(dataSection.contains("String _cacheSize = ''"), isFalse,
-        reason: '제 상태에 담아 두면 시트와 어긋난다');
+  // 더보기 칸과 저장 용량 시트가 같은 숫자를 따로 보여 줘서, 둘이 어긋나지
+  // 않게 묶어 두던 테스트다. 이제 그 숫자는 시트 한 곳에만 있다(군더더기 덜기,
+  // 12-28).
+  test('더보기 칸은 임시 파일 크기를 적지 않는다', () {
+    final code = dataSection
+        .split('\n')
+        .where((line) => !line.trimLeft().startsWith('//'))
+        .join('\n');
+    expect(code.contains('CacheService'), isFalse);
+    expect(code.contains('formatBytes('), isFalse);
   });
 
   test('저장 용량 시트도 같은 값을 듣는다', () {
-    expect(sheet.contains('CacheService.instance.sizeBytes.addListener'),
-        isTrue);
+    expect(
+        sheet.contains('CacheService.instance.sizeBytes.addListener'), isTrue);
     expect(sheet.contains('removeListener'), isTrue, reason: '떼지 않으면 샌다');
   });
 }

@@ -106,7 +106,9 @@ void main() {
     }
     await tester.pumpWidget(ChangeNotifierProvider<ClipProvider>.value(
         value: _Clips(), child: app));
-    await settle(tester, () => CacheService.instance.sizeBytes.value != null);
+    // 전에는 이 칸이 뜨자마자 임시 파일을 쟀다. 그 숫자를 '저장 용량' 창으로
+    // 옮겨서 여기서는 재지 않는다(군더더기 덜기, 12-28).
+    await tester.pump();
 
     await tester.tap(find.text('백업'));
     await tester.pumpAndSettle();

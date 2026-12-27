@@ -12,7 +12,9 @@ import 'package:parrokit/core/infrastructure/services/cache_service.dart';
 import 'package:parrokit/core/shared/utils/format_bytes.dart';
 
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/core/app/router/app_router.dart';
 import 'package:parrokit/core/shared/theme/app_spacing.dart';
 import 'package:parrokit/core/state/provider/clip_provider.dart';
@@ -22,6 +24,13 @@ import 'package:parrokit/features/settings/subscription/domain/subscription_quot
 import 'package:parrokit/features/settings/subscription/presentation/providers/subscription_provider.dart';
 import 'package:parrokit/features/settings/subscription/presentation/paywall_presenter.dart';
 import 'package:parrokit/features/settings/subscription/presentation/subscription_texts.dart';
+
+/// 임시 파일을 다 지웠을 때.
+const String cacheClearedMessage = '임시 파일을 정리했어요.';
+
+/// 쓰는 중인 것이 남았을 때. 무엇도 안 지워졌는데 '정리했어요'만 뜨면
+/// 용량이 그대로인 것을 보고 고장으로 여긴다(5차 566).
+const String cacheClearPartialMessage = '쓰는 중인 파일은 남겨 뒀어요.';
 
 /// 로컬·서버·Google Drive 저장 용량과 Drive 연동 버튼. 더보기 데이터 카드의
 /// "저장 용량 · Google Drive" 줄을 누르면 시트로 열린다.
@@ -45,6 +54,9 @@ class _RemoteStorageDetailsState extends State<RemoteStorageDetails> {
   /// 값이어야 한다(5차 565). 각자 재던 때는 그 사이에 임시 파일이 늘면
   /// 한 화면에서 '34 MB'와 '38 MB'가 같이 보였다.
   int? _cacheBytes;
+
+  /// 임시 파일을 지우는 중.
+  bool _clearing = false;
 
   @override
   void initState() {
@@ -71,6 +83,59 @@ class _RemoteStorageDetailsState extends State<RemoteStorageDetails> {
     final bytes = await read();
     if (!mounted) return;
     setState(() => _cacheBytes = bytes);
+  }
+
+  /// 임시 파일을 지운다. 묻고 나서 지운다.
+  ///
+  /// 전에는 더보기 데이터 칸의 '임시 파일' 칸이 했다. 같은 숫자가 이 창에도
+  /// 있어 이리로 모았다(군더더기 덜기, 12-28).
+  Future<void> _clearCache() async {
+    final theme = Theme.of(context);
+    final size = _cacheBytes == null ? '' : formatBytes(_cacheBytes!);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('임시 파일 정리'),
+        content: Text(
+          '앱이 잠깐 보관해 둔 파일을 지워요. 쓰는 동안 다시 생길 수 있어요.\n\n정리할 용량: $size',
+          style: theme.textTheme.bodyMedium?.copyWith(
+            height: 1.5,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            key: const ValueKey('clear-cache-confirm'),
+            onPressed: () => Navigator.pop(context, true),
+            // 제목·완료 안내('정리했어요')와 같은 말로(5차). 예전 '삭제'.
+            child: const Text('정리'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _clearing = true);
+    // UX: 너무 빨리 끝나면 어색하므로 최소 지연
+    await Future.delayed(const Duration(milliseconds: 500));
+    // 지운 뒤 남은 양을 그대로 돌려준다. 안에서 이미 다시 쟀다.
+    final left = await CacheService.instance.clearCache();
+    if (!mounted) return;
+    setState(() => _clearing = false);
+    // 다 못 지웠는데 '정리했어요'만 띄우면, 용량이 그대로인 것을 보고
+    // 고장으로 여긴다(5차 566).
+    showToast(left > 0 ? cacheClearPartialMessage : cacheClearedMessage);
+  }
+
+  /// 받아 둔 영상 목록으로 간다. 이 칸이 시트 안에 있으면 시트를 먼저 닫는다.
+  void _openCachedVideos(BuildContext context) {
+    final router = GoRouter.of(context);
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) navigator.pop();
+    router.pushNamed(AppRoutes.storageCacheManagement);
   }
 
   Widget _buildDriveUsageCard(BuildContext context) {
@@ -197,6 +262,7 @@ class _RemoteStorageDetailsState extends State<RemoteStorageDetails> {
     final subscription = context.watch<SubscriptionProvider>();
     final localUsed = clipProvider.localStorageUsedBytes;
     final cachedBytes = clipProvider.cachedRemoteStorageUsedBytes;
+    final cachedCount = clipProvider.cachedRemoteClipCount;
     final deviceTotal = localUsed + cachedBytes + (_cacheBytes ?? 0);
     // 서버가 센 값이 있으면 그것을 쓴다. 앱이 기기 목록을 더한 값은
     // 기기마다 달라서 한도를 말할 근거가 못 된다(5차).
@@ -219,7 +285,9 @@ class _RemoteStorageDetailsState extends State<RemoteStorageDetails> {
           // 웹 보기 같은 앱 데이터는 세지 않는다. 안드로이드 앱 정보는 사용자
           // 데이터 61 MB인데 여기는 9.3 MB였다(안드로이드 점검 127). 아래 칩
           // 셋을 더한 수라는 것만 말한다.
-          subtitle: '영상과 임시 파일이 쓰는 용량이에요. 임시 파일은 정리할 수 있어요.',
+          // '임시 파일은 정리할 수 있어요.'가 뒤에 붙어 있었다. 이제 바로 아래
+          // 단추가 그 일을 한다(군더더기 덜기, 12-28).
+          subtitle: '영상과 임시 파일이 쓰는 용량이에요.',
           // 전에는 보관한 영상만 세어서, 바로 옆 더보기 칸의 '임시 파일
           // 12.1 MB'와 숫자가 맞지 않았다(5차 450). 어느 쪽이 진짜 기기
           // 사용량인지 알 수 없었다. 이제 기기가 쓰는 것을 모두 더한다.
@@ -244,6 +312,24 @@ class _RemoteStorageDetailsState extends State<RemoteStorageDetails> {
               color: Theme.of(context).colorScheme.surfaceContainerHigh,
             ),
           ],
+          // 더보기 데이터 칸에 따로 있던 두 칸이 하던 일. 받아 둔 영상이 없으면
+          // 볼 것이 없어 그 단추는 두지 않는다.
+          action: Wrap(
+            spacing: 4,
+            children: [
+              TextButton(
+                key: const ValueKey('storage-clear-cache'),
+                onPressed: _clearing ? null : _clearCache,
+                child: Text(_clearing ? '정리 중' : '임시 파일 정리'),
+              ),
+              if (cachedCount > 0)
+                TextButton(
+                  key: const ValueKey('storage-open-cached'),
+                  onPressed: () => _openCachedVideos(context),
+                  child: const Text('받아 둔 영상 보기'),
+                ),
+            ],
+          ),
         ),
         const SizedBox(height: AppSpacing.sm),
         storageUsageCard(

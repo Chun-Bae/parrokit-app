@@ -23,8 +23,7 @@ void main() {
   test('설명이 앱 말투(~요)로 끝난다', () {
     for (final path in _files) {
       final source = File(path).readAsStringSync();
-      for (final match
-          in RegExp(r"'(Drive 전체[^']*)'").allMatches(source)) {
+      for (final match in RegExp(r"'(Drive 전체[^']*)'").allMatches(source)) {
         expect(match.group(1), endsWith('요.'), reason: path);
       }
     }
@@ -57,8 +56,12 @@ void _deviceCardTests() {
       expect(code().contains('이 앱이 이 기기에서 쓰는 용량'), isFalse);
     });
 
-    test('줄일 길을 알려 준다', () {
-      expect(code(), contains('임시 파일은 정리할 수 있어요'));
+    // 전에는 '임시 파일은 정리할 수 있어요.'라고 말로만 알렸다. 이제 바로 아래
+    // 단추가 그 일을 한다(군더더기 덜기, 12-28).
+    test('줄일 길을 말이 아니라 단추로 준다', () {
+      expect(code().contains('임시 파일은 정리할 수 있어요'), isFalse);
+      expect(code(), contains("'임시 파일 정리'"));
+      expect(code(), contains('storage-clear-cache'));
     });
 
     test('나눠 적는 칩 셋은 그대로다', () {

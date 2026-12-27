@@ -10,8 +10,10 @@ import 'package:parrokit/features/settings/more/presentation/storage_cache_manag
 
 const _screenPath =
     'lib/features/settings/more/presentation/storage_cache_management_screen.dart';
-const _entryPath =
-    'lib/features/settings/more/presentation/sections/data_section.dart';
+// 들어오는 길은 저장 용량 창의 단추다. 전에는 더보기 데이터 칸의 한 칸이었다
+// (군더더기 덜기, 12-28).
+const _entryPath = 'lib/features/settings/more/presentation/sections/'
+    'remote_storage_section.dart';
 
 String _code(String path) => File(path)
     .readAsLinesSync()
@@ -23,8 +25,8 @@ void main() {
     expect(cachedScreenTitle, '받아 둔 영상');
 
     final entry = _code(_entryPath);
-    expect(entry, contains("label: '받아 둔 영상'"));
-    expect(entry.contains("label: '보관 영상'"), isFalse);
+    expect(entry, contains("Text('받아 둔 영상 보기')"));
+    expect(entry.contains('보관 영상'), isFalse);
 
     final screen = _code(_screenPath);
     // 제목과 카드가 둘 다 상수를 꺼내 쓴다.
