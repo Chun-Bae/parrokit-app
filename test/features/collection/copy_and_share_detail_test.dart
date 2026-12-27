@@ -15,6 +15,7 @@ import 'package:parrokit/core/content/my_word_store.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/sentence_collection_preview.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/word_collection_preview.dart';
+import 'package:parrokit/features/collection/shell/presentation/widgets/word_example_actions.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -154,11 +155,58 @@ void main() {
         'noon\n정오\n\nSee you at noon\n정오에 봐요\n\nParrokit에서 함께 연습해요.');
   });
 
-  testWidgets('단어 예문은 길게 누르면 복사하고, 그냥 누르면 고치기가 열린다', (tester) async {
+  // 사용자 요청(12-28): "단어에 들어간 예문 꾹 누르면 문장에 추가할 수 있는 안내
+  // 뜨게 하자". 전에는 길게 누르면 글자를 골라 복사했다. 복사는 창의 둘째 줄이다.
+  testWidgets('단어 예문을 길게 누르면 내 문장에 담거나 복사하고, 그냥 누르면 고치기가 열린다', (tester) async {
+    Future<void> holdExample() async {
+      await tester.longPressAt(
+          tester.getTopLeft(find.text('See you at noon').first) +
+              const Offset(10, 8));
+      // 같은 문장이 있는지는 진짜 시간으로 읽는다.
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 200)));
+      await tester.pumpAndSettle();
+    }
+
     await openWord(tester);
-    await hold(tester, 'See you at noon', ['Copy']);
-    expect(copied, 'See');
+    await holdExample();
+    await tester.tap(find.text('복사'));
+    await tester.pump();
+    await tester.pump();
+    expect(copied, 'See you at noon');
+    // 알림은 단어 창 뒤에 가려 안 보인다. 그 줄이 바뀌었다가 창이 닫힌다.
+    expect(find.text('복사했어요'), findsOneWidget);
+    await tester.pump(wordExampleDoneStay);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('word-example-copy')), findsNothing);
     expect(find.byType(TextField), findsNothing);
+
+    await holdExample();
+    expect(find.text(wordExampleAddLabel), findsOneWidget);
+    await tester.tap(find.text(wordExampleAddLabel));
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await tester.pump();
+    expect(find.text(wordExampleAddedLabel), findsOneWidget);
+    final mine = await tester.runAsync(() => MySentenceStore.load('me'));
+    expect(mine!.map((s) => (s.language, s.text, s.translation)),
+        [('영어', 'See you at noon', '정오에 봐요')]);
+    await tester.pump(wordExampleDoneStay);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('word-example-add')), findsNothing);
+
+    // 이미 담은 예문은 또 담지 않는다.
+    await holdExample();
+    expect(find.text(wordExampleAlreadyLabel), findsOneWidget);
+    expect(
+        tester
+            .widget<ListTile>(find.byKey(const ValueKey('word-example-add')))
+            .enabled,
+        isFalse);
+    await tester.tap(find.text('복사'));
+    await tester.pump();
+    await tester.pump(wordExampleDoneStay);
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('edit-word-example-0')));
     await tester.pumpAndSettle();

@@ -60,6 +60,7 @@ import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/data/models/user.dart';
 import 'package:parrokit/features/collection/library/presentation/widgets/swipe_action_tile.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
+import 'package:parrokit/features/collection/shell/presentation/widgets/word_example_actions.dart';
 import 'package:parrokit/core/shared/widgets/reward_celebration.dart';
 import 'package:parrokit/core/shared/widgets/sentence_topic_chips.dart';
 import 'package:parrokit/core/shared/widgets/speak_controls.dart';
@@ -1241,27 +1242,38 @@ class _WordDetailSheetState extends State<_WordDetailSheet>
                       children: [
                         // 예문을 누르면 고치기 창이 열린다. 거기서 뜻·발음·
                         // 유의어까지 한 번에 손본다(5차 469).
+                        // 길게 누르면 내 문장에 담거나 복사한다(사용자 요청
+                        // 12-28). 전에는 길게 누르면 글자를 골라 복사했다.
                         Expanded(
                           child: Semantics(
                               button: true,
+                              onLongPressHint: wordExampleAddLabel,
                               child: InkWell(
                                 key: ValueKey('edit-word-example-$index'),
                                 onTap: _editWord,
+                                onLongPress: () => showWordExampleActions(
+                                    context,
+                                    accountId: widget.accountId,
+                                    language: _current.language,
+                                    text: example.text,
+                                    translation: example.translation,
+                                    topic: _current.topic,
+                                    author: context
+                                            .read<UserProvider?>()
+                                            ?.currentUser
+                                            ?.displayName ??
+                                        ''),
                                 child: Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      CopyableArea(
-                                          child: Text(example.text,
-                                              style: context.texts.bodyMedium
-                                                  .copyWith(
-                                                      fontWeight:
-                                                          FontWeight.w700))),
+                                      Text(example.text,
+                                          style: context.texts.bodyMedium
+                                              .copyWith(
+                                                  fontWeight: FontWeight.w700)),
                                       if (example.translation.isNotEmpty) ...[
                                         const SizedBox(height: 4),
-                                        CopyableArea(
-                                            child: Text(example.translation,
-                                                style: muted)),
+                                        Text(example.translation, style: muted),
                                       ],
                                     ]),
                               )),
