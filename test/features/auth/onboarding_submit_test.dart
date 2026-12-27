@@ -1,6 +1,6 @@
 // 온보딩 '시작하기'(정리 잡 반복 507).
 //
-// 중복 확인은 `onboarding_nickname_test`가 본다. 남은 것은 시작하기(60–81줄이
+// 닉네임 확인의 세 갈래는 `onboarding_nickname_test`가 본다. 남은 것은 시작하기(60–81줄이
 // 통째로 안 돎): 비었으면·확인 안 했으면·이미 쓰는 이름이면 막고 까닭을
 // 말한다. 확인한 뒤 글을 고치면 다시 확인해야 한다. 되면 앞뒤 빈칸을 뗀
 // 이름을 저장하고 메인('/')으로 간다. 저장이 안 되면 머문다. 처리 중이면
@@ -81,12 +81,6 @@ void main() {
     await tester.pump();
   }
 
-  Future<void> check(WidgetTester tester) async {
-    await tester.tap(find.text('중복 확인'));
-    await tester.pump();
-    await tester.pump();
-  }
-
   Future<void> submit(WidgetTester tester) async {
     await tester.tap(find.text('시작하기'));
     await tester.pump();
@@ -113,13 +107,12 @@ void main() {
 
   // 전에는 "'중복 확인'을 먼저 눌러 주세요."라고만 하고 멈췄다(군더더기 덜기,
   // 12-28). 이제 '시작하기'가 확인까지 한다.
-  testWidgets('중복 확인을 안 눌렀어도 시작하기가 확인하고 저장한다', (tester) async {
+  testWidgets('시작하기가 닉네임을 확인하고 저장한다', (tester) async {
     await pump(tester);
     await type(tester, '춘배');
     await submit(tester);
     expect(user.asked, ['춘배']);
     expect(user.saved, ['춘배']);
-    expect(find.text(nicknameCheckNeededMessage), findsNothing);
   });
 
   testWidgets('시작하기가 확인해 보니 누가 쓰는 이름이면 저장하지 않고 까닭을 적는다', (tester) async {
@@ -135,46 +128,42 @@ void main() {
     expect(find.text(nicknameTakenMessage), findsNWidgets(2));
   });
 
-  testWidgets('이미 쓰는 이름이면 막는다', (tester) async {
+  // 막힌 이름의 결과로 고친 이름이 넘어가면 안 된다.
+  testWidgets('막힌 뒤 이름을 고치면 고친 이름을 다시 확인하고 저장한다', (tester) async {
     user.available = false;
     await pump(tester);
     await type(tester, '춘배');
-    await check(tester);
     await tester.tap(find.text('시작하기'));
     await tester.pump();
     await tester.pump();
-    expect(find.text(nicknameTakenMessage), findsNWidgets(2));
     expect(user.saved, isEmpty);
-  });
+    expect(find.text(nicknameTakenMessage), findsNWidgets(2));
 
-  // 고친 이름은 확인한 적이 없다. 먼저 확인한 이름의 결과로 넘어가면 안 된다.
-  testWidgets('확인한 뒤 글을 고치면 고친 이름을 다시 확인하고 저장한다', (tester) async {
-    await pump(tester);
-    await type(tester, '춘배');
-    await check(tester);
+    user.available = true;
     await type(tester, '춘배2');
+    expect(find.text(nicknameTakenMessage), findsOneWidget,
+        reason: '글을 고치면 칸 아래의 앞 결과는 지운다. 알림만 남는다');
     await submit(tester);
     expect(user.asked, ['춘배', '춘배2']);
     expect(user.saved, ['춘배2']);
   });
 
-  testWidgets('고친 이름을 누가 쓰면 저장하지 않는다', (tester) async {
+  // 옆에 '중복 확인' 단추가 있었다. '시작하기'가 확인까지 해서 뺐다(군더더기
+  // 덜기, 12-28).
+  testWidgets("'중복 확인' 단추는 없고, 자판의 완료로도 시작한다", (tester) async {
     await pump(tester);
+    expect(find.text('중복 확인'), findsNothing);
     await type(tester, '춘배');
-    await check(tester);
-    user.available = false;
-    await type(tester, '춘배2');
-    await tester.tap(find.text('시작하기'));
+    await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pump();
-    await tester.pump();
-    expect(user.asked, ['춘배', '춘배2']);
-    expect(user.saved, isEmpty);
+    await tester.pumpAndSettle();
+    expect(user.asked, ['춘배']);
+    expect(user.saved, ['춘배']);
   });
 
   testWidgets('되면 빈칸을 뗀 이름을 저장하고 메인으로 간다', (tester) async {
     await pump(tester);
     await type(tester, '  춘배 ');
-    await check(tester);
     await submit(tester);
     expect(user.saved, ['춘배']);
     expect(find.text('이름을 정했어요!'), findsOneWidget);
@@ -185,7 +174,6 @@ void main() {
     user.saveFails = true;
     await pump(tester);
     await type(tester, '춘배');
-    await check(tester);
     await submit(tester);
     expect(find.text(nicknameSaveFailedMessage), findsOneWidget);
     expect(find.byType(OnboardingScreen), findsOneWidget);
@@ -197,7 +185,6 @@ void main() {
     user.saveError = Exception('이미 사용 중인 닉네임이에요.');
     await pump(tester);
     await type(tester, '춘배');
-    await check(tester);
     await submit(tester);
     expect(find.text('이미 사용 중인 닉네임이에요.'), findsOneWidget);
     expect(find.byType(OnboardingScreen), findsOneWidget);

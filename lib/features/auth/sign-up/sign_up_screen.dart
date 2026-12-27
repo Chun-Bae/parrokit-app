@@ -14,7 +14,6 @@ import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:provider/provider.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
-import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/core/shared/utils/nickname_rule.dart';
 
 class SignUpScreen extends StatefulWidget {
@@ -206,50 +205,26 @@ class _SignUpScreenState extends State<SignUpScreen> {
           validator: emailFieldError,
         ),
         const SizedBox(height: 16),
-        // 닉네임 입력 및 중복 확인
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: TextFormField(
-                controller: _nicknameController,
-                maxLength: nicknameMaxLength,
-                onChanged: (val) {
-                  setState(() {
-                    _hasCheckedNickname = false;
-                    _nicknameCheckMessage = null;
-                  });
-                },
-                textInputAction: TextInputAction.next,
-                decoration: authFieldDecoration(context,
-                    label: '닉네임', icon: Icons.badge),
-                validator: (value) {
-                  if (value == null || value.trim().isEmpty) {
-                    return nicknameNeededMessage;
-                  }
-                  return null;
-                },
-              ),
-            ),
-            const SizedBox(width: 12),
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: ElevatedButton(
-                onPressed: _isCheckingNickname ||
-                        _nicknameController.text.trim().isEmpty
-                    ? null
-                    : _checkNickname,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: context.tokens.primary,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(AppRadius.sm),
-                  ),
-                ),
-                child: const Text('중복 확인'),
-              ),
-            ),
-          ],
+        // 닉네임. 옆에 '중복 확인' 단추가 있었는데, '회원가입'이 확인까지 해서
+        // 뺐다(군더더기 덜기, 12-28).
+        TextFormField(
+          controller: _nicknameController,
+          maxLength: nicknameMaxLength,
+          onChanged: (val) {
+            setState(() {
+              _hasCheckedNickname = false;
+              _nicknameCheckMessage = null;
+            });
+          },
+          textInputAction: TextInputAction.next,
+          decoration:
+              authFieldDecoration(context, label: '닉네임', icon: Icons.badge),
+          validator: (value) {
+            if (value == null || value.trim().isEmpty) {
+              return nicknameNeededMessage;
+            }
+            return null;
+          },
         ),
         if (_nicknameCheckMessage != null)
           Padding(
@@ -291,11 +266,13 @@ class _SignUpScreenState extends State<SignUpScreen> {
   }
 
   Widget _buildSubmitButton() {
+    // 닉네임을 묻는 동안에도 돌고 있는 것으로 보인다.
+    final busy = _isLoading || _isCheckingNickname;
     return SizedBox(
       width: double.infinity,
       height: 56,
       child: ElevatedButton(
-        onPressed: _isLoading ? null : _onSubmit,
+        onPressed: busy ? null : _onSubmit,
         style: ElevatedButton.styleFrom(
           backgroundColor: context.tokens.primary, // 파란색
           foregroundColor: Colors.white,
@@ -304,7 +281,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
             borderRadius: BorderRadius.circular(32),
           ),
         ),
-        child: _isLoading
+        child: busy
             ? const SizedBox(
                 width: 24,
                 height: 24,

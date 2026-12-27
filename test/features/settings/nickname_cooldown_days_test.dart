@@ -18,9 +18,9 @@ void main() {
   late String source;
 
   setUp(() {
-    source = File(
-            'lib/features/settings/more/presentation/profile_edit_screen.dart')
-        .readAsStringSync();
+    source =
+        File('lib/features/settings/more/presentation/profile_edit_screen.dart')
+            .readAsStringSync();
   });
 
   test('글귀가 상수에서 나온다', () {
@@ -31,7 +31,6 @@ void main() {
         profileSaveBlockedReason(
           hasChanges: true,
           hasNicknameChanged: true,
-          nicknameChecked: true,
           canChangeNickname: false,
         ),
         nicknameCooldownRule);
@@ -55,8 +54,7 @@ void main() {
         .where((line) => !line.trimLeft().startsWith('///'))
         .where((line) => !line.contains('const int nicknameChangeCooldownDays'))
         .join('\n');
-    expect(live, isNot(contains('30일')),
-        reason: "글귀에 '30일'이 손으로 적혀 있다");
+    expect(live, isNot(contains('30일')), reason: "글귀에 '30일'이 손으로 적혀 있다");
     expect(live, isNot(contains('inDays < 30')));
     expect(live, isNot(contains('30 - diff')));
   });

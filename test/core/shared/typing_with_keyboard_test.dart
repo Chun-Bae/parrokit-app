@@ -114,7 +114,9 @@ void main() {
       testWidgets('프로필 편집', (tester) async {
         await _open(tester, screen, (c) => _push(c, const ProfileEditScreen()));
         await _type(tester, top, find.byType(TextField), 'newparrot');
-        await _reachable(tester, find.text('중복 확인'), top);
+        // 칸 아래의 규칙 한 줄까지 자판 위에 보인다. 전에는 옆의 '중복 확인'
+        // 단추를 봤는데, '완료'가 확인까지 해서 그 단추를 뺐다(12-28).
+        await _reachable(tester, find.text(nicknameCooldownRule), top);
       });
 
       testWidgets('댓글 고치기', (tester) async {

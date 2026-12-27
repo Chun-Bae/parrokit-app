@@ -1,4 +1,4 @@
-// 프로필 편집: 닉네임 중복 확인과 저장(정리 잡 반복 347).
+// 프로필 편집: 닉네임 확인과 저장(정리 잡 반복 347).
 //
 // `profile_edit_screen.dart`는 172줄 중 7줄만 돌았다(글과 날수만 보는
 // 테스트뿐이었다). 닉네임은 30일에 한 번만 바꿀 수 있어서 잘못 저장되면 한 달을
@@ -158,11 +158,6 @@ void main() {
     await tester.pump();
   }
 
-  Future<void> tapCheck(WidgetTester tester) async {
-    await tester.tap(find.byType(FilledButton));
-    await tester.pumpAndSettle();
-  }
-
   Future<void> tapDone(WidgetTester tester) async {
     await tester.tap(find.text('완료'));
     await tester.pumpAndSettle();
@@ -173,7 +168,10 @@ void main() {
   testWidgets('지금 이름을 채워서 열고, 안 바꾸고 완료를 누르면 까닭을 말한다', (tester) async {
     await open(tester);
     expect(find.widgetWithText(TextField, '앵무'), findsOneWidget);
-    expect(find.text('확인됨'), findsOneWidget, reason: '지금 이름은 이미 확인된 것으로 본다');
+    // 옆에 '중복 확인'(지금 이름이면 '확인됨') 단추가 있었다. '완료'가 확인까지
+    // 해서 뺐다(군더더기 덜기, 12-28).
+    expect(find.text('확인됨'), findsNothing);
+    expect(find.text('중복 확인'), findsNothing);
 
     await tapDone(tester);
     expect(find.text(noChangesMessage), findsOneWidget);
@@ -194,83 +192,12 @@ void main() {
     expect(user.calls, isEmpty);
   });
 
-  group('중복 확인', () {
-    testWidgets('쓸 수 있으면 알리고 "확인됨"으로 바뀐다', (tester) async {
+  // 닉네임을 바꿨으면 '완료'가 쓸 수 있는 이름인지부터 묻는다. 전에는 옆의
+  // '중복 확인'을 먼저 눌러야 했다(군더더기 덜기, 12-28).
+  group('완료가 닉네임을 확인한다', () {
+    testWidgets('쓸 수 있으면 한 번 묻고 저장하고, 알리고, 화면을 닫는다', (tester) async {
       await open(tester);
       await type(tester, '새이름');
-      expect(find.text('중복 확인'), findsOneWidget);
-
-      await tapCheck(tester);
-
-      expect(user.calls, ['check 새이름']);
-      expect(find.text(nicknameAvailableMessage), findsOneWidget);
-      expect(find.text('확인됨'), findsOneWidget);
-    });
-
-    testWidgets('이미 누가 쓰면 그렇게 알리고 확인된 것으로 치지 않는다', (tester) async {
-      await open(tester);
-      user.available = false;
-      await type(tester, '새이름');
-      await tapCheck(tester);
-
-      expect(find.text(nicknameTakenMessage), findsOneWidget);
-      expect(find.text('확인됨'), findsNothing);
-
-      await tapDone(tester);
-      expect(user.calls, ['check 새이름'], reason: '저장하지 않는다');
-      expect(find.text(nicknameCheckNeededMessage), findsOneWidget);
-    });
-
-    testWidgets('앞뒤 빈칸은 떼고 묻는다', (tester) async {
-      await open(tester);
-      await type(tester, '  새이름  ');
-      await tapCheck(tester);
-      expect(user.calls, ['check 새이름']);
-    });
-
-    testWidgets('이름이 비면 서버에 묻지 않고 적으라고 한다', (tester) async {
-      await open(tester);
-      await type(tester, '   ');
-      await tapCheck(tester);
-      expect(user.calls, isEmpty);
-      expect(find.text(nicknameNeededMessage), findsOneWidget);
-    });
-
-    testWidgets('지금 쓰는 이름이면 서버에 묻지 않는다', (tester) async {
-      await open(tester);
-      await type(tester, '다른이름');
-      await type(tester, '앵무');
-      await tapCheck(tester);
-      expect(user.calls, isEmpty);
-      expect(find.text('지금 쓰고 있는 이름이에요.'), findsOneWidget);
-    });
-
-    testWidgets('확인하지 못하면 통과시키지 않고 다시 하라고 한다', (tester) async {
-      await open(tester);
-      user.checkFails = true;
-      await type(tester, '새이름');
-      await tapCheck(tester);
-
-      expect(find.text('확인하지 못했어요. 다시 시도해 주세요.'), findsOneWidget);
-      expect(find.text('확인됨'), findsNothing);
-    });
-  });
-
-  group('저장', () {
-    testWidgets('확인하지 않은 이름은 저장하지 않고 확인부터 하라고 한다', (tester) async {
-      await open(tester);
-      await type(tester, '새이름');
-      await tapDone(tester);
-
-      expect(user.calls, isEmpty);
-      expect(find.text(nicknameCheckNeededMessage), findsOneWidget);
-      expect(onProfile(), isTrue);
-    });
-
-    testWidgets('확인한 이름을 한 번 저장하고, 알리고, 화면을 닫는다', (tester) async {
-      await open(tester);
-      await type(tester, '새이름');
-      await tapCheck(tester);
       await tapDone(tester);
 
       // 사진은 안 바꿨으니 건드리지 않는다.
@@ -280,25 +207,96 @@ void main() {
       expect(find.text('더보기 화면'), findsOneWidget);
     });
 
-    // 확인받은 이름과 저장하는 이름이 달라지면 안 된다.
-    testWidgets('확인한 뒤에 글자를 또 바꾸면 다시 확인해야 한다', (tester) async {
+    testWidgets('이미 누가 쓰면 그렇게 알리고 저장하지 않는다', (tester) async {
       await open(tester);
+      user.available = false;
       await type(tester, '새이름');
-      await tapCheck(tester);
-      await type(tester, '새이름2');
-      expect(find.text('확인됨'), findsNothing);
-
       await tapDone(tester);
+
       expect(user.calls, ['check 새이름'], reason: '저장하지 않는다');
-      expect(find.text(nicknameCheckNeededMessage), findsOneWidget);
+      expect(find.text(nicknameTakenMessage), findsOneWidget);
+      expect(find.text('프로필을 바꿨어요.'), findsNothing);
+      expect(onProfile(), isTrue);
     });
 
+    testWidgets('앞뒤 빈칸은 떼고 묻고, 뗀 이름을 저장한다', (tester) async {
+      await open(tester);
+      await type(tester, '  새이름  ');
+      await tapDone(tester);
+      expect(user.calls, ['check 새이름', 'name 새이름']);
+    });
+
+    testWidgets('이름이 비면 서버에 묻지 않고 적으라고 한다', (tester) async {
+      await open(tester);
+      await type(tester, '   ');
+      await tapDone(tester);
+      expect(user.calls, isEmpty);
+      expect(find.text(nicknameNeededMessage), findsOneWidget);
+      expect(onProfile(), isTrue);
+    });
+
+    testWidgets('지금 쓰는 이름으로 되돌리면 묻지 않고 바뀐 것이 없다고 한다', (tester) async {
+      await open(tester);
+      await type(tester, '다른이름');
+      await type(tester, '앵무');
+      await tapDone(tester);
+      expect(user.calls, isEmpty);
+      expect(find.text(noChangesMessage), findsOneWidget);
+    });
+
+    testWidgets('쓸 수 없는 글자가 든 이름은 서버에 묻지 않고 까닭을 말한다', (tester) async {
+      await open(tester);
+      await type(tester, '새/이름');
+      await tapDone(tester);
+      expect(user.calls, isEmpty);
+      expect(find.text(nicknameSlashMessage), findsOneWidget);
+      expect(onProfile(), isTrue);
+    });
+
+    testWidgets('확인하지 못하면 저장하지 않고 다시 하라고 한다', (tester) async {
+      await open(tester);
+      user.checkFails = true;
+      await type(tester, '새이름');
+      await tapDone(tester);
+
+      expect(user.calls, ['check 새이름']);
+      expect(find.text(nicknameCheckFailedMessage), findsOneWidget);
+      expect(onProfile(), isTrue);
+    });
+
+    // 막힌 이름의 결과로 고친 이름이 넘어가면 안 된다.
+    testWidgets('막힌 뒤 글자를 바꾸면 바꾼 이름을 다시 묻는다', (tester) async {
+      await open(tester);
+      user.available = false;
+      await type(tester, '새이름');
+      await tapDone(tester);
+      expect(user.calls, ['check 새이름']);
+
+      user.available = true;
+      await type(tester, '새이름2');
+      await tapDone(tester);
+      expect(user.calls, ['check 새이름', 'check 새이름2', 'name 새이름2']);
+      expect(onProfile(), isFalse);
+    });
+
+    // 자판의 완료는 자판만 닫는다. 닉네임은 30일에 한 번만 바꿀 수 있어, 저장은
+    // 위의 '완료'를 눌러야 한다.
+    testWidgets('자판의 완료로는 묻지도 저장하지도 않는다', (tester) async {
+      await open(tester);
+      await type(tester, '새이름');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(user.calls, isEmpty);
+      expect(onProfile(), isTrue);
+    });
+  });
+
+  group('저장', () {
     testWidgets('저장하지 못하면 바꿨다고 하지 않고 화면에 그대로 둔다', (tester) async {
       await open(tester);
       // 서버가 준 영어 원문은 그대로 보여 주지 않는다.
       user.saveError = Exception('PERMISSION_DENIED: write failed');
       await type(tester, '새이름');
-      await tapCheck(tester);
       await tapDone(tester);
 
       expect(find.text('프로필을 바꿨어요.'), findsNothing);
@@ -312,7 +310,6 @@ void main() {
       await open(tester);
       user.saveError = StateError('닉네임을 바꾼 지 30일이 지나지 않았어요.');
       await type(tester, '새이름');
-      await tapCheck(tester);
       await tapDone(tester);
 
       expect(find.text('닉네임을 바꾼 지 30일이 지나지 않았어요.'), findsOneWidget);
@@ -326,8 +323,6 @@ void main() {
           lastChangedAt: DateTime.now().subtract(const Duration(days: 5)));
 
       expect(tester.widget<TextField>(find.byType(TextField)).enabled, isFalse);
-      expect(tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
-          isNull);
       expect(find.text(nicknameCooldownNote(25)), findsOneWidget);
     });
 
@@ -336,8 +331,6 @@ void main() {
           lastChangedAt: DateTime.now().subtract(const Duration(days: 31)));
 
       expect(tester.widget<TextField>(find.byType(TextField)).enabled, isTrue);
-      expect(tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
-          isNotNull);
     });
   });
 
@@ -499,19 +492,6 @@ void main() {
       await done(tester);
       expect(storage.log.where((l) => l.startsWith('delete')), isEmpty);
       expect(onProfile(), isTrue);
-    });
-  });
-
-  // 자판의 완료(제출)로도 중복 확인을 한다(정리 잡 반복 493). 바꿀 수 없는
-  // 기간에는 입력칸이 꺼져 제출이 오지 않는다 - 제출 쪽의 기간 확인은 겹친
-  // 막음이라 따로 묶지 않는다.
-  group('자판으로 확인', () {
-    testWidgets('이름을 적고 완료를 누르면 중복 확인을 한다', (tester) async {
-      await open(tester);
-      await type(tester, '새이름');
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pumpAndSettle();
-      expect(user.calls, ['check 새이름']);
     });
   });
 }

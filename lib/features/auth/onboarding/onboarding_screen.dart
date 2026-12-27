@@ -8,7 +8,6 @@ import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/core/shared/utils/user_error_message.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
-import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/core/shared/utils/nickname_rule.dart';
 
 class OnboardingScreen extends StatefulWidget {
@@ -119,6 +118,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       return context.tokens.textTertiary;
     });
 
+    // 닉네임을 묻는 동안에도 돌고 있는 것으로 보인다.
+    final busy = _isLoading || _isCheckingNickname;
+
     return Scaffold(
       backgroundColor: context.tokens.surface,
       appBar: AppBar(
@@ -153,60 +155,39 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         letterSpacing: -0.5),
                   ),
                   const SizedBox(height: 48),
-                  // 닉네임 입력칸
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: TextFormField(
-                          controller: _nicknameController,
-                          maxLength: nicknameMaxLength,
-                          onChanged: (val) {
-                            setState(() {
-                              _hasCheckedNickname = false;
-                              _nicknameCheckMessage = null;
-                            });
-                          },
-                          decoration: InputDecoration(
-                            labelText: '닉네임',
-                            labelStyle: TextStyle(
-                                color: context.tokens.textTertiary,
-                                fontWeight: FontWeight.w500),
-                            floatingLabelStyle: TextStyle(
-                                color: context.tokens.primary,
-                                fontWeight: FontWeight.bold),
-                            prefixIconColor: iconColor,
-                            prefixIcon: const Icon(Icons.badge),
-                            enabledBorder: UnderlineInputBorder(
-                              borderSide: BorderSide(
-                                  color: context.tokens.borderStrong),
-                            ),
-                            focusedBorder: UnderlineInputBorder(
-                              borderSide: BorderSide(
-                                  color: context.tokens.primary, width: 2),
-                            ),
-                          ),
-                        ),
+                  // 닉네임. 옆에 '중복 확인' 단추가 있었는데, '시작하기'가 확인까지
+                  // 해서 뺐다(군더더기 덜기, 12-28).
+                  TextFormField(
+                    controller: _nicknameController,
+                    maxLength: nicknameMaxLength,
+                    // 칸이 하나뿐이라 자판의 '완료'가 곧 '시작하기'다.
+                    textInputAction: TextInputAction.done,
+                    onFieldSubmitted: (_) => _onSubmit(),
+                    onChanged: (val) {
+                      setState(() {
+                        _hasCheckedNickname = false;
+                        _nicknameCheckMessage = null;
+                      });
+                    },
+                    decoration: InputDecoration(
+                      labelText: '닉네임',
+                      labelStyle: TextStyle(
+                          color: context.tokens.textTertiary,
+                          fontWeight: FontWeight.w500),
+                      floatingLabelStyle: TextStyle(
+                          color: context.tokens.primary,
+                          fontWeight: FontWeight.bold),
+                      prefixIconColor: iconColor,
+                      prefixIcon: const Icon(Icons.badge),
+                      enabledBorder: UnderlineInputBorder(
+                        borderSide:
+                            BorderSide(color: context.tokens.borderStrong),
                       ),
-                      const SizedBox(width: 12),
-                      Padding(
-                        padding: const EdgeInsets.only(top: 12),
-                        child: ElevatedButton(
-                          onPressed: _isCheckingNickname ||
-                                  _nicknameController.text.trim().isEmpty
-                              ? null
-                              : _checkNickname,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: context.tokens.primary,
-                            foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(AppRadius.sm),
-                            ),
-                          ),
-                          child: const Text('중복 확인'),
-                        ),
+                      focusedBorder: UnderlineInputBorder(
+                        borderSide:
+                            BorderSide(color: context.tokens.primary, width: 2),
                       ),
-                    ],
+                    ),
                   ),
                   if (_nicknameCheckMessage != null)
                     Padding(
@@ -227,7 +208,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     width: double.infinity,
                     height: 56,
                     child: ElevatedButton(
-                      onPressed: _isLoading ? null : _onSubmit,
+                      onPressed: busy ? null : _onSubmit,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: context.tokens.primary,
                         foregroundColor: Colors.white,
@@ -236,7 +217,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           borderRadius: BorderRadius.circular(32),
                         ),
                       ),
-                      child: _isLoading
+                      child: busy
                           ? const SizedBox(
                               width: 24,
                               height: 24,

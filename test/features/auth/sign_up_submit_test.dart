@@ -83,17 +83,12 @@ void main() {
   Finder fieldLabeled(String label) =>
       find.ancestor(of: find.text(label), matching: find.byType(TextFormField));
 
-  Future<void> fill(WidgetTester tester, {bool checkNickname = true}) async {
+  Future<void> fill(WidgetTester tester) async {
     await tester.enterText(fieldLabeled('이메일'), '  me@x.com ');
     await tester.enterText(fieldLabeled('닉네임'), ' 앵무 ');
     await tester.enterText(fieldLabeled('비밀번호'), 'secret1');
     await tester.enterText(fieldLabeled('비밀번호 확인'), 'secret1');
     await tester.pump();
-    if (checkNickname) {
-      await tester.tap(find.text('중복 확인'));
-      await tester.pump();
-      await tester.pump();
-    }
   }
 
   Future<void> submit(WidgetTester tester) async {
@@ -104,38 +99,24 @@ void main() {
 
   // 전에는 "'중복 확인'을 먼저 눌러 주세요."라고만 하고 멈춰, 단추 둘을 차례로
   // 눌러야 했다(군더더기 덜기, 12-28). 이제 가입 단추가 확인까지 한다.
-  testWidgets('중복 확인을 안 눌렀어도 가입 단추가 확인하고 가입한다', (tester) async {
+  testWidgets('가입 단추가 닉네임을 확인하고 가입한다', (tester) async {
     await open(tester);
-    await fill(tester, checkNickname: false);
+    await fill(tester);
     await submit(tester);
     await tester.pump();
     expect(user.asked, ['앵무']);
     expect(user.signUps, ['me@x.com secret1 앵무']);
-    expect(find.text(nicknameCheckNeededMessage), findsNothing);
   });
 
   testWidgets('가입 단추가 확인해 보니 누가 쓰는 이름이면 가입하지 않고 까닭을 적는다', (tester) async {
     user.available = false;
     await open(tester);
-    await fill(tester, checkNickname: false);
+    await fill(tester);
     await submit(tester);
     await tester.pump();
     expect(user.asked, ['앵무']);
     expect(user.signUps, isEmpty);
     // 닉네임 칸 아래와 알림, 두 곳에 적힌다.
-    expect(find.text(nicknameTakenMessage), findsNWidgets(2));
-  });
-
-  // 확인은 했는데 이미 쓰는 이름이면 가입하지 않는다. `!checked || !available`의
-  // `||`를 `&&`로 바꿔도 통과했다(정리 잡 반복 675) - 위 테스트는 확인을 아예
-  // 안 한 때만 봤다. 그러면 남이 쓰는 닉네임으로 가입이 지나간다.
-  testWidgets('확인한 닉네임을 누가 이미 쓰면 가입하지 않는다', (tester) async {
-    user.available = false;
-    await open(tester);
-    await fill(tester);
-    await submit(tester);
-    await tester.pump();
-    expect(user.signUps, isEmpty);
     expect(find.text(nicknameTakenMessage), findsNWidgets(2));
   });
 
@@ -206,15 +187,10 @@ void main() {
     expect(find.byType(SignUpScreen), findsOneWidget);
   });
 
-  // 닉네임 칸이 비면 중복 확인 단추를 끈다(`checking || 빈 칸`). 그 `||`를
-  // `&&`로 바꿔도 통과했다(정리 잡 반복 675).
-  testWidgets('닉네임 칸이 비면 중복 확인 단추가 꺼져 있다', (tester) async {
+  // 닉네임 옆에 '중복 확인' 단추가 있었다. '회원가입'이 확인까지 해서 뺐다
+  // (군더더기 덜기, 12-28).
+  testWidgets("'중복 확인' 단추는 없다", (tester) async {
     await open(tester);
-    ElevatedButton check() => tester
-        .widget<ElevatedButton>(find.widgetWithText(ElevatedButton, '중복 확인'));
-    expect(check().onPressed, isNull);
-    await tester.enterText(fieldLabeled('닉네임'), '앵무');
-    await tester.pump();
-    expect(check().onPressed, isNotNull);
+    expect(find.text('중복 확인'), findsNothing);
   });
 }

@@ -20,6 +20,11 @@ class _FakeUserProvider extends ChangeNotifier implements UserProvider {
     return available;
   }
 
+  /// 확인을 지나면 저장으로 넘어간다. 여기서는 늘 실패하게 해 화면에 머문다.
+  @override
+  Future<void> updateDisplayName(String? name) async =>
+      throw StateError('저장은 이 테스트가 보는 것이 아니다');
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -30,13 +35,15 @@ Widget _app(UserProvider user) => ChangeNotifierProvider<UserProvider>.value(
     );
 
 void main() {
-  testWidgets('중복 확인이 실패하면 왜 안 됐는지 화면에 뜬다', (tester) async {
+  // 닉네임은 '시작하기'가 확인한다. 옆에 있던 '중복 확인' 단추는 뺐다(군더더기
+  // 덜기, 12-28).
+  testWidgets('닉네임 확인이 실패하면 왜 안 됐는지 화면에 뜬다', (tester) async {
     final user = _FakeUserProvider()..fail = true;
 
     await tester.pumpWidget(_app(user));
     await tester.enterText(find.byType(TextFormField), '춘배');
     await tester.pump();
-    await tester.tap(find.text('중복 확인'));
+    await tester.tap(find.text('시작하기'));
     await tester.pump();
     await tester.pump();
 
@@ -51,7 +58,7 @@ void main() {
     await tester.pumpWidget(_app(user));
     await tester.enterText(find.byType(TextFormField), '춘배');
     await tester.pump();
-    await tester.tap(find.text('중복 확인'));
+    await tester.tap(find.text('시작하기'));
     await tester.pump();
     await tester.pump();
     expect(find.text('쓸 수 있는 이름이에요.'), findsOneWidget);
@@ -61,7 +68,7 @@ void main() {
     await tester.pump();
     // 글자를 바꾸면 앞 결과는 지워진다
     expect(find.text('쓸 수 있는 이름이에요.'), findsNothing);
-    await tester.tap(find.text('중복 확인'));
+    await tester.tap(find.text('시작하기'));
     await tester.pump();
     await tester.pump();
     expect(find.text('이미 누가 쓰고 있어요.'), findsOneWidget);

@@ -44,25 +44,23 @@ void main() {
     }
   });
 
-  test('중복 확인 안내도 네 자리가 같은 말을 쓴다(5차 409)', () {
-    // 무엇을 누르면 되는지 말한다.
-    expect(nicknameCheckNeededMessage, contains('중복 확인'));
-    expect(nicknameCheckNeededMessage, contains('눌러 주세요'));
-
+  // 세 화면이 "'중복 확인'을 먼저 눌러 주세요."를 같이 썼다(5차 409). 그 단추를
+  // 빼고 아래 단추(회원가입·시작하기·완료)가 확인까지 해서, 그 말도 단추도 없다
+  // (군더더기 덜기, 12-28).
+  test('닉네임 화면 셋에 중복 확인 단추와 그 안내가 없다', () {
     for (final path in [
       'lib/features/auth/onboarding/onboarding_screen.dart',
       'lib/features/auth/sign-up/sign_up_screen.dart',
       'lib/features/settings/more/presentation/profile_edit_screen.dart',
     ]) {
-      final code = File(path).readAsStringSync();
-      // 가입과 첫 실행 화면은 이 말을 더 쓰지 않는다. 단추가 확인까지 해서
-      // 먼저 누르라고 할 일이 없다(군더더기 덜기, 12-28).
-      expect(code.contains('nicknameCheckNeededMessage'),
-          path.endsWith('profile_edit_screen.dart'),
-          reason: path);
-      // 화면마다 따로 적던 말들.
-      expect(code, isNot(contains("'닉네임 중복 확인을 먼저 해 주세요.'")), reason: path);
-      expect(code, isNot(contains("'닉네임 중복 확인을 먼저 완료해 주세요.'")), reason: path);
+      // 주석은 뺀다(까닭을 적느라 옛 말을 옮겨 둔 줄이 있다).
+      final code = File(path)
+          .readAsLinesSync()
+          .where((line) => !line.trimLeft().startsWith('//'))
+          .join('\n');
+      expect(code, isNot(contains("Text('중복 확인')")), reason: path);
+      expect(code, isNot(contains('먼저 눌러 주세요')), reason: path);
+      expect(code, contains('checkNicknameAvailability'), reason: path);
     }
   });
 

@@ -1,3 +1,4 @@
+import 'package:parrokit/features/auth/nickname_check.dart';
 import 'package:parrokit/core/shared/utils/photo_metadata.dart';
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
 import 'package:parrokit/core/shared/utils/user_error_message.dart';
@@ -36,11 +37,6 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
   // 프로필 사진 로컬 상태
   String? _selectedPhotoUrl;
 
-  // 중복 확인 관련 상태
-  bool _isCheckingDuplicate = false;
-  bool _isNicknameAvailable = false;
-  String? _checkedNickname;
-
   @override
   void initState() {
     super.initState();
@@ -48,8 +44,6 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
       final user = context.read<UserProvider>().currentUser;
       if (user != null) {
         _nicknameController.text = user.displayName ?? '';
-        _checkedNickname = user.displayName;
-        _isNicknameAvailable = true; // 본인의 기존 닉네임은 항상 통과 상태
         _lastChangedAt = user.lastNicknameChangedAt;
         _selectedPhotoUrl = user.photoUrl;
 
@@ -72,63 +66,10 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
     super.dispose();
   }
 
-  Future<void> _checkDuplicate() async {
-    final nickname = _nicknameController.text.trim();
-    if (nickname.isEmpty) {
-      showToast(nicknameNeededMessage);
-      return;
-    }
-
-    final user = context.read<UserProvider>().currentUser;
-    // 기존 닉네임과 동일하면 중복 검사 패스
-    if (user?.displayName == nickname) {
-      setState(() {
-        _isNicknameAvailable = true;
-        _checkedNickname = nickname;
-      });
-      showToast('지금 쓰고 있는 이름이에요.');
-      return;
-    }
-
-    // 쓸 수 없는 글자가 든 이름은 서버에 묻지 않는다(손님 눈 목록 31 '느2').
-    final problem = nicknameProblem(nickname);
-    if (problem != null) {
-      showToast(problem);
-      return;
-    }
-
-    setState(() => _isCheckingDuplicate = true);
-    try {
-      final isAvailable =
-          await context.read<UserProvider>().isNicknameAvailable(nickname);
-      if (!mounted) return;
-      setState(() {
-        _isNicknameAvailable = isAvailable;
-        _checkedNickname = nickname;
-      });
-      if (isAvailable) {
-        showToast(nicknameAvailableMessage);
-      } else {
-        showToast(nicknameTakenMessage);
-      }
-    } catch (e) {
-      if (!mounted) return;
-      showToast('확인하지 못했어요. 다시 시도해 주세요.');
-    } finally {
-      if (mounted) setState(() => _isCheckingDuplicate = false);
-    }
-  }
-
   Future<void> _saveProfile() async {
     final newNickname = _nicknameController.text.trim();
     if (newNickname.isEmpty) {
       showToast(nicknameNeededMessage);
-      return;
-    }
-
-    // 중복 확인 여부 검증
-    if (newNickname != _checkedNickname || !_isNicknameAvailable) {
-      showToast(nicknameCheckNeededMessage);
       return;
     }
 
@@ -137,6 +78,21 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
     try {
       final userProvider = context.read<UserProvider>();
       final currentUser = userProvider.currentUser;
+
+      // 닉네임을 바꿨으면 쓸 수 있는 이름인지부터 묻는다. 전에는 옆의 '중복 확인'을
+      // 먼저 눌러야 '완료'가 켜졌다(군더더기 덜기, 12-28). 사진을 올리기 전에
+      // 물어서, 못 쓰는 이름이면 아무것도 바꾸지 않고 멈춘다.
+      if ((currentUser?.displayName ?? '') != newNickname) {
+        final check = await checkNicknameAvailability(
+          nickname: newNickname,
+          isAvailable: userProvider.isNicknameAvailable,
+        );
+        if (!mounted) return;
+        if (!check.checked || !check.available) {
+          showToast(check.message);
+          return;
+        }
+      }
 
       // 사진이 변경되었을 때만 업데이트
       if (currentUser?.photoUrl != _selectedPhotoUrl) {
@@ -220,13 +176,9 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
     final hasPhotoChanged = user?.photoUrl != effectivePhotoUrl;
     final hasChanges = hasNicknameChanged || hasPhotoChanged;
 
-    // 닉네임 저장이 가능한 상태인지 판별
-    final isVerified =
-        _isNicknameAvailable && (_checkedNickname ?? '') == currentInput;
-    // 1) 닉네임이 안 바뀌었으면 조건 통과
-    // 2) 닉네임이 바뀌었다면 -> 중복확인 완료(isVerified) + 쿨타임 통과(_canChangeNickname) 둘 다 만족해야 함
-    final isNicknameValidToSave =
-        !hasNicknameChanged || (isVerified && _canChangeNickname);
+    // 닉네임이 바뀌었으면 쿨타임이 지나 있어야 한다. 쓸 수 있는 이름인지는
+    // '완료'를 누를 때 묻는다.
+    final isNicknameValidToSave = !hasNicknameChanged || _canChangeNickname;
 
     // 저장 버튼 활성화 조건: 변경 사항이 있고, 닉네임 저장 조건이 충족될 때
     final canSave = hasChanges && isNicknameValidToSave;
@@ -250,7 +202,6 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                     : () => showToast(profileSaveBlockedReason(
                           hasChanges: hasChanges,
                           hasNicknameChanged: hasNicknameChanged,
-                          nicknameChecked: isVerified,
                           canChangeNickname: _canChangeNickname,
                         )),
             child: _isLoading
@@ -315,68 +266,23 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                   ),
                   const SizedBox(height: 8),
 
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _nicknameController,
-                          maxLength: nicknameMaxLength,
-                          enabled: _canChangeNickname, // 쿨타임 시 비활성화
-                          onChanged: (_) =>
-                              setState(() {}), // 상태 반영 (확인 버튼 상태용)
-                          decoration: InputDecoration(
-                            hintText: '새 닉네임을 적어 주세요',
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(AppRadius.md),
-                            ),
-                            filled: true,
-                            fillColor: cs.surfaceContainerHighest
-                                .withValues(alpha: 0.3),
-                            counterText: '',
-                          ),
-                          onSubmitted: (_) =>
-                              _canChangeNickname ? _checkDuplicate() : null,
-                        ),
+                  // 옆에 '중복 확인' 단추가 있었는데, '완료'가 확인까지 해서
+                  // 뺐다(군더더기 덜기, 12-28).
+                  TextField(
+                    controller: _nicknameController,
+                    maxLength: nicknameMaxLength,
+                    enabled: _canChangeNickname, // 쿨타임 시 비활성화
+                    onChanged: (_) => setState(() {}), // '완료' 상태 반영
+                    decoration: InputDecoration(
+                      hintText: '새 닉네임을 적어 주세요',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(AppRadius.md),
                       ),
-                      const SizedBox(width: 8),
-                      SizedBox(
-                        height: 52, // TextField와 비슷한 높이로 맞춤
-                        child: FilledButton.tonal(
-                          onPressed:
-                              (!_canChangeNickname || _isCheckingDuplicate)
-                                  ? null
-                                  : _checkDuplicate,
-                          style: FilledButton.styleFrom(
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(AppRadius.md),
-                            ),
-                            backgroundColor: isVerified
-                                ? context.tokens.success.withValues(alpha: 0.2)
-                                : null,
-                          ),
-                          child: _isCheckingDuplicate
-                              ? const SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child:
-                                      CircularProgressIndicator(strokeWidth: 2),
-                                )
-                              : Text(
-                                  // 온보딩·회원가입과 같은 띄어쓰기로(5차).
-                                  isVerified ? '확인됨' : '중복 확인',
-                                  style: TextStyle(
-                                    color: isVerified
-                                        ? context.tokens.success
-                                        : null,
-                                    fontWeight: isVerified
-                                        ? FontWeight.bold
-                                        : FontWeight.normal,
-                                  ),
-                                ),
-                        ),
-                      ),
-                    ],
+                      filled: true,
+                      fillColor:
+                          cs.surfaceContainerHighest.withValues(alpha: 0.3),
+                      counterText: '',
+                    ),
                   ),
 
                   // 3. 쿨타임 안내 문구. 예전엔 기다리는 중을 빨간 오류처럼
@@ -459,15 +365,11 @@ String nicknameReadyNote(DateTime now, DateTime lastChangedAt) =>
 String profileSaveBlockedReason({
   required bool hasChanges,
   required bool hasNicknameChanged,
-  required bool nicknameChecked,
   required bool canChangeNickname,
 }) {
   if (!hasChanges) return noChangesMessage;
   if (hasNicknameChanged && !canChangeNickname) {
     return nicknameCooldownRule;
-  }
-  if (hasNicknameChanged && !nicknameChecked) {
-    return nicknameCheckNeededMessage;
   }
   return '지금은 저장할 수 없어요.';
 }
