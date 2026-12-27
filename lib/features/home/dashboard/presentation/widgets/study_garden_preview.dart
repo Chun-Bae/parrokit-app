@@ -333,16 +333,20 @@ class _StudyGardenPreviewState extends State<StudyGardenPreview>
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          Text(
-            selected == null
-                ? practiceCalendarHint
-                : '${selected!.month}월 ${selected!.day}일 · '
-                    '${practiceOfGoalLabel(selectedCount!, goalFor(selected!))}'
-                    '${selectedWordLabel == null ? '' : ' · $selectedWordLabel'}'
-                    '${selectedCount >= goalFor(selected!) ? ' · 목표 완료' : ''}',
-            style: context.texts.labelSmall.copyWith(color: muted, height: 1.5),
-          ),
+          // 날짜를 고르기 전에는 '날짜를 누르면 … 볼 수 있어요'라고 적혀 있었다.
+          // 날짜 칸이 단추 꼴이라 뺐다(군더더기 덜기, 12-27).
+          if (selected != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              '${selected!.month}월 ${selected!.day}일 · '
+              '${practiceOfGoalLabel(selectedCount!, goalFor(selected!))}'
+              '${selectedWordLabel == null ? '' : ' · $selectedWordLabel'}'
+              '${selectedCount >= goalFor(selected!) ? ' · 목표 완료' : ''}',
+              key: const ValueKey('calendar-day-line'),
+              style:
+                  context.texts.labelSmall.copyWith(color: muted, height: 1.5),
+            ),
+          ],
           if ((widget.accountId, selected) case (final id?, final day?))
             DayPracticeList(accountId: id, day: day),
         ],

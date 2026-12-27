@@ -205,8 +205,9 @@ class _WordHistoryDashboardState extends State<WordHistoryDashboard>
                       .copyWith(color: palette.muted, height: 1.5)))
         else ...[
           Row(children: [
+            // 가운데에 '오늘 복습' 수가 있었다. 바로 아래 단추가 같은 수를
+            // 적어서 뺐다(군더더기 덜기, 12-27).
             _Stat(label: '모은 단어', value: '${data.total}'),
-            _Stat(label: '오늘 복습', value: '${data.due.count}'),
             _Stat(label: '익힌 단어', value: '${data.mastered}'),
           ]),
           const SizedBox(height: 18),

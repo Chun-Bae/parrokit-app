@@ -94,7 +94,10 @@ class _DayPracticeListState extends State<DayPracticeList> {
             in _all ? _rows : _rows.take(DayPracticeList.short))
           KeyboardFocusRing(
             borderRadius: BorderRadius.circular(AppRadius.md),
+            // 줄이 하나뿐인 날에는 이 줄이 캘린더 카드와 한 덩이로 합쳐져, 화면
+            // 읽기가 카드 전체를 단추 하나로 읽었다(아이폰에서 봄, 12-27).
             child: Semantics(
+              container: true,
               button: true,
               child: InkWell(
                 key: ValueKey('day-practice-${sentence.id}'),

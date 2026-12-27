@@ -145,7 +145,10 @@ void main() {
       expect(find.text('사과'), findsOneWidget);
       expect(find.text('りんご'), findsNothing);
       expect(find.text('모은 단어'), findsOneWidget);
-      expect(find.text('2'), findsNWidgets(2), reason: '모은 2, 오늘 복습 2');
+      // 오늘 복습할 수는 단추에만 적는다. 숫자 칸에도 같은 수가 있었다
+      // (군더더기 덜기, 12-27).
+      expect(find.text('2'), findsOneWidget, reason: '모은 2');
+      expect(find.text('오늘 복습'), findsNothing);
       expect(find.text('오늘 복습 2개'), findsOneWidget);
     });
 

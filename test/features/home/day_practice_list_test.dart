@@ -8,7 +8,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/content/my_sentence_store.dart';
-import 'package:parrokit/core/content/practice_goal_text.dart';
 import 'package:parrokit/core/content/practice_log.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
@@ -150,14 +149,31 @@ void main() {
     expect(find.byKey(const ValueKey('speak-sentence')), findsOneWidget);
   });
 
+  testWidgets('문장이 하나뿐인 날에도 그 줄만 단추로 읽힌다', (tester) async {
+    final handle = tester.ensureSemantics();
+    await open(tester);
+    await tapDay(tester, '11월 19일, 1번 연습');
+
+    // 줄이 하나면 캘린더 카드의 글과 합쳐져 카드 전체가 단추 하나가 됐다.
+    final row = tester.getSemantics(find.text('Sentence 0'));
+    expect(row, containsSemantics(isButton: true, hasTapAction: true));
+    expect(row.label, startsWith('Sentence 0'));
+    expect(row.label, isNot(contains('11월 19일')));
+    handle.dispose();
+  });
+
   testWidgets('같은 날을 다시 누르면 닫힌다', (tester) async {
     await open(tester);
-    expect(find.text(practiceCalendarHint), findsOneWidget);
+    // 고르기 전에는 날짜 줄이 없다. '날짜를 누르면 … 볼 수 있어요'라는 안내도
+    // 적지 않는다(군더더기 덜기, 12-27).
+    const line = ValueKey('calendar-day-line');
+    expect(find.byKey(line), findsNothing);
+    expect(find.textContaining('날짜를 누르면'), findsNothing);
     await tapDay(tester, '11월 20일, 3번 연습');
-    expect(find.text(practiceCalendarHint), findsNothing);
+    expect(find.byKey(line), findsOneWidget);
     await tapDay(tester, '11월 20일, 3번 연습');
     expect(find.text('Sentence 0'), findsNothing);
-    expect(find.text(practiceCalendarHint), findsOneWidget);
+    expect(find.byKey(line), findsNothing);
   });
 
   testWidgets('많이 연습한 날은 다섯 줄만 보이고 펼칠 수 있다', (tester) async {

@@ -104,7 +104,6 @@ Color studyTrendWordColor(Brightness brightness) =>
         ? const Color(0xFFBFE8DC)
         : const Color(0xFF8CC7B5);
 const String studyTrendEmptyHint = '아직 기록이 없어요. 따라 말하거나 단어를 복습하면 쌓여요.';
-const String studyTrendHint = '막대를 누르면 그날 한 양을 볼 수 있어요.';
 
 /// 막대 하나를 읽어 주는 말. 화면 낭독과 길게 누르기 설명에 함께 쓴다.
 ///
@@ -298,7 +297,7 @@ class _StudyTrendChartState extends State<StudyTrendChart> {
             !anyRecord
                 ? studyTrendEmptyHint
                 : chosen == null
-                    ? '${studyTrendSummary(days)}\n$studyTrendHint'
+                    ? studyTrendSummary(days)
                     : studyTrendDayLabel(chosen, now: now),
             key: const ValueKey('trend-summary'),
             style: context.texts.labelSmall.copyWith(color: muted, height: 1.5),

@@ -22,8 +22,7 @@ String practiceRemainingLabel(int remaining) =>
     '$remaining$practiceCountUnit 남음';
 
 /// 지금까지 쌓인 전체.
-String practiceTotalLabel(int total) =>
-    '지금까지 총 $total$practiceCountUnit 연습했어요';
+String practiceTotalLabel(int total) => '지금까지 총 $total$practiceCountUnit 연습했어요';
 
 /// 학습 캘린더 머리의 수(5차 501).
 ///
@@ -40,9 +39,6 @@ String practiceCalendarMonthLabel(int month, int total) =>
 /// 하루 목표를 정하는 창.
 const String dailyGoalDialogTitle = '오늘의 연습 목표';
 const String dailyGoalDialogQuestion = '하루에 몇 번 따라 말할까요?';
-
-/// 캘린더에서 날짜를 아직 안 눌렀을 때.
-const String practiceCalendarHint = '날짜를 누르면 그날 연습한 횟수와 문장을 볼 수 있어요.';
 
 /// 단어 복습이 세는 단위(사용자 요청). 따라 말하기의 '번'과 가른다.
 const String wordReviewCountUnit = '개';
