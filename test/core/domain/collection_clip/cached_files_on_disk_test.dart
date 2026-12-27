@@ -78,7 +78,11 @@ void main() {
       final code = File(path).readAsStringSync();
       expect(code.contains("const units = ['B', 'KB', 'MB', 'GB']"), isFalse,
           reason: '$path에 크기 계산이 또 복사돼 있다');
-      expect(code, contains('utils/format_bytes.dart'));
+      // 더보기 데이터 칸은 12-28부터 크기를 적지 않는다('받아 둔 영상'·'임시 파일'
+      // 칸을 저장 용량 창으로 모았다). 크기를 적는 두 곳만 그 함수를 쓴다.
+      if (!path.endsWith('data_section.dart')) {
+        expect(code, contains('utils/format_bytes.dart'), reason: path);
+      }
     }
   });
 }
