@@ -121,7 +121,9 @@ void main() {
     expect(find.text('내 문장 공유하기'), findsOneWidget);
     // 큰 제목은 커뮤니티 탭 이름과 겹쳐서 뺐다(5차 343).
     expect(find.text('공유된 문장'), findsNothing);
-    expect(find.text('저장해서 내 문장으로 연습해요'), findsOneWidget);
+    // 그 뒤 남겨 둔 안내 한 줄도 뺐다(군더더기 덜기, 12-28). 카드의 책갈피
+    // 단추가 하는 말이다.
+    expect(find.text('저장해서 내 문장으로 연습해요'), findsNothing);
   });
 
   testWidgets('로그인하지 않았으면 공유를 막고 까닭을 먼저 알린다', (tester) async {
