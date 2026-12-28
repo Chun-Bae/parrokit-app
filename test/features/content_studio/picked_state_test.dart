@@ -64,7 +64,6 @@ void main() {
       void Function(int index, int deltaMs)? onStartAdjusted,
       void Function(int index, int deltaMs)? onEndAdjusted,
       Size videoSize = Size.zero,
-      ValueNotifier<int?>? segmentToShow,
       bool playing = false}) async {
     // 조작 줄이 소수 초('3.5초 전')면 좁은 폭에서 넘친다(테스트 글꼴 기준,
     // 반복 467). 그 넘침은 결정 거리로 적고 여기서는 넓게 띄운다.
@@ -90,7 +89,6 @@ void main() {
           onToggleInline: () {},
           onStopInline: () {},
           segmentsWidget: const Text('줄 칸'),
-          segmentToShow: segmentToShow,
           segmentForms: segmentForms,
           onOverlayStartAdjusted: onStartAdjusted,
           onOverlayEndAdjusted: onEndAdjusted,
@@ -104,12 +102,16 @@ void main() {
   double zoom(WidgetTester tester) =>
       tester.widget<AudioWaveformBar>(find.byType(AudioWaveformBar)).zoomFactor;
 
-  /// 이름표 위의 아이콘 단추를 누른다(이름표 글자는 단추 밖이다).
   Future<void> tapText(WidgetTester tester, String text) async {
-    final column =
-        find.ancestor(of: find.text(text), matching: find.byType(Column)).first;
-    await tester.tap(find.descendant(of: column, matching: find.byType(Icon)));
+    await tester.tap(find.text(text));
     await tester.pump(const Duration(milliseconds: 300));
+  }
+
+  Future<void> openOption(WidgetTester tester, String title) async {
+    await tester.tap(find.text('설정'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(title));
+    await tester.pumpAndSettle();
   }
 
   // 재생을 누르면 영상 칸이 영상 비율로 바뀌어, 세로 영상이 화면을 다 차지하고
@@ -169,12 +171,8 @@ void main() {
   });
 
   group('고른 영상 지우기', () {
-    Future<void> openDelete(WidgetTester tester) async {
-      await tester.tap(find.text('영상 설정'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('영상 지우기'));
-      await tester.pumpAndSettle();
-    }
+    Future<void> openDelete(WidgetTester tester) =>
+        openOption(tester, '영상 지우기');
 
     testWidgets('먼저 묻고(영상은 멈춘다), 취소하면 안 지운다', (tester) async {
       final player = await pump(tester);
@@ -199,31 +197,21 @@ void main() {
     });
   });
 
-  // 파일 정보·건너뛰기·속도(정리 잡 반복 467).
-  group('파일 정보', () {
-    for (final (duration, shown) in [
-      (const Duration(seconds: 65), '01:05'),
-      (const Duration(hours: 1, minutes: 2, seconds: 3), '1:02:03'),
-    ]) {
-      testWidgets('영상 길이 $shown, 이름·형식', (tester) async {
-        await pump(tester, duration: duration);
-        await tester.tap(find.text('파일 정보'));
-        await tester.pumpAndSettle();
-        expect(find.text('a.mp4'), findsOneWidget);
-        expect(find.text(shown), findsOneWidget);
-        expect(find.text('MP4'), findsOneWidget);
-      });
-    }
-  });
+  // 전에는 '파일 정보'를 펴야 보였고, 화면 밖 아래에 열려 눌러도 아무 일도 없어
+  // 보였다(12-29 아이폰).
+  for (final (duration, shown) in [
+    (const Duration(seconds: 65), '01:05'),
+    (const Duration(hours: 1, minutes: 2, seconds: 3), '1:02:03'),
+  ]) {
+    testWidgets('설정 창 제목 아래에 파일 이름과 길이 $shown', (tester) async {
+      await pump(tester, duration: duration);
+      await tester.tap(find.text('설정'));
+      await tester.pumpAndSettle();
+      expect(find.text('a.mp4 · $shown'), findsOneWidget);
+    });
+  }
 
   group('영상 설정 고르개', () {
-    Future<void> openOption(WidgetTester tester, String title) async {
-      await tester.tap(find.text('영상 설정'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(title));
-      await tester.pumpAndSettle();
-    }
-
     /// 고르개를 한 칸(32) 아래로 넘긴다.
     Future<void> nextItem(WidgetTester tester) async {
       await tester.drag(find.byType(CupertinoPicker), const Offset(0, -32));
@@ -239,7 +227,9 @@ void main() {
       Navigator.of(tester.element(find.text('몇 초씩 건너뛸까요?'))).pop();
       await tester.pumpAndSettle();
       expect(find.text('3.5초 전'), findsOneWidget);
-      expect(find.text('3.5초'), findsOneWidget, reason: '설정 칸 값');
+      await tester.tap(find.text('설정'));
+      await tester.pumpAndSettle();
+      expect(find.text('3.5초'), findsOneWidget, reason: '설정 창의 값');
     });
 
     testWidgets('속도: 1배에서 한 칸 넘기면 1.01배로 플레이어에 건다', (tester) async {
@@ -266,9 +256,7 @@ void main() {
       Navigator.of(tester.element(find.text('몇 초씩 건너뛸까요?'))).pop();
       await tester.pumpAndSettle();
 
-      // 설정 칸은 열린 채다. 건너뛰기만 다시 누른다.
-      await tester.tap(find.text('건너뛰기'));
-      await tester.pumpAndSettle();
+      await openOption(tester, '건너뛰기');
       expect(pickerStart(tester), 6, reason: '3.5초');
     });
 
@@ -372,21 +360,17 @@ void main() {
     });
   });
 
-  // 조작 줄의 '설정'은 아래 설정 줄(자동 자막·구간 목록·파일 정보·영상 설정)을
-  // 접고 편다. 처음엔 펴져 있다(정리 잡 반복 776, 부정 빼기 - 토글이 뒤집히면
-  // 눌러도 접히지 않는다. 누르는 테스트가 없었다). 눌리는 곳은 그림(톱니)이다 -
-  // 아래 '설정' 글자는 눌러도 아무 일이 없다(결함 후보로 적었다).
-  testWidgets('조작 줄의 설정을 누르면 설정 줄이 접히고, 다시 누르면 펴진다', (tester) async {
+  // 전에는 '설정'이 자막 칸까지 통째로 접었다. 적던 자막이 사라진 것처럼 보였다.
+  testWidgets('설정을 열고 닫아도 자막 칸은 그대로 있다', (tester) async {
     await pump(tester);
-    expect(find.text('구간 목록'), findsOneWidget);
-
-    await tester.tap(find.byIcon(Icons.tune_rounded));
+    expect(find.text('줄 칸'), findsOneWidget);
+    await tester.tap(find.text('설정'));
     await tester.pumpAndSettle();
-    expect(find.text('구간 목록'), findsNothing);
-
-    await tester.tap(find.byIcon(Icons.tune_rounded));
+    expect(find.text('영상 설정'), findsOneWidget);
+    Navigator.of(tester.element(find.text('영상 설정'))).pop();
     await tester.pumpAndSettle();
-    expect(find.text('구간 목록'), findsOneWidget);
+    expect(find.text('영상 설정'), findsNothing);
+    expect(find.text('줄 칸'), findsOneWidget);
   });
 
   // 전에는 손잡이를 끌어야만 영상이 접히고 펴졌다(손님 눈 목록 32 '으2').
@@ -404,30 +388,5 @@ void main() {
     await tester.pumpAndSettle();
     expect(video, findsOneWidget);
     semantics.dispose();
-  });
-
-  // 저장을 막은 구간을 눌렀는데 구간 목록이 접혀 있으면 아무 일도 없어 보인다
-  // (손님 눈 목록 29 '무2', 12-26).
-  testWidgets('구간을 보여 달라고 하면 접어 둔 구간 목록을 편다', (tester) async {
-    final asked = ValueNotifier<int?>(null);
-    addTearDown(asked.dispose);
-    await pump(tester, segmentToShow: asked);
-    Future<void> tap(Finder what) async {
-      await tester.tap(what);
-      await tester.pumpAndSettle();
-    }
-
-    await tap(find.text('구간 목록'));
-    expect(find.text('줄 칸'), findsNothing);
-    asked.value = 3;
-    await tester.pumpAndSettle();
-    expect(find.text('줄 칸'), findsOneWidget);
-
-    asked.value = null;
-    await tap(find.byIcon(Icons.tune_rounded));
-    expect(find.text('줄 칸'), findsNothing);
-    asked.value = 3;
-    await tester.pumpAndSettle();
-    expect(find.text('줄 칸'), findsOneWidget);
   });
 }

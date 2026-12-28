@@ -68,12 +68,9 @@ void main() {
     ));
   }
 
-  /// 이름표 위의 아이콘 단추를 누른다(이름표 글자는 단추 밖이다).
+  /// 그림 아래의 글자를 누른다. 전에는 그림만 눌렸다(12-29).
   Future<void> tapLabel(WidgetTester tester, String label) async {
-    final column = find
-        .ancestor(of: find.text(label), matching: find.byType(Column))
-        .first;
-    await tester.tap(find.descendant(of: column, matching: find.byType(Icon)));
+    await tester.tap(find.text(label));
     await tester.pump(const Duration(milliseconds: 300));
   }
 

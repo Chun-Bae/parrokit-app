@@ -26,8 +26,7 @@ void main() {
       'lib/features/content-studio/captioning/presentation/widgets/picked_state.dart',
     );
     // '확장자'는 개발 용어라 쓰지 않는다.
-    expect(screen.contains("Text('확장자'"), isFalse);
-    expect(screen, contains("Text('영상 형식'"));
+    expect(screen.contains('확장자'), isFalse);
   });
 
   test('영상 설정 버튼이 누르면 열리는 창과 같은 말을 쓴다', () {
@@ -35,16 +34,14 @@ void main() {
       'lib/features/content-studio/captioning/presentation/widgets/picked_state.dart',
     );
     // 버튼 '다시 선택' → 창 '영상 다시 고르기'로 달랐다(5차).
-    expect(screen.contains("title: '다시 선택'"), isFalse);
-    expect(screen, contains("title: '영상 다시 고르기'"));
+    expect(screen.contains("'다시 선택'"), isFalse);
+    expect('replaceVideoTitle'.allMatches(screen).length, 3,
+        reason: '정하는 곳 하나, 단추와 창 제목 둘');
     // 지우는 버튼은 무엇을 지우는지 밝힌다(확인 창도 '영상 지우기').
-    expect(screen, contains("title: '영상 지우기'"));
+    expect("'영상 지우기'".allMatches(screen).length, 2);
     // '배속'·'스킵'은 플레이어·조작 줄이 쓰지 않는 말이다.
-    expect(screen.contains("title: '배속'"), isFalse);
+    expect(screen.contains("'배속'"), isFalse);
     expect(screen.contains('스킵'), isFalse);
-    // 접었다 펴는 칸은 파일 이름·길이·형식만 보여 준다. 폴더·제목·태그는
-    // 접어도 늘 보이므로 '클립 정보'가 아니라 '파일 정보'다(5차).
-    expect(screen, contains("label: '파일 정보'"));
   });
 
   test('나가기 확인 세 곳이 같은 말투를 쓴다', () {

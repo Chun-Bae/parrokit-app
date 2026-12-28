@@ -22,7 +22,6 @@ class FileHeroCard extends StatelessWidget {
     required this.onPlayInline,
     required this.onToggleInline,
     required this.onStopInline,
-    this.onSttRequest,
     this.onPickPart,
     this.usedPart,
     required this.onReopenLast,
@@ -33,7 +32,6 @@ class FileHeroCard extends StatelessWidget {
     this.waveformLoading = false,
     this.isVideoLoading = false,
     this.segmentsWidget,
-    this.segmentToShow,
     this.keptLines = 0,
     this.segmentForms = const [],
     this.onOverlayRangeChanged,
@@ -51,7 +49,6 @@ class FileHeroCard extends StatelessWidget {
   final VoidCallback onPlayInline;
   final VoidCallback onToggleInline;
   final VoidCallback onStopInline;
-  final VoidCallback? onSttRequest;
   final VoidCallback? onPickPart;
   final String? usedPart;
   final Uint8List? thumb;
@@ -65,7 +62,6 @@ class FileHeroCard extends StatelessWidget {
   final bool waveformLoading;
   final bool isVideoLoading;
   final Widget? segmentsWidget;
-  final ValueListenable<int?>? segmentToShow;
   final int keptLines;
   final List<SegmentFormData> segmentForms;
   final ValueChanged<WaveformOverlayRange>? onOverlayRangeChanged;
@@ -101,13 +97,11 @@ class FileHeroCard extends StatelessWidget {
               onPlayInline: onPlayInline,
               onToggleInline: onToggleInline,
               onStopInline: onStopInline,
-              onSttRequest: onSttRequest,
               onPickPart: onPickPart,
               usedPart: usedPart,
               waveformData: waveformData,
               waveformLoading: waveformLoading,
               segmentsWidget: segmentsWidget,
-              segmentToShow: segmentToShow,
               segmentForms: segmentForms,
               onOverlayRangeChanged: onOverlayRangeChanged,
               onOverlayStartAdjusted: onOverlayStartAdjusted,

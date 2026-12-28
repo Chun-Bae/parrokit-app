@@ -12,6 +12,7 @@ import 'package:video_player/video_player.dart';
 import '../models/edit_state.dart';
 import '../screens/subtitle_sync_screen.dart';
 import '../widgets/segment_card.dart';
+import '../widgets/stt_confirm_dialog.dart';
 
 import '../providers/captioning_provider.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
@@ -239,25 +240,38 @@ class _SegmentsSectionState extends State<SegmentsSection> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (form != null) ...[
-          Row(
-            children: [
-              Expanded(
-                child: _SegmentSwitchBar(
-                  total: total,
-                  currentPage: _currentPage,
-                  isProcessing: vm.isSttProcessing,
-                  onSelect: _handleSelectSegment,
-                  onAdd: vm.isSttProcessing ? null : _addAndJump,
-                  colorScheme: cs,
-                  scrollController: _scrollCtrl,
+          // 자막을 채우는 길 둘. 자동 자막이 도는 동안에도 눌리게 둔다 - 닫아 둔
+          // 진행 창이 다시 열린다. 해석 파일은 원문이 들어간 뒤에 고른다.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _FillButton(
+                    icon: Icons.auto_awesome_rounded,
+                    label: '자동 자막',
+                    onTap: () => showSttConfirmDialog(context, vm: vm),
+                  ),
                 ),
-              ),
-              // 구간이 많아도 밀지 않고 누르게 줄 밖에 둔다. 해석 파일은 원문이
-              // 들어간 뒤에 고른다.
-              _SubtitleFileButton(
-                onTap: vm.isSttProcessing ? null : _importSubtitle,
-              ),
-            ],
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _FillButton(
+                    icon: Icons.subtitles_outlined,
+                    label: '자막 파일',
+                    onTap: vm.isSttProcessing ? null : _importSubtitle,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          _SegmentSwitchBar(
+            total: total,
+            currentPage: _currentPage,
+            isProcessing: vm.isSttProcessing,
+            onSelect: _handleSelectSegment,
+            onAdd: vm.isSttProcessing ? null : _addAndJump,
+            colorScheme: cs,
+            scrollController: _scrollCtrl,
           ),
           SegmentCard(
             playerController: widget.playerController,
@@ -469,36 +483,23 @@ class _AddSegmentButton extends StatelessWidget {
   }
 }
 
-class _SubtitleFileButton extends StatelessWidget {
-  const _SubtitleFileButton({required this.onTap});
+class _FillButton extends StatelessWidget {
+  const _FillButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
 
+  final IconData icon;
+  final String label;
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final color =
-        onTap == null ? cs.onSurfaceVariant.withValues(alpha: 0.5) : cs.primary;
-    return Semantics(
-      button: true,
-      child: InkWell(
-        onTap: onTap,
-        child: Container(
-          height: 34,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.subtitles_outlined, size: 16, color: color),
-              const SizedBox(width: 4),
-              Text('자막 파일',
-                  style: context.texts.bodySmall.copyWith(color: color)),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => OutlinedButton.icon(
+        onPressed: onTap,
+        icon: Icon(icon, size: 18),
+        label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+      );
 }
 
 abstract final class _SegmentSwitchBarLayout {

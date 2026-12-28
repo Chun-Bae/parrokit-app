@@ -176,6 +176,20 @@ void main() {
     expect(closed, isEmpty);
   });
 
+  testWidgets("'자동 자막'을 다시 누르면 진행 창이 열리고, 자막 파일은 막힌다", (tester) async {
+    await openBusy(tester);
+    OutlinedButton button(String label) => tester.widget(find.ancestor(
+        of: find.text(label),
+        matching: find.byWidgetPredicate((w) => w is OutlinedButton)));
+    expect(button('자막 파일').onPressed, isNull);
+
+    await tester.ensureVisible(find.text('자동 자막'));
+    await tester.tap(find.text('자동 자막'));
+    await settle(tester);
+
+    expect(find.byType(SttProgressCard), findsOneWidget);
+  });
+
   testWidgets('영상을 지우거나 바꾸지 않는다', (tester) async {
     final (vm, _) = await openBusy(tester);
     final path = vm.picked!.path;

@@ -24,7 +24,6 @@ import 'package:video_player/video_player.dart';
 
 import 'package:parrokit/features/collection/clip/player/presentation/clip_time_format.dart';
 import '../widgets/file_hero_card.dart';
-import '../widgets/stt_confirm_dialog.dart';
 import '../providers/captioning_provider.dart';
 import 'segments_section.dart';
 
@@ -187,7 +186,6 @@ class _FileSectionState extends State<FileSection> {
           onReopenLast: () {},
           onReopenFile: _unlessCaptioning(vm.pickFromSandbox),
           onReopenPhotos: _unlessCaptioning(vm.pickFromPhotos),
-          onSttRequest: () => showSttConfirmDialog(context, vm: vm),
           onPickPart: vm.canChoosePart ? _unlessCaptioning(_pickPart) : null,
           usedPart: switch (vm.usedPart) {
             final part? => segmentRangeLabel(part.startMs, part.endMs),
@@ -201,7 +199,6 @@ class _FileSectionState extends State<FileSection> {
             vm: vm,
             playerController: _vp,
           ),
-          segmentToShow: vm.segmentToShow,
           keptLines: vm.writtenSegments,
           segmentForms: vm.segmentForms,
           onOverlayRangeChanged: (range) {

@@ -1,8 +1,6 @@
-import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
-import 'package:parrokit/core/shared/theme/app_tokens.dart';
 
 /// 건너뛸 초를 사람이 읽는 말로: 3 → '3초', 3.5 → '3.5초'(소수는 한 자리).
 ///
@@ -22,8 +20,7 @@ class VideoControlsBar extends StatefulWidget {
     required this.onStopInline,
     this.onZoomIn,
     this.onZoomOut,
-    this.onToggleSettings,
-    this.isSettingsExpanded = false,
+    this.onSettings,
     this.skipSeconds = 3.0,
   });
 
@@ -33,8 +30,7 @@ class VideoControlsBar extends StatefulWidget {
   final VoidCallback onStopInline;
   final VoidCallback? onZoomIn;
   final VoidCallback? onZoomOut;
-  final VoidCallback? onToggleSettings;
-  final bool isSettingsExpanded;
+  final VoidCallback? onSettings;
   final double skipSeconds;
 
   @override
@@ -210,10 +206,9 @@ class _VideoControlsBarState extends State<VideoControlsBar> {
                 _ControlButton(
                   icon: Icons.tune_rounded,
                   label: '설정',
-                  onTap: widget.onToggleSettings,
+                  onTap: widget.onSettings,
                   cs: cs,
                   size: 24,
-                  isActive: widget.isSettingsExpanded,
                 ),
               ],
             ),
@@ -283,7 +278,6 @@ class _ControlButton extends StatelessWidget {
     required this.onTap,
     required this.cs,
     this.size = 24,
-    this.isActive = false,
   });
 
   final IconData icon;
@@ -291,50 +285,36 @@ class _ControlButton extends StatelessWidget {
   final VoidCallback? onTap;
   final ColorScheme cs;
   final double size;
-  final bool isActive;
 
   @override
   Widget build(BuildContext context) {
-    final enabled = onTap != null;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        // 아래 글자와 단추가 따로 놀아 화면 읽기가 아이콘을 이름 없이 읽었다
-        // (안드로이드 점검 67번). 이름은 단추에 붙이고 아래 글자는 한 번만
-        // 읽히게 뺀다.
-        Semantics(
-          button: true,
-          enabled: enabled,
-          label: label,
-          child: _BouncingButton(
-            onTap: onTap,
-            child: Container(
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                color: Colors.transparent,
-                borderRadius: BorderRadius.circular(AppRadius.md),
+    final color = onTap != null
+        ? cs.onSurfaceVariant
+        : cs.onSurface.withValues(alpha: 0.3);
+    // 그림과 글자가 한 단추다. 전에는 그림만 눌려서 '설정'이나 '3초 전' 글자를
+    // 누르면 아무 일도 없었다(12-29). 이름은 한 번만 읽힌다.
+    return Semantics(
+      container: true,
+      button: true,
+      enabled: onTap != null,
+      label: label,
+      child: _BouncingButton(
+        onTap: onTap,
+        child: ExcludeSemantics(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(6),
+                child: Icon(icon, size: size, color: color),
               ),
-              child: Icon(
-                icon,
-                size: size,
-                color: enabled
-                    ? (isActive ? context.tokens.primary : cs.onSurfaceVariant)
-                    : cs.onSurface.withValues(alpha: 0.3),
-              ),
-            ),
+              const SizedBox(height: 2),
+              Text(label,
+                  style: context.texts.labelSmall.copyWith(color: color)),
+            ],
           ),
         ),
-        const SizedBox(height: 2),
-        ExcludeSemantics(
-          child: Text(
-            label,
-            style: context.texts.labelSmall.copyWith(
-                color: enabled
-                    ? (isActive ? context.tokens.primary : cs.onSurfaceVariant)
-                    : cs.onSurface.withValues(alpha: 0.3)),
-          ),
-        ),
-      ],
+      ),
     );
   }
 }

@@ -48,7 +48,6 @@ void main() {
   void onPlay() {}
   void onToggle() {}
   void onStop() {}
-  void onStt() {}
   void onRange(WaveformOverlayRange _) {}
   void onStartAdjusted(int i, int d) {}
   void onEndAdjusted(int i, int d) {}
@@ -84,7 +83,6 @@ void main() {
             onPlayInline: onPlay,
             onToggleInline: onToggle,
             onStopInline: onStop,
-            onSttRequest: onStt,
             onReopenLast: () {},
             onReopenFile: () {},
             onReopenPhotos: () {},
@@ -144,7 +142,6 @@ void main() {
     expect(p.onPlayInline, same(onPlay));
     expect(p.onToggleInline, same(onToggle));
     expect(p.onStopInline, same(onStop));
-    expect(p.onSttRequest, same(onStt));
     expect(p.waveformData, same(waveform));
     expect(p.waveformLoading, isFalse);
     expect(p.segmentsWidget, same(segments));
