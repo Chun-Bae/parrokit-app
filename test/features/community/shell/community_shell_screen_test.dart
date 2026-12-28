@@ -130,7 +130,9 @@ void main() {
       repository: repo,
       userService: FirebaseUserService(firestore: FakeFirebaseFirestore()),
     );
-    CommunityShellScreen.requestedTab.value = null;
+    // 마지막에 본 탭과 고른 갈래는 앱이 켜져 있는 동안 남는다. 테스트끼리
+    // 물들지 않게 잊는다.
+    CommunityShellScreen.forgetChoices();
   });
 
   Future<void> ready(WidgetTester tester) async {
@@ -441,6 +443,94 @@ void main() {
       await tester.tap(find.byTooltip('커뮤니티 메뉴'));
       await tester.pumpAndSettle();
       expect(find.text('커뮤니티 메뉴 화면'), findsOneWidget);
+    });
+  });
+
+  // 전에는 다른 아래 탭에 갔다 오면 늘 게시판 '전체'로 돌아가 있었다. 질문이나
+  // 투표를 보던 사람이 올 때마다 탭과 칩을 다시 눌러야 했다(에뮬레이터, 12-28).
+  group('다른 아래 탭에 갔다 와도', () {
+    final shown = ValueNotifier(true);
+
+    /// 커뮤니티를 띄운다. [shown]을 끄면 아래 탭을 바꾼 것처럼 화면이 버려지고,
+    /// 켜면 새로 만들어진다.
+    Future<void> openHere(WidgetTester tester) async {
+      shown.value = true;
+      tester.view.physicalSize = const Size(440, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MultiProvider(
+        providers: [
+          ChangeNotifierProvider<UserProvider>.value(value: user),
+          ChangeNotifierProvider<CommunityProvider>.value(value: community),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: ValueListenableBuilder<bool>(
+            valueListenable: shown,
+            builder: (_, on, __) =>
+                on ? const CommunityShellScreen() : const SizedBox(),
+          ),
+        ),
+      ));
+      await ready(tester);
+    }
+
+    Future<void> leaveAndComeBack(WidgetTester tester) async {
+      shown.value = false;
+      await ready(tester);
+      expect(find.byType(CommunityShellScreen), findsNothing);
+      shown.value = true;
+      await ready(tester);
+    }
+
+    testWidgets('보던 탭이 남는다', (tester) async {
+      await openHere(tester);
+      await goTab(tester, '투표');
+      expect(fabLabel(tester), '투표 만들기');
+
+      await leaveAndComeBack(tester);
+      expect(fabLabel(tester), '투표 만들기');
+      expect(find.byType(VoteCard), findsWidgets);
+    });
+
+    testWidgets('게시판에서 고른 갈래가 남는다', (tester) async {
+      await openHere(tester);
+      await tester.tap(inFilters('꿀팁'));
+      await tester.pump();
+
+      await leaveAndComeBack(tester);
+      expect(
+          tester.widget<BoardScreen>(find.byType(BoardScreen)).selectedFilter,
+          '꿀팁');
+    });
+
+    testWidgets('다른 화면이 열어 달라고 한 탭이 보던 탭보다 먼저다', (tester) async {
+      await openHere(tester);
+      await goTab(tester, '투표');
+      shown.value = false;
+      await ready(tester);
+
+      CommunityShellScreen.openTab(CommunityShellScreen.questionTab);
+      shown.value = true;
+      await ready(tester);
+      expect(fabLabel(tester), '질문하기');
+    });
+
+    testWidgets('잊으라고 하면 게시판 전체부터다', (tester) async {
+      await openHere(tester);
+      await tester.tap(inFilters('꿀팁'));
+      await tester.pump();
+      await goTab(tester, '투표');
+      shown.value = false;
+      await ready(tester);
+
+      CommunityShellScreen.forgetChoices();
+      shown.value = true;
+      await ready(tester);
+      expect(fabLabel(tester), '글쓰기');
+      expect(
+          tester.widget<BoardScreen>(find.byType(BoardScreen)).selectedFilter,
+          '전체');
     });
   });
 

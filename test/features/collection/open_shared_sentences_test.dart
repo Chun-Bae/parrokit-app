@@ -15,8 +15,8 @@ import 'package:parrokit/features/collection/shell/presentation/open_shared_sent
 import 'package:parrokit/features/community/shell/presentation/community_shell_screen.dart';
 
 void main() {
-  setUp(() => CommunityShellScreen.requestedTab.value = null);
-  tearDown(() => CommunityShellScreen.requestedTab.value = null);
+  setUp(CommunityShellScreen.forgetChoices);
+  tearDown(CommunityShellScreen.forgetChoices);
 
   testWidgets('문장 탭을 열어 달라고 하고 커뮤니티로 간다(쌓지 않는다)', (tester) async {
     final heard = <int?>[];

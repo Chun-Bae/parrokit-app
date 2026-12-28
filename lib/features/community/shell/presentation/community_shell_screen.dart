@@ -40,8 +40,22 @@ class CommunityShellScreen extends StatefulWidget {
   static final ValueNotifier<int?> requestedTab = ValueNotifier<int?>(null);
 
   static void openTab(int tab) {
+    _CommunityShellScreenState._lastTab = tab;
     requestedTab.value = null;
     requestedTab.value = tab;
+  }
+
+  /// 기억해 둔 탭과 갈래·거르개를 잊는다. 테스트가 서로 물들지 않게 하려고 쓴다.
+  @visibleForTesting
+  static void forgetChoices() {
+    requestedTab.value = null;
+    _CommunityShellScreenState._lastTab = boardTab;
+    _CommunityShellScreenState._lastBoardFilter = CommunityFilters.defaultBoard;
+    _CommunityShellScreenState._lastQuestionStatus =
+        CommunityFilters.defaultQuestionStatus;
+    _CommunityShellScreenState._lastQuestionSort =
+        CommunityFilters.defaultQuestionSort;
+    _CommunityShellScreenState._lastVoteFilter = CommunityFilters.defaultVote;
   }
 
   @override
@@ -53,12 +67,23 @@ class _CommunityShellScreenState extends State<CommunityShellScreen>
   late TabController _tabController;
   final ScrollController _outerScrollController = ScrollController();
 
-  String _selectedBoardFilter = CommunityFilters.defaultBoard;
-  String _selectedQuestionStatus = CommunityFilters.defaultQuestionStatus;
-  String _selectedQuestionSort = CommunityFilters.defaultQuestionSort;
-  String _selectedVoteFilter = CommunityFilters.defaultVote;
+  /// 마지막에 본 탭과 고른 갈래·거르개. 앱이 켜져 있는 동안 기억한다.
+  ///
+  /// 전에는 다른 아래 탭에 갔다 오면 늘 게시판 '전체'로 돌아가 있었다. 질문이나
+  /// 투표를 보던 사람이 올 때마다 탭과 칩을 다시 눌러야 했다(12-28). 보관함은
+  /// 마지막에 본 탭을 기억한다. 앱을 껐다 켜면 게시판 '전체'부터다.
+  static int _lastTab = CommunityShellScreen.boardTab;
+  static String _lastBoardFilter = CommunityFilters.defaultBoard;
+  static String _lastQuestionStatus = CommunityFilters.defaultQuestionStatus;
+  static String _lastQuestionSort = CommunityFilters.defaultQuestionSort;
+  static String _lastVoteFilter = CommunityFilters.defaultVote;
 
-  int _currentIndex = 0;
+  String _selectedBoardFilter = _lastBoardFilter;
+  String _selectedQuestionStatus = _lastQuestionStatus;
+  String _selectedQuestionSort = _lastQuestionSort;
+  String _selectedVoteFilter = _lastVoteFilter;
+
+  int _currentIndex = _lastTab;
   bool _isFabExtended = true;
   bool _headerVisible = true;
 
@@ -72,11 +97,11 @@ class _CommunityShellScreenState extends State<CommunityShellScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 4, vsync: this)
-      ..addListener(_onTabChanged);
+    // 다른 화면이 열어 달라고 한 탭도 [_lastTab]에 적혀 온다(openTab).
+    _tabController =
+        TabController(length: 4, vsync: this, initialIndex: _lastTab)
+          ..addListener(_onTabChanged);
     CommunityShellScreen.requestedTab.addListener(_handleTabRequest);
-    final requested = CommunityShellScreen.requestedTab.value;
-    if (requested != null) _tabController.index = requested;
     _visitedTabs.add(_tabController.index);
     _outerScrollController.addListener(_checkHeaderVisibility);
     TabReselect.instance.addListener(_onTabReselected);
@@ -103,6 +128,7 @@ class _CommunityShellScreenState extends State<CommunityShellScreen>
 
   void _onTabChanged() {
     if (_currentIndex == _tabController.index) return;
+    _lastTab = _tabController.index;
     setState(() => _currentIndex = _tabController.index);
     _reloadSharedListIfNeeded(_tabController.index);
   }
@@ -413,13 +439,13 @@ class _CommunityShellScreenState extends State<CommunityShellScreen>
           selectedQuestionSort: _selectedQuestionSort,
           selectedVoteFilter: _selectedVoteFilter,
           onBoardFilterSelected: (value) =>
-              setState(() => _selectedBoardFilter = value),
-          onQuestionStatusSelected: (value) =>
-              setState(() => _selectedQuestionStatus = value),
+              setState(() => _selectedBoardFilter = _lastBoardFilter = value),
+          onQuestionStatusSelected: (value) => setState(
+              () => _selectedQuestionStatus = _lastQuestionStatus = value),
           onQuestionSortSelected: (value) =>
-              setState(() => _selectedQuestionSort = value),
-          onVoteFilterSelected: (value) => setState(
-              () => _selectedVoteFilter = _normalizedVoteFilter(value)),
+              setState(() => _selectedQuestionSort = _lastQuestionSort = value),
+          onVoteFilterSelected: (value) => setState(() => _selectedVoteFilter =
+              _lastVoteFilter = _normalizedVoteFilter(value)),
         ),
         const SizedBox(height: 11),
         Divider(color: context.tokens.disabled, height: 1),
