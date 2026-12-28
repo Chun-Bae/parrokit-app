@@ -713,7 +713,14 @@ class SpeechPracticeViewState extends State<SpeechPracticeView>
             key: const ValueKey('complete-repeat'),
             tooltip: '따라 말하기 완료',
             onPressed: widget.enabled ? completeByHand : null,
-            icon: Icon(Icons.check_circle_rounded, color: active, size: 30)),
+            // 아직 말하지 않았으면 빈 체크다. 꽉 찬 파란 체크가 처음부터 있어서
+            // 이미 끝낸 것처럼 보였다(아이폰, 12-28).
+            icon: Icon(
+                completed || heard.isNotEmpty
+                    ? Icons.check_circle_rounded
+                    : Icons.check_circle_outline_rounded,
+                color: active,
+                size: 30)),
       ]),
       if (heard.isNotEmpty)
         Padding(

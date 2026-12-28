@@ -4,6 +4,7 @@
 // - 안 들린 것과 다르게 들린 것을 따로 말한다
 // - 잇달아 안 맞으면 체크로 넘어가는 길을 알린다
 // - 체크를 누르면 여러 번 가운데 가장 잘한 점수가 남는다
+// - 체크는 말했거나 끝낸 뒤에만 꽉 찬다
 //
 // 실행: flutter test test/core/speech/speech_practice_misheard_test.dart
 import 'package:flutter/material.dart';
@@ -76,6 +77,30 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('complete-repeat')));
     await tester.pump();
   }
+
+  // 꽉 찬 파란 체크가 처음부터 있어서 이미 끝낸 문장처럼 보였다(아이폰, 12-28).
+  testWidgets('체크는 말했거나 끝낸 뒤에만 꽉 찬다', (tester) async {
+    IconData? icon() => tester
+        .widget<Icon>(find.descendant(
+            of: find.byKey(const ValueKey('complete-repeat')),
+            matching: find.byType(Icon)))
+        .icon;
+    await show(tester);
+    expect(icon(), Icons.check_circle_outline_rounded);
+    // 아무 말도 안 들렸으면 아직 빈 체크다.
+    await say(tester, null);
+    expect(icon(), Icons.check_circle_outline_rounded);
+    await say(tester, 'their house is new');
+    expect(icon(), Icons.check_circle_rounded);
+
+    // 말하지 않고 눌러 끝내도 끝난 것으로 보인다.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await show(tester);
+    expect(icon(), Icons.check_circle_outline_rounded);
+    await check(tester);
+    expect(completes, [null]);
+    expect(icon(), Icons.check_circle_rounded);
+  });
 
   testWidgets('첫 후보가 틀려도 다른 후보가 맞으면 통과다', (tester) async {
     await show(tester);

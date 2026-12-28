@@ -3505,15 +3505,10 @@ class _SentenceDetailSheetState extends State<_SentenceDetailSheet>
                   const SizedBox(height: 18),
                   // 위에도 문장이 있어서, 아래 줄이 '연습하는 자리'라는 것을
                   // 이름으로 알린다(5차).
-                  Row(
-                    children: [
-                      Icon(Icons.mic_rounded, size: 16, color: colors.primary),
-                      const SizedBox(width: 6),
-                      Text('따라 말하기',
-                          style: context.texts.labelLarge
-                              .copyWith(color: colors.onSurface)),
-                    ],
-                  ),
+                  // 마이크 그림은 바로 아래 단추에 있다(12-28).
+                  Text('따라 말하기',
+                      style: context.texts.labelLarge
+                          .copyWith(color: colors.onSurface)),
                   const SizedBox(height: 8),
                   SpeechPracticeView(
                     key: const ValueKey('sentence-speech-practice'),
