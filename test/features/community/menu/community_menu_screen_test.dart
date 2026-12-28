@@ -22,7 +22,7 @@ import 'package:parrokit/features/community/menu/presentation/widgets/community_
 /// 메뉴를 만드는 쪽이 내놓는 줄 모두(화면에 뜨는 차례).
 List<CommunityMenuEntry> _entries() => [
       for (final section in const CommunityMenuSectionFactory().build())
-        for (final category in section.categories) ...category.items,
+        ...section.items,
     ];
 
 void main() {
@@ -72,16 +72,12 @@ void main() {
     expect(find.byType(CommunityMenuScreen), findsOneWidget);
   }
 
-  testWidgets('묶음과 갈래 이름, 만든 줄이 모두 보인다', (tester) async {
+  testWidgets('묶음 이름과 만든 줄이 모두 보인다', (tester) async {
     await open(tester);
 
     expect(find.text('커뮤니티 메뉴'), findsOneWidget);
     for (final title in ['나의 활동', '커뮤니티 설정']) {
       expect(find.widgetWithText(CommunityMenuSectionTitle, title),
-          findsOneWidget);
-    }
-    for (final title in ['게시판', '질문', '투표']) {
-      expect(find.widgetWithText(CommunityMenuCategoryLabel, title),
           findsOneWidget);
     }
     final entries = _entries();
@@ -121,7 +117,7 @@ void main() {
     }
     // 설정 두 줄을 뺀 나머지가 다 활동 줄이다.
     expect(checked, entries.length - 2);
-    expect(checked, greaterThan(10));
+    expect(checked, 6);
   });
 
   testWidgets('설정 줄은 알림 설정과 차단한 사용자로 간다', (tester) async {
@@ -158,34 +154,20 @@ void main() {
     }
   });
 
-  // 위의 누르기 테스트는 줄이 **적어 둔 값대로** 가는지 본다. 그 값이 제
-  // 갈래의 것인지는 여기서 본다 - '질문' 아래 줄이 게시판 값을 실으면 질문
-  // 활동을 눌렀는데 게시판 글이 뜬다.
-  test('갈래 아래의 줄은 모두 그 갈래의 게시판 값을 싣는다', () {
-    const boardTypeOf = {
-      '게시판': boardPostType,
-      '질문': questionPostType,
-      '투표': votePostType,
-    };
-    final seen = <String>{};
-    for (final section in const CommunityMenuSectionFactory().build()) {
-      for (final category in section.categories) {
-        final expected = boardTypeOf[category.title];
-        if (expected == null) continue;
-        seen.add(category.title!);
-        expect(category.items, isNotEmpty, reason: category.title);
-        for (final item in category.items) {
-          expect(item.boardType, expected,
-              reason: '${category.title} > ${item.title}');
-          expect(activityTypes, contains(item.activityType),
-              reason: '${category.title} > ${item.title}');
-        }
-        // 한 갈래 안에서 같은 활동을 두 번 적지 않는다.
-        final kinds = [for (final item in category.items) item.activityType];
-        expect(kinds.toSet().length, kinds.length, reason: category.title);
-      }
+  // 위의 누르기 테스트는 줄이 **적어 둔 값대로** 가는지 본다. 그 값이 저장소가
+  // 아는 것인지는 여기서 본다.
+  test('활동 줄은 아는 활동을 저마다 하나씩 싣는다', () {
+    final rows = [
+      for (final entry in _entries())
+        if (entry.activityType != null) (entry.boardType, entry.activityType)
+    ];
+    expect(rows.toSet().length, rows.length);
+    for (final (board, activity) in rows) {
+      expect(activityTypes, contains(activity));
+      // 투표에서 시작하는 줄은 '참여한 투표'뿐이다.
+      expect(board, activity == writtenActivity ? anything : boardPostType);
     }
-    expect(seen, boardTypeOf.keys.toSet());
+    expect(rows, contains((votePostType, writtenActivity)));
   });
 
   // 줄을 따로 쓸 때(다른 화면이 제 동작을 넘길 때)는 그 동작만 한다.

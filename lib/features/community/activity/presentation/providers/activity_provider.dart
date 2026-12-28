@@ -22,9 +22,6 @@ class ActivityProvider extends ChangeNotifier {
   List<ActivityItem> _activities = [];
   List<ActivityItem> get activities => _activities;
 
-  bool _isLoadingMore = false;
-  bool get isLoadingMore => _isLoadingMore;
-
   bool _hasMore = true;
   bool get hasMore => _hasMore;
 
@@ -82,7 +79,7 @@ class ActivityProvider extends ChangeNotifier {
 
   Future<void> loadMore() async {
     if (!_hasQuery) return;
-    if (_isLoadingMore || !_hasMore) return;
+    if (_isLoading || !_hasMore) return;
     await _loadPage();
   }
 
@@ -112,7 +109,6 @@ class ActivityProvider extends ChangeNotifier {
     final requestId = ++_loadRequestId;
 
     _isLoading = true;
-    _isLoadingMore = !reset;
     _error = null;
     notifyListeners();
 
@@ -143,7 +139,6 @@ class ActivityProvider extends ChangeNotifier {
     } finally {
       if (requestId == _loadRequestId) {
         _isLoading = false;
-        _isLoadingMore = false;
         notifyListeners();
       }
     }

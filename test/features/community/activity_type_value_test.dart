@@ -13,7 +13,6 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/data/models/post.dart';
 import 'package:parrokit/features/community/activity/domain/entities/activity_item.dart';
-import 'package:parrokit/features/community/activity/presentation/activity_empty_text.dart';
 import 'package:parrokit/features/community/menu/data/factories/community_menu_section_factory.dart';
 
 /// 선언 이름 → 값. 새 종류를 더하면 여기에도 적어야 아래가 지나간다.
@@ -21,7 +20,6 @@ const _byName = {
   'writtenActivity': writtenActivity,
   'writtenPostedActivity': writtenPostedActivity,
   'commentedActivity': commentedActivity,
-  'commentedReplyActivity': commentedReplyActivity,
   'likedActivity': likedActivity,
   'likedCommentActivity': likedCommentActivity,
   'scrapedActivity': scrapedActivity,
@@ -35,8 +33,8 @@ const _repositoryFile =
     'lib/features/community/activity/data/repositories/activity_repository_impl.dart';
 
 /// 그 자리에 올 수 있는 값 글자 모두.
-final _literal = RegExp(
-    r"'(written_posted|written|commented_reply|commented|liked_comment|liked|scraped)'");
+final _literal =
+    RegExp(r"'(written_posted|written|commented|liked_comment|liked|scraped)'");
 
 String _code(String path) => File(path)
     .readAsLinesSync()
@@ -45,9 +43,8 @@ String _code(String path) => File(path)
 
 Set<String> _menuActivityTypes() => {
       for (final section in const CommunityMenuSectionFactory().build())
-        for (final category in section.categories)
-          for (final item in category.items)
-            if (item.activityType != null) item.activityType!,
+        for (final item in section.items)
+          if (item.activityType != null) item.activityType!,
     };
 
 /// 커뮤니티 코드 파일(선언 파일은 뺀다).
@@ -77,8 +74,10 @@ void main() {
         reason: '같은 값을 두 이름으로 적었다');
   });
 
-  test('메뉴가 넘기는 종류는 모두 선언된 것이고, 선언된 것은 모두 메뉴에 있다', () {
-    expect(_menuActivityTypes(), activityTypes.toSet());
+  // '게시한 투표'는 메뉴 줄이 없다. '작성한 글'을 열고 투표를 고르면 화면이 쓴다.
+  test('메뉴가 넘기는 종류는 모두 선언된 것이고, 게시한 투표만 메뉴에 없다', () {
+    expect(_menuActivityTypes(),
+        activityTypes.toSet().difference({writtenPostedActivity}));
   });
 
   test('활동 저장소가 종류마다 갈래를 둔다', () {
@@ -95,13 +94,14 @@ void main() {
     expect(_handWritten(), isEmpty);
   });
 
-  // 화면 쪽 글귀가 종류마다 제 갈래를 둔다. 값이 어긋나면 `default`로 떨어져
-  // '총 활동 N개'가 뜬다 - 깨지지 않으니 조용하다.
-  test('개수 이름이 종류마다 제 갈래를 쓴다', () {
-    final fallbackCount = activityCountLabel(boardPostType, 'x', 1);
+  // 이름이 없으면 빈 화면이 '아직 활동이 없어요.'로 떨어진다 - 깨지지 않으니
+  // 조용하다.
+  test('게시판과 종류마다 부르는 이름이 있다', () {
     for (final board in [boardPostType, questionPostType, votePostType]) {
       for (final type in activityTypes) {
-        expect(activityCountLabel(board, type, 1), isNot(fallbackCount),
+        // '게시한 투표'는 투표에만 있다.
+        if (type == writtenPostedActivity && board != votePostType) continue;
+        expect(communityActivityTitle(board, type), isNotNull,
             reason: '$board/$type');
       }
     }

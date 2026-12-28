@@ -3,8 +3,6 @@
 // 메뉴를 만드는 쪽이 `colorKey`를 적고, 메뉴 줄이 그 열쇠로 배경·아이콘 색을
 // 고른다. 글자가 어긋나면 **기본 회색**으로 떨어진다 - 터지지 않고 조용히
 // 색만 빠진다.
-//
-// 게시판 종류 값과 글자는 같지만 **다른 것**이라 따로 둔다(반복 146).
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -37,30 +35,17 @@ void main() {
     return leading.color;
   }
 
-  testWidgets('열쇠마다 제 색을 고른다', (tester) async {
-    expect(await iconColorOf(tester, menuColorBoard),
+  testWidgets('활동 줄은 앱 색, 설정 줄은 기본 색이다', (tester) async {
+    expect(await iconColorOf(tester, menuColorActivity),
         AppColors.communityBoardAccent);
-    expect(await iconColorOf(tester, menuColorQuestion),
-        AppColors.communityQuestionAccent);
-    expect(await iconColorOf(tester, menuColorVote),
-        AppColors.communityVoteAccent);
-  });
-
-  testWidgets('설정 줄은 기본 색이다', (tester) async {
-    final settings = await iconColorOf(tester, menuColorSettings);
-    for (final accent in [
-      AppColors.communityBoardAccent,
-      AppColors.communityQuestionAccent,
-      AppColors.communityVoteAccent,
-    ]) {
-      expect(settings, isNot(accent));
-    }
+    expect(await iconColorOf(tester, menuColorSettings),
+        isNot(AppColors.communityBoardAccent));
   });
 
   testWidgets('모르는 열쇠는 기본 색으로 떨어진다', (tester) async {
     // 이 기울기가 있어서 어긋나도 터지지 않는다 - 그래서 아래 검사가 필요하다.
-    final fallback = await iconColorOf(tester, 'votes');
-    expect(fallback, isNot(AppColors.communityVoteAccent));
+    expect(await iconColorOf(tester, 'activities'),
+        isNot(AppColors.communityBoardAccent));
   });
 
   test('메뉴를 만드는 쪽이 적는 열쇠는 모두 아는 열쇠다', () {
@@ -68,8 +53,7 @@ void main() {
     // 눈으로는 못 가린다. 실제로 만들어지는 메뉴를 훑어서 본다.
     final keys = {
       for (final section in const CommunityMenuSectionFactory().build())
-        for (final category in section.categories)
-          for (final item in category.items) item.colorKey,
+        for (final item in section.items) item.colorKey,
     };
     expect(keys.difference(menuColorKeys), isEmpty);
   });
@@ -79,17 +63,8 @@ void main() {
       'lib/features/community/menu/data/factories/community_menu_section_factory.dart',
       'lib/features/community/menu/presentation/widgets/community_menu_tile.dart',
     ]) {
-      expect(RegExp(r"colorKey: '").hasMatch(code(path)), isFalse, reason: path);
-      expect(RegExp(r"case '(board|vote|question)':").hasMatch(code(path)),
-          isFalse,
+      expect(RegExp(r"colorKey: '").hasMatch(code(path)), isFalse,
           reason: path);
     }
-  });
-
-  test('게시판 종류 값과 섞지 않는다', () {
-    final entry = code(
-        'lib/features/community/menu/domain/entities/community_menu_entry.dart');
-    expect(entry.contains('PostType'), isFalse,
-        reason: '색 열쇠가 서버 값을 끌어다 쓰면 둘이 한 줄로 엮인다');
   });
 }

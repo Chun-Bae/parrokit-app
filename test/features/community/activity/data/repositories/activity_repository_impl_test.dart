@@ -16,8 +16,10 @@ void main() {
     // 댓글 갈래만 시험하고 이 갈래는 결과를 안 봐서, 거르는 칸을 바꿔도
     // 통과했다(정리 잡 반복 158에서 변이가 살아남아 알았다).
     test('board/written은 내가 쓴 글만 가져온다', () async {
-      await _seedPost(firestore, postId: 'mine', postType: 'board', authorId: 'u1');
-      await _seedPost(firestore, postId: 'theirs', postType: 'board', authorId: 'u2');
+      await _seedPost(firestore,
+          postId: 'mine', postType: 'board', authorId: 'u1');
+      await _seedPost(firestore,
+          postId: 'theirs', postType: 'board', authorId: 'u2');
 
       final page = await repository.getActivities(
         userId: 'u1',
@@ -142,7 +144,8 @@ void main() {
       });
     });
 
-    test('question/commented는 답변(parentId=null)만 조회한다', () async {
+    // 전에는 답글이 따로 한 줄(`commented_reply`)이었다(12-28에 합쳤다).
+    test('question/commented는 답변과 그 밑의 답글을 함께 조회한다', () async {
       await _seedPost(firestore, postId: 'q1', postType: 'question');
 
       await _seedComment(
@@ -168,40 +171,8 @@ void main() {
         activityType: 'commented',
       );
 
-      expect(page.items.length, 1);
-      expect(page.items.first.id, 'answer_1');
-      expect(page.items.first.sourcePostId, 'q1');
-    });
-
-    test('question/commented_reply는 답변의 댓글(parentId!=null)만 조회한다', () async {
-      await _seedPost(firestore, postId: 'q1', postType: 'question');
-
-      await _seedComment(
-        firestore,
-        postId: 'q1',
-        commentId: 'answer_1',
-        authorId: 'u1',
-        postType: 'question',
-        parentId: null,
-      );
-      await _seedComment(
-        firestore,
-        postId: 'q1',
-        commentId: 'reply_1',
-        authorId: 'u1',
-        postType: 'question',
-        parentId: 'answer_1',
-      );
-
-      final page = await repository.getActivities(
-        userId: 'u1',
-        boardType: 'question',
-        activityType: 'commented_reply',
-      );
-
-      expect(page.items.length, 1);
-      expect(page.items.first.id, 'reply_1');
-      expect(page.items.first.sourcePostId, 'q1');
+      expect({for (final item in page.items) item.id}, {'answer_1', 'reply_1'});
+      expect({for (final item in page.items) item.sourcePostId}, {'q1'});
     });
 
     test('liked_comment는 boardType으로 필터되고 sourcePostId를 유지한다', () async {

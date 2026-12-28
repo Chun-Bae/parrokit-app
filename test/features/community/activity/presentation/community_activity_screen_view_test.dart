@@ -46,12 +46,11 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      // 메뉴 이름과 같다(5차, 예전 '작성한 댓글').
-      // 묶음 이름을 탭과 같게 바꿨다(5차): '질문 게시판' → '질문'.
-      expect(find.text('질문 - 작성한 답변'), findsOneWidget);
+      // 메뉴에서 누른 줄 이름이고, 질문은 위의 칸에서 골라져 있다(12-28).
+      expect(find.text('작성한 댓글'), findsOneWidget);
       // 빈 화면도 어느 줄로 들어왔는지 말한다(5차, 예전 '아직 활동 내역이
       // 없습니다.').
-      expect(find.text('아직 작성한 답변이 없어요.'), findsOneWidget);
+      expect(find.text('아직 작성한 답변·답글이 없어요.'), findsOneWidget);
       // 그 밑의 설명 줄('질문에 남긴 답변이 여기에 모여요.')은 같은 말이라
       // 뺐다(12-28).
       expect(find.textContaining('모여요'), findsNothing);

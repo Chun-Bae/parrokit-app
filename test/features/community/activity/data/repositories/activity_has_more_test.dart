@@ -4,9 +4,6 @@
 // - 세 갈래의 `hasMore = snap.docs.length == limit` — 스크랩·공감한 글은
 //   `activity_scraps_paging_test.dart`가 묶었지만 이 셋은 아무도 안 봤다.
 //   뒤집으면 꽉 찬 쪽에서 '더 없음', 덜 찬 쪽에서 '더 있음'이 된다
-// - 일반 게시판에서 '답글' 갈래는 늘 비고 '댓글' 갈래는 내 댓글을 보인다
-//   (`commentedReplyActivity && boardType != question`이면 건너뛰기).
-//   뒤집으면 일반 게시판의 내 댓글이 통째로 사라진다
 // - 공감한 댓글의 제목은 '좋아요한 댓글', 쓴 댓글은 '댓글 작성'
 //
 // 실행: flutter test test/features/community/activity/data/repositories/activity_has_more_test.dart
@@ -111,11 +108,6 @@ void main() {
       expect(first.items.length, 2);
       expect(first.hasMore, isTrue);
       expect(first.nextCursor?.documentId, 'c2');
-    });
-
-    test('일반 게시판엔 답글 갈래가 없어 늘 빈다', () async {
-      final replies = await page('board', commentedReplyActivity, 5);
-      expect(replies.items, isEmpty);
     });
   });
 

@@ -20,20 +20,7 @@ class CommunityMenuSection extends StatelessWidget {
       children: [
         if (addTopSpacing) const SizedBox(height: 18),
         CommunityMenuSectionTitle(title: section.title),
-        ...List.generate(section.categories.length, (categoryIndex) {
-          final category = section.categories[categoryIndex];
-
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (category.title != null) ...[
-                if (categoryIndex > 0) const SizedBox(height: 8),
-                CommunityMenuCategoryLabel(title: category.title!),
-              ],
-              ...category.items.map((item) => CommunityMenuTile(item: item)),
-            ],
-          );
-        }),
+        for (final item in section.items) CommunityMenuTile(item: item),
       ],
     );
   }

@@ -26,7 +26,7 @@ import 'package:parrokit/features/community/activity/domain/entities/activity_it
 import 'package:parrokit/features/community/activity/domain/entities/activity_page.dart';
 import 'package:parrokit/features/community/activity/domain/repositories/activity_repository.dart';
 import 'package:parrokit/features/community/activity/domain/usecases/get_activities_usecase.dart';
-import 'package:parrokit/features/community/activity/presentation/activity_empty_text.dart';
+import 'package:parrokit/core/shared/widgets/app_segmented_tabs.dart';
 import 'package:parrokit/features/community/activity/presentation/activity_screen.dart';
 import 'package:parrokit/features/community/activity/presentation/providers/activity_provider.dart';
 import 'package:parrokit/features/community/activity/presentation/widgets/activity_card.dart';
@@ -76,10 +76,12 @@ class _Repo implements ActivityRepository {
     return ActivityPage(
       items: page,
       hasMore: index < pages.length - 1,
-      nextCursor: page.isEmpty
+      // 저장소는 거르기 전 문서로 다음 자리를 만들어, 남은 것이 없어도 준다.
+      nextCursor: index >= pages.length - 1 && page.isEmpty
           ? null
           : ActivityCursor(
-              sortValue: page.last.createdAt, documentId: page.last.id),
+              sortValue: page.lastOrNull?.createdAt ?? DateTime(2026, 12, 1),
+              documentId: page.lastOrNull?.id ?? 'empty$index'),
     );
   }
 }
@@ -180,18 +182,68 @@ void main() {
       expect(repo.asked, [' board written null']);
     });
 
-    testWidgets('목록이 있으면 개수와 함께 카드로 보여 준다', (tester) async {
+    testWidgets('목록이 있으면 카드로 보여 준다', (tester) async {
       repo.pages = [
         [_item('a'), _item('b')]
       ];
       await open(tester);
 
-      expect(
-          find.text(activityCountLabel('board', 'written', 2)), findsOneWidget);
+      // '총 글 2개'는 뺐다(12-28). 받은 만큼만 세어 밀 때마다 늘었다.
+      expect(find.textContaining('총 '), findsNothing);
       expect(find.byType(ActivityCard), findsNWidgets(2));
       expect(find.text('활동 a'), findsOneWidget);
       expect(find.text('활동 b'), findsOneWidget);
       expect(find.text('아직 작성한 글이 없어요.'), findsNothing);
+    });
+  });
+
+  // 메뉴에는 활동마다 한 줄이고 게시판은 여기서 고른다(사용자 요청 12-28). 전에는
+  // 메뉴가 열일곱 줄이었다.
+  group('게시판 고르기', () {
+    testWidgets('질문·투표를 누르면 그 게시판의 같은 활동을 읽는다', (tester) async {
+      await open(tester);
+      expect(find.widgetWithText(AppBar, '작성한 글'), findsOneWidget);
+
+      await tester.tap(find.text('질문'));
+      await tester.pumpAndSettle();
+      expect(find.text('아직 작성한 질문이 없어요.'), findsOneWidget);
+
+      // 투표의 `written`은 '참여한 투표'라 값이 다르다.
+      await tester.tap(find.text('투표'));
+      await tester.pumpAndSettle();
+      expect(find.text('아직 게시한 투표가 없어요.'), findsOneWidget);
+      // 화면 이름은 메뉴에서 누른 줄 그대로다.
+      expect(find.widgetWithText(AppBar, '작성한 글'), findsOneWidget);
+      expect(repo.asked, [
+        'me board written null',
+        'me question written null',
+        'me vote written_posted null',
+      ]);
+
+      // 이미 고른 칸은 다시 읽지 않는다.
+      await tester.tap(find.text('투표'));
+      await tester.pumpAndSettle();
+      expect(repo.asked, hasLength(3));
+    });
+
+    testWidgets('댓글·공감·스크랩은 게시판만 바꿔 읽는다', (tester) async {
+      await open(tester, activityType: 'liked_comment');
+      await tester.tap(find.text('질문'));
+      await tester.pumpAndSettle();
+      expect(repo.asked.last, 'me question liked_comment null');
+      expect(find.text('아직 좋아요한 답변·답글이 없어요.'), findsOneWidget);
+    });
+
+    testWidgets("'참여한 투표'는 투표에만 있어 고르는 칸이 없다", (tester) async {
+      await open(tester, boardType: 'vote', activityType: 'written');
+      expect(find.widgetWithText(AppBar, '참여한 투표'), findsOneWidget);
+      expect(find.byType(AppSegmentedTabs), findsNothing);
+      expect(repo.asked, ['me vote written null']);
+    });
+
+    testWidgets('모르는 게시판으로 열면 게시판부터 본다', (tester) async {
+      await open(tester, boardType: 'unknown');
+      expect(repo.asked, ['me board written null']);
     });
   });
 
@@ -326,8 +378,6 @@ void main() {
       expect(repo.asked, hasLength(2));
       // 앞 페이지의 마지막 것 뒤부터 읽는다.
       expect(repo.asked.last, 'me board written a30');
-      expect(find.text(activityCountLabel('board', 'written', 33)),
-          findsOneWidget);
       // 새로 붙은 것은 아래에 있다 - 다시 끝까지 밀면 보인다.
       await tester.drag(find.byType(ListView), const Offset(0, -20000));
       await tester.pumpAndSettle();
@@ -358,8 +408,6 @@ void main() {
       await tester.tap(find.text('다시 불러오기'));
       await tester.pumpAndSettle();
       expect(find.text(loadFailedMessage), findsNothing);
-      expect(find.text(activityCountLabel('board', 'written', 33)),
-          findsOneWidget);
     });
 
     testWidgets('이어 읽는 동안 목록 끝에 도는 표시가 있다', (tester) async {
@@ -383,8 +431,25 @@ void main() {
 
       repo.laterGate!.complete();
       await tester.pumpAndSettle();
-      expect(find.text(activityCountLabel('board', 'written', 33)),
-          findsOneWidget);
+    });
+
+    // 공감·스크랩은 스무 개를 받아 고른 게시판 것만 남긴다. 다 다른 게시판
+    // 것이면 빈 쪽인데 더 있다. 전에는 '없어요'라고 했다(12-28).
+    testWidgets('첫 쪽에 남은 것이 없어도 더 있으면 이어 읽는다', (tester) async {
+      repo.pages = [[], [], many('a', 1)];
+      await open(tester, activityType: 'scraped');
+      expect(repo.asked, hasLength(3));
+      expect(find.text('활동 a1'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+    });
+
+    // 전에는 밀 것이 없어 도는 표시만 남았다.
+    testWidgets('화면을 못 채워도 더 있으면 이어 읽는다', (tester) async {
+      repo.pages = [many('a', 1), many('b', 1)];
+      await open(tester, activityType: 'liked');
+      expect(find.text('활동 a1'), findsOneWidget);
+      expect(find.text('활동 b1'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
     });
 
     testWidgets('더 없으면 끝까지 밀어도 읽지 않는다', (tester) async {
@@ -424,7 +489,7 @@ void main() {
     // '참여한 투표'는 내가 만든 것이 아니라 참여한 것이다.
     testWidgets('참여한 투표가 없을 때는 만들기 단추를 두지 않는다', (tester) async {
       await open(tester, boardType: 'vote', activityType: 'written');
-      expect(find.text('투표 - 참여한 투표'), findsOneWidget);
+      expect(find.text('아직 참여한 투표가 없어요.'), findsOneWidget);
       expect(find.text('투표 만들기'), findsNothing);
     });
 

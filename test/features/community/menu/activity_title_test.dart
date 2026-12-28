@@ -5,20 +5,18 @@ import 'package:parrokit/features/community/menu/data/factories/community_menu_s
 void main() {
   test('메뉴의 모든 활동 줄이 같은 이름으로 화면 제목을 얻는다', () {
     for (final section in const CommunityMenuSectionFactory().build()) {
-      for (final category in section.categories) {
-        for (final item in category.items) {
-          if (item.boardType == null || item.activityType == null) continue;
-          expect(communityActivityTitle(item.boardType!, item.activityType!),
-              item.title);
-        }
+      for (final item in section.items) {
+        if (item.boardType == null || item.activityType == null) continue;
+        expect(communityActivityTitle(item.boardType!, item.activityType!),
+            item.title);
       }
     }
   });
 
   test('질문 게시판 이름이 화면과 맞는다', () {
     expect(communityActivityTitle('question', 'written'), '작성한 질문');
-    expect(communityActivityTitle('question', 'commented'), '작성한 답변');
-    expect(communityActivityTitle('question', 'commented_reply'), '작성한 답글');
+    expect(communityActivityTitle('question', 'commented'), '작성한 답변·답글');
+    expect(communityActivityTitle('unknown', 'written'), isNull);
     expect(communityActivityTitle('board', 'unknown'), isNull);
   });
 
@@ -37,14 +35,12 @@ void main() {
 
   test('아이콘도 공감은 엄지, 좋아요는 하트다', () {
     for (final section in const CommunityMenuSectionFactory().build()) {
-      for (final category in section.categories) {
-        for (final item in category.items) {
-          if (item.activityType == 'liked') {
-            expect(item.iconKey, 'thumb_up', reason: item.title);
-          }
-          if (item.activityType == 'liked_comment') {
-            expect(item.iconKey, 'favorite', reason: item.title);
-          }
+      for (final item in section.items) {
+        if (item.activityType == 'liked') {
+          expect(item.iconKey, 'thumb_up', reason: item.title);
+        }
+        if (item.activityType == 'liked_comment') {
+          expect(item.iconKey, 'favorite', reason: item.title);
         }
       }
     }

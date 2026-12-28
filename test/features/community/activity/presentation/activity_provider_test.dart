@@ -195,18 +195,20 @@ void main() {
       expect(provider.hasMore, isFalse);
     });
 
-    test('이어 받기는 뒤에 붙이고, 도는 동안 표시하고, 끝이면 묻지 않는다',
-        () async {
+    test('이어 받기는 뒤에 붙이고, 도는 동안 표시하고, 끝이면 묻지 않는다', () async {
       final first = fetch('written');
       repository.complete('written', ['w1'], hasMore: true);
       await first;
 
       final more = provider.loadMore();
-      expect(provider.isLoadingMore, isTrue);
+      expect(provider.isLoading, isTrue);
+      // 도는 동안 또 부르면 묻지 않는다.
+      await provider.loadMore();
+      expect(repository.requested, hasLength(2));
       repository.complete('written', ['w2']);
       await more;
       expect(provider.activities.map((a) => a.id), ['w1', 'w2']);
-      expect(provider.isLoadingMore, isFalse);
+      expect(provider.isLoading, isFalse);
 
       await provider.loadMore();
       expect(repository.requested, ['written', 'written'],

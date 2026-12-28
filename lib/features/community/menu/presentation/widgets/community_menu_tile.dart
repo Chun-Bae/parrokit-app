@@ -73,16 +73,8 @@ IconData _iconOf(String iconKey) {
       return Icons.favorite_rounded;
     case 'bookmark':
       return Icons.bookmark_rounded;
-    case 'help':
-      return Icons.help_rounded;
-    case 'forum':
-      return Icons.forum_rounded;
-    case 'chat':
-      return Icons.chat_rounded;
     case 'how_to_vote':
       return Icons.how_to_vote_rounded;
-    case 'campaign':
-      return Icons.campaign_rounded;
     case 'notifications':
       return Icons.notifications_rounded;
     case 'shield':
@@ -92,34 +84,16 @@ IconData _iconOf(String iconKey) {
   }
 }
 
-Color _iconColorOf(BuildContext context, String colorKey) {
-  switch (colorKey) {
-    case menuColorBoard:
-      return AppColors.communityBoardAccent;
-    case menuColorQuestion:
-      return AppColors.communityQuestionAccent;
-    case menuColorVote:
-      return AppColors.communityVoteAccent;
-    default:
-      return context.tokens.textSecondary;
-  }
-}
+Color _iconColorOf(BuildContext context, String colorKey) =>
+    colorKey == menuColorActivity
+        ? AppColors.communityBoardAccent
+        : context.tokens.textSecondary;
 
 Color _backgroundColorOf(BuildContext context, String colorKey) {
+  if (colorKey != menuColorActivity) return context.tokens.surfaceContainerHigh;
   // 연한 파스텔(라이트 값)만 있어서 다크에서 밝은 사각형이 줄줄이 떴다.
   // 다크에서는 아이콘 색을 옅게 깐다.
-  if (Theme.of(context).brightness == Brightness.dark &&
-      menuAccentColorKeys.contains(colorKey)) {
-    return _iconColorOf(context, colorKey).withValues(alpha: 0.16);
-  }
-  switch (colorKey) {
-    case menuColorBoard:
-      return AppColors.communityBoardAccentSoft;
-    case menuColorQuestion:
-      return AppColors.communityQuestionAccentSoft;
-    case menuColorVote:
-      return AppColors.communityVoteAccentSoft;
-    default:
-      return context.tokens.surfaceContainerHigh;
-  }
+  return Theme.of(context).brightness == Brightness.dark
+      ? _iconColorOf(context, colorKey).withValues(alpha: 0.16)
+      : AppColors.communityBoardAccentSoft;
 }

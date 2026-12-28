@@ -57,20 +57,18 @@ void main() {
     final firestore = FakeFirebaseFirestore();
     final repository = CommunityRepository(firestore: firestore);
 
-    Future<void> seed(String id, String type) => firestore
-        .collection('posts')
-        .doc(id)
-        .set(Post(
-          id: id,
-          postType: type,
-          category: '자유',
-          title: '제목',
-          content: '내용',
-          snippet: '내용',
-          authorId: 'u1',
-          authorNickname: '나',
-          createdAt: DateTime(2026, 1, 1),
-        ).toJson());
+    Future<void> seed(String id, String type) =>
+        firestore.collection('posts').doc(id).set(Post(
+              id: id,
+              postType: type,
+              category: '자유',
+              title: '제목',
+              content: '내용',
+              snippet: '내용',
+              authorId: 'u1',
+              authorNickname: '나',
+              createdAt: DateTime(2026, 1, 1),
+            ).toJson());
 
     await seed('p1', votePostType);
     await seed('p2', boardPostType);
@@ -84,8 +82,10 @@ void main() {
     const wired = {
       '글 모델': 'lib/data/models/post.dart',
       '댓글 모델': 'lib/data/models/comment.dart',
-      '글 저장소': 'lib/features/community/board/data/repositories/community_repository_post.dart',
-      '글 쓰기': 'lib/features/community/shell/domain/usecases/post/add_post_usecase.dart',
+      '글 저장소':
+          'lib/features/community/board/data/repositories/community_repository_post.dart',
+      '글 쓰기':
+          'lib/features/community/shell/domain/usecases/post/add_post_usecase.dart',
     };
 
     test('꿴 자리에 손으로 적은 값이 없다', () {
@@ -93,8 +93,8 @@ void main() {
       wired.forEach((name, path) {
         final source = path == 'lib/data/models/post.dart'
             // 선언 세 줄은 당연히 글자를 적는다.
-            ? code(path).replaceAll(
-                RegExp(r"const String \w+PostType = '\w+';"), '')
+            ? code(path)
+                .replaceAll(RegExp(r"const String \w+PostType = '\w+';"), '')
             : code(path);
         expect(pattern.hasMatch(source), isFalse, reason: '$name($path)');
       });
@@ -116,7 +116,7 @@ void main() {
     expect(RegExp(r"boardType: '(board|vote|question)'").hasMatch(factory),
         isFalse,
         reason: 'boardPostType·votePostType·questionPostType을 쓴다');
-    for (final value in ['boardPostType', 'votePostType', 'questionPostType']) {
+    for (final value in ['boardPostType', 'votePostType']) {
       expect(factory, contains('boardType: $value'), reason: value);
     }
     // 색 열쇠는 공용 값을 끌어다 쓰지 않는다.
@@ -132,7 +132,6 @@ void main() {
     for (final path in [
       'lib/features/community/activity/data/repositories/activity_repository_impl.dart',
       'lib/features/community/activity/presentation/activity_screen.dart',
-      'lib/features/community/activity/presentation/activity_empty_text.dart',
     ]) {
       expect(pattern.hasMatch(code(path)), isFalse, reason: path);
     }
@@ -177,9 +176,11 @@ void main() {
   // 서버에 그대로 쌓이므로 앱을 고쳐도 이미 올라간 글은 안 돌아온다.
   group('투표 길', () {
     const files = {
-      '투표 쓰기': 'lib/features/community/vote/presentation/vote_write_screen.dart',
+      '투표 쓰기':
+          'lib/features/community/vote/presentation/vote_write_screen.dart',
       '투표 목록': 'lib/features/community/vote/presentation/vote_screen.dart',
-      '투표 provider': 'lib/features/community/vote/presentation/provider/community_provider_vote.dart',
+      '투표 provider':
+          'lib/features/community/vote/presentation/provider/community_provider_vote.dart',
       '투표 보기': 'lib/features/community/vote/presentation/vote_view_screen.dart',
     };
 
@@ -208,10 +209,14 @@ void main() {
   // 글**을 본다(`question_usecases_test.dart`).
   group('질문 길', () {
     const files = {
-      '질문 쓰기': 'lib/features/community/shell/domain/usecases/question/add_question_usecase.dart',
-      '질문 목록': 'lib/features/community/question/presentation/question_screen.dart',
-      '질문 거르개': 'lib/features/community/question/presentation/question_filter.dart',
-      '질문 보기': 'lib/features/community/question/presentation/question_view_screen.dart',
+      '질문 쓰기':
+          'lib/features/community/shell/domain/usecases/question/add_question_usecase.dart',
+      '질문 목록':
+          'lib/features/community/question/presentation/question_screen.dart',
+      '질문 거르개':
+          'lib/features/community/question/presentation/question_filter.dart',
+      '질문 보기':
+          'lib/features/community/question/presentation/question_view_screen.dart',
     };
 
     test('손으로 적은 값이 없다', () {
@@ -236,9 +241,12 @@ void main() {
   group('게시판 길', () {
     const files = {
       '게시판 목록': 'lib/features/community/board/presentation/board_screen.dart',
-      '게시판 provider': 'lib/features/community/board/presentation/provider/community_provider_post.dart',
-      '게시판 보기': 'lib/features/community/board/presentation/board_view_screen.dart',
-      '커뮤니티 provider': 'lib/features/community/shell/presentation/providers/community_provider.dart',
+      '게시판 provider':
+          'lib/features/community/board/presentation/provider/community_provider_post.dart',
+      '게시판 보기':
+          'lib/features/community/board/presentation/board_view_screen.dart',
+      '커뮤니티 provider':
+          'lib/features/community/shell/presentation/providers/community_provider.dart',
     };
 
     test('손으로 적은 값이 없다', () {

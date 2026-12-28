@@ -10,9 +10,9 @@ String emptyTextFor(String boardType, String activityType) {
 }
 
 void main() {
-  test('메뉴에서 누른 줄 이름을 그대로 쓴다', () {
+  test('고른 게시판의 말을 쓴다', () {
     expect(emptyTextFor('board', 'written'), '아직 작성한 글이 없어요.');
-    expect(emptyTextFor('question', 'commented'), '아직 작성한 답변이 없어요.');
+    expect(emptyTextFor('question', 'commented'), '아직 작성한 답변·답글이 없어요.');
     expect(emptyTextFor('vote', 'written'), startsWith('아직 참여한 투표'));
   });
 
@@ -26,12 +26,13 @@ void main() {
     expect(emptyTextFor('board', 'unknown'), endsWith('없어요.'));
   });
 
-  test('메뉴의 모든 줄이 자연스러운 빈 문구를 만든다', () {
-    for (final section in const CommunityMenuSectionFactory().build()) {
-      for (final category in section.categories) {
-        for (final item in category.items) {
-          if (item.boardType == null || item.activityType == null) continue;
-          final text = emptyTextFor(item.boardType!, item.activityType!);
+  test('메뉴의 모든 줄이 게시판마다 자연스러운 빈 문구를 만든다', () {
+    for (final board in ['board', 'question', 'vote']) {
+      for (final section in const CommunityMenuSectionFactory().build()) {
+        for (final item in section.items) {
+          if (item.activityType == null) continue;
+          final text = emptyTextFor(board, item.activityType!);
+          expect(text, isNot('아직 활동이 없어요.'), reason: '$board ${item.title}');
           expect(text, startsWith('아직 '), reason: item.title);
           expect(text, endsWith('없어요.'), reason: item.title);
           // '(이)가'처럼 두 가지를 함께 쓰는 꼴이 나오면 안 된다.

@@ -10,10 +10,10 @@ const String writtenActivity = 'written';
 
 /// 투표 게시판의 '작성한 글'과 따로 둔 '올린 투표'.
 const String writtenPostedActivity = 'written_posted';
-const String commentedActivity = 'commented';
 
-/// 질문 게시판의 '작성한 답글'.
-const String commentedReplyActivity = 'commented_reply';
+/// 내가 단 댓글. 질문에서는 답변과 그 밑의 답글이 함께 뜬다(12-28, 전에는 답글이
+/// 따로 한 줄이었다).
+const String commentedActivity = 'commented';
 
 /// 글에 누른 공감(엄지).
 const String likedActivity = 'liked';
@@ -27,7 +27,6 @@ const List<String> activityTypes = [
   writtenActivity,
   writtenPostedActivity,
   commentedActivity,
-  commentedReplyActivity,
   likedActivity,
   likedCommentActivity,
   scrapedActivity,

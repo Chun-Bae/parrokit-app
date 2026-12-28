@@ -117,8 +117,7 @@ class ActivityRepositoryImpl implements ActivityRepository {
               ? snap.docs.length == limit
               : fallbackPage.hasMore;
         }
-      } else if (activityType == commentedActivity ||
-          activityType == commentedReplyActivity) {
+      } else if (activityType == commentedActivity) {
         final query = _firestore
             .collectionGroup(commentsCollection)
             .where(authorIdField, isEqualTo: userId)
@@ -138,26 +137,6 @@ class ActivityRepositoryImpl implements ActivityRepository {
             'postId': doc.reference.parent.parent?.id ?? '',
             ..._normalizeFirestoreMap(doc.data()),
           });
-
-          final isQuestionAnswer =
-              boardType == questionPostType && comment.parentId == null;
-          final isQuestionReply =
-              boardType == questionPostType && comment.parentId != null;
-
-          if (activityType == commentedActivity &&
-              boardType == questionPostType &&
-              !isQuestionAnswer) {
-            continue;
-          }
-          if (activityType == commentedReplyActivity &&
-              boardType == questionPostType &&
-              !isQuestionReply) {
-            continue;
-          }
-          if (activityType == commentedReplyActivity &&
-              boardType != questionPostType) {
-            continue;
-          }
 
           activities.add(_commentToActivity(comment, activityType));
         }
