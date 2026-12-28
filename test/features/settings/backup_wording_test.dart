@@ -7,7 +7,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:parrokit/core/content/study_data_transfer.dart';
 import 'package:parrokit/features/settings/more/presentation/widgets/backup_progress_dialog.dart';
 
 Future<String> _descriptionOf(
@@ -40,29 +39,11 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('불러오기 안내는 문장·단어는 더하고 클립은 바뀐다고 말한다', (tester) async {
+  testWidgets('클립을 불러오기 전에는 지금 것이 지워진다고 묻는다', (tester) async {
     final text = await _descriptionOf(tester, BackupDialogType.restore);
-    expect(text, contains('없는 것만 더해요'));
+    expect(text, restoreClipsWarning);
     expect(text, contains('모두 지워지고'));
-    expect(text.contains('문장과 단어는 그대로예요'), isFalse);
-  });
-
-  // 고른 것과 상관없이 늘 같은 글이 떴다(5차 521). 단어만 담는데도 '클립과
-  // 자막은 영상 파일까지 담아서 파일이 커요'가 뜨고, 문장만 불러오는 사람도
-  // '지금 기기의 클립과 자막은 모두 지워지고'를 읽었다.
-  test('고르지 않은 것은 안내에 적지 않는다', () {
-    const words = BackupParts(clips: false, sentences: false, words: true);
-    final restore = restoreDialogDescription(words);
-    expect(restore, contains('없는 것만 더해요'));
-    expect(restore.contains('클립'), isFalse);
-    expect(restore.contains('다시 시작'), isFalse);
-  });
-
-  test('클립만 불러오면 문장·단어 이야기를 하지 않는다', () {
-    const clips = BackupParts(clips: true, sentences: false, words: false);
-    final restore = restoreDialogDescription(clips);
-    expect(restore, contains('모두 지워지고'));
-    expect(restore.contains('없는 것만 더해요'), isFalse);
+    expect(find.text('불러오기 시작'), findsOneWidget);
   });
 
   // 한 흐름을 두 이름으로 부르던 것(5차 487). 여는 단추와 진행 창은
@@ -96,60 +77,5 @@ void main() {
     expect(code, contains('studyDataFileName'));
     expect(code, contains('progressDataFileName'));
     expect(code, contains('BackupParts.fromManifest'));
-  });
-
-  // 전에는 진도를 백업 때의 것으로 덮어쓰고 '그 뒤에 쌓은 것은 사라져요'라고
-  // 알렸다. 지금은 합치므로 그 말이 남아 있으면 겁만 준다(손님 눈 목록 29 '루2').
-  group('불러오기가 진도를 지금 것과 합친다고 알린다', () {
-    String restoreText(BackupParts parts) => restoreDialogDescription(parts);
-
-    test('문장과 단어를 다 고르면 둘 다 적는다', () {
-      final text = restoreText(
-          const BackupParts(sentences: true, words: true, clips: false));
-      expect(text, contains('친밀도와 연습 기록'));
-      expect(text, contains('복습 진도'));
-      expect(text, contains('지금 것과 합쳐요'));
-      expect(text, isNot(contains('사라져요')));
-    });
-
-    test('문장만 고르면 복습 진도는 말하지 않는다', () {
-      final text = restoreText(
-          const BackupParts(sentences: true, words: false, clips: false));
-      expect(text, contains('친밀도와 연습 기록'));
-      expect(text, isNot(contains('복습 진도')));
-    });
-
-    test('단어만 고르면 친밀도는 말하지 않는다', () {
-      final text = restoreText(
-          const BackupParts(sentences: false, words: true, clips: false));
-      expect(text, contains('복습 진도'));
-      expect(text, isNot(contains('친밀도')));
-    });
-
-    // '복습 진도은(는)'처럼 적히면 앱의 다른 글과 어긋난다.
-    // 기기에서 '복습 진도친밀도와 연습 기록, 복습 진도는'처럼 두 번 적혔다.
-    test('말을 두 번 적지 않는다', () {
-      final text = restoreText(
-          const BackupParts(sentences: true, words: true, clips: false));
-      expect('복습 진도'.allMatches(text).length, 1);
-      expect('친밀도'.allMatches(text).length, 1);
-    });
-
-    test('조사를 끝 글자에 맞춘다', () {
-      expect(
-          restoreText(
-              const BackupParts(sentences: true, words: true, clips: false)),
-          contains('복습 진도는 지금 것과'));
-      expect(
-          restoreText(
-              const BackupParts(sentences: true, words: false, clips: false)),
-          contains('연습 기록은 지금 것과'));
-    });
-
-    test('클립만 고르면 진도 이야기는 없다', () {
-      final text = restoreText(
-          const BackupParts(sentences: false, words: false, clips: true));
-      expect(text, isNot(contains('사라져요')));
-    });
   });
 }

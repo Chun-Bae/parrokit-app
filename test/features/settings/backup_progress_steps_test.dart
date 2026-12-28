@@ -11,6 +11,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/core/content/study_data_transfer.dart';
 import 'package:parrokit/core/infrastructure/services/backup_cancelled.dart';
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
 import 'package:parrokit/features/settings/more/presentation/widgets/backup_progress_dialog.dart';
@@ -246,13 +247,33 @@ void main() {
   });
 
   group('닫기', () {
-    // 묻는 단계는 불러오기에만 있다(12-28). 백업은 고르면 바로 시작한다.
+    // 묻는 단계는 클립을 불러올 때만 있다(12-28, 12-29).
     testWidgets('백업은 묻지 않고 바로 시작한다', (tester) async {
       await open(tester);
       expect(job.starts, 1);
       expect(find.text('백업 시작'), findsNothing);
       expect(find.widgetWithText(TextButton, '취소'), findsNothing);
       expect(find.text('백업하는 중'), findsOneWidget);
+    });
+
+    // 문장·단어는 더하기만 해서 지워지는 것이 없다(12-29).
+    testWidgets('문장·단어만 불러올 때도 바로 시작한다', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: BackupProgressDialog(
+          type: BackupDialogType.restore,
+          parts: const BackupParts(clips: false),
+          onStart: job.start,
+          doneMessage: () => '문장 3개를 불러왔어요.',
+        ),
+      ));
+      await tester.pump();
+      expect(job.starts, 1);
+      expect(find.text('불러오기 시작'), findsNothing);
+
+      job.finish();
+      await tester.pumpAndSettle();
+      expect(find.text('문장 3개를 불러왔어요.'), findsOneWidget);
+      expect(find.text('다 불러왔어요.'), findsNothing);
     });
 
     testWidgets('취소를 누르면 시작하지 않고 닫는다', (tester) async {
@@ -332,25 +353,6 @@ void main() {
       expect(find.text('백업하지 못했어요.'), findsNothing);
       expect(find.textContaining('zip header'), findsNothing);
     });
-  });
-
-  // 묻는 단계가 있는 불러오기에서 본다. 백업은 저장 창을 닫으면 이 창도 닫힌다.
-  testWidgets('그만둔 뒤 다시 시작하면 지난 단계와 용량이 남지 않는다', (tester) async {
-    await run(tester, type: BackupDialogType.restore);
-    job.report(BackupProgressState.extracting, total: 35 * _mb);
-    await tester.pump();
-    expect(find.text('35.0 MB'), findsOneWidget);
-
-    // 파일 고르는 창을 닫았다.
-    job.fail(const BackupCancelled());
-    await tester.pumpAndSettle();
-    expect(find.widgetWithText(FilledButton, '불러오기 시작'), findsOneWidget);
-
-    await tester.tap(find.byType(FilledButton));
-    await tester.pump();
-    expect(job.starts, 2);
-    expect(find.textContaining('MB'), findsNothing);
-    expect(statuses(tester, restoreLabels), ['기다림', '기다림', '기다림']);
   });
 
   testWidgets('백업은 저장 창을 닫으면 이 창도 닫힌다', (tester) async {

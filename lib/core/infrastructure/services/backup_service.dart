@@ -93,6 +93,9 @@ class BackupCompressParams {
   });
 }
 
+/// 고른 백업 파일과 그 안에 든 것.
+typedef PickedBackup = ({String path, BackupParts parts});
+
 // ─────────────────────────────────────────────────────────────────────────────
 // BackupService
 // ─────────────────────────────────────────────────────────────────────────────
@@ -489,7 +492,68 @@ class BackupService {
   // Public API: Restore
   // ─────────────────────────────────────────────────────────────────────────────
 
+  /// 백업 파일을 고르고, 안에 무엇이 들었는지 읽는다. 고르지 않고 닫으면 null.
+  ///
+  /// 전에는 무엇을 불러올지 먼저 고르고 파일을 골랐다. 파일에 무엇이 들었는지
+  /// 모르는 채로 골라서 '파일에 없는 것은 건너뛰어요.'라고 적어 둬야 했고, 하나도
+  /// 안 맞으면 끝에 가서야 알았다(군더더기 덜기, 12-29).
+  Future<PickedBackup?> pickBackup() async {
+    final path = await _pickZip();
+    if (path == null) return null;
+    final input = InputFileStream(path);
+    try {
+      final archive = ZipDecoder().decodeStream(input);
+      final manifest = archive.files.firstWhere(
+        (f) => f.isFile && f.name == 'manifest.json',
+        orElse: () => archive.files.firstWhere((f) =>
+            f.isFile &&
+            p.basename(f.name).trim().toLowerCase() == 'manifest.json'),
+      );
+      final map = jsonDecode(utf8.decode(manifest.content)) as Map;
+      // manifest.json은 다른 프로그램의 zip에도 흔한 이름이다. 우리 백업에는
+      // 늘 담은 파일 목록이 있다.
+      if (map['entries'] is! List) {
+        throw const FormatException('not a parrokit backup');
+      }
+      return (path: path, parts: BackupParts.fromManifest(map['parts']));
+    } catch (_) {
+      await discardPickedCopy(path);
+      rethrow;
+    } finally {
+      await input.close();
+    }
+  }
+
+  Future<String?> _pickZip() async {
+    final res = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['zip'],
+    );
+    if (res == null || res.files.isEmpty) return null;
+    return res.files.single.path;
+  }
+
+  /// 고르면서 앱의 임시 폴더에 생긴 사본을 지운다. 영상까지 담긴 백업은 몇
+  /// GB라 고르기만 하고 닫아도 그만큼 찼다. 임시 폴더 밖의 파일(사용자의
+  /// 원본)은 건드리지 않는다.
+  Future<void> discardPickedCopy(String path) async {
+    try {
+      final real = await File(path).resolveSymbolicLinks();
+      // 아이폰의 getTemporaryDirectory는 Caches라 고른 파일이 놓이는 tmp가
+      // 아니다. 둘 다 본다.
+      for (final dir in [Directory.systemTemp, await getTemporaryDirectory()]) {
+        if (!await dir.exists()) continue;
+        if (p.isWithin(await dir.resolveSymbolicLinks(), real)) {
+          await File(real).delete();
+          return;
+        }
+      }
+    } catch (_) {/* 못 지우면 '임시 파일 정리'가 치운다 */}
+  }
+
   /// 백업 파일(.zip)에서 데이터 복원.
+  ///
+  /// [zipPath]는 [pickBackup]으로 고른 파일. 없으면 여기서 고르게 한다.
   ///
   /// 1. 파일 분석: zip 파일 선택 및 manifest 확인
   /// 2. 압축 해제: 임시 디렉터리에 파일 추출
@@ -498,6 +562,7 @@ class BackupService {
     Function(BackupProgress)? onProgress,
     BackupParts only = const BackupParts.all(),
     String accountId = guestAccountId,
+    String? zipPath,
   }) async {
     // 지난 되돌리기의 숫자를 지운다. 이 값을 안 비우면, 글을 못 읽고 넘어간
     // 되돌리기 뒤에 화면이 '문장 3개를 불러왔어요' 같은 지난번 숫자를 그대로
@@ -508,17 +573,11 @@ class BackupService {
     // 1단계: 파일 분석
     onProgress?.call(BackupProgress(state: BackupProgressState.analyzing));
 
-    final res = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['zip'],
-    );
-    if (res == null || res.files.isEmpty) {
-      // 고르기 창을 그냥 닫은 것은 실패가 아니다(5차 362).
-      throw const BackupCancelled();
-    }
+    zipPath ??= await _pickZip();
+    // 고르기 창을 그냥 닫은 것은 실패가 아니다(5차 362).
+    if (zipPath == null) throw const BackupCancelled();
 
     final appDir = await _appDocDir();
-    final zipPath = res.files.single.path!;
     final ts = DateTime.now().millisecondsSinceEpoch;
 
     // 이전 임시 폴더와 예전에 떠 둔 DB 사본 정리(5차 388).

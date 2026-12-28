@@ -209,7 +209,7 @@ void main() {
       ..writeAsStringSync(
           '{"version":1,"words":[{"language":"영어","word":"slow"}]}');
     picker.path = file.path;
-    const busy = ValueKey('study-import-busy');
+    const busy = ValueKey('data-file-busy');
 
     await importFile(tester, signedIn: true, until: '');
     await settle(tester, () => find.byKey(busy).evaluate().isNotEmpty);
@@ -229,7 +229,7 @@ void main() {
     await importFile(tester,
         signedIn: false, until: studyFileUnreadableMessage);
     await tester.pump();
-    expect(find.byKey(const ValueKey('study-import-busy')), findsNothing);
+    expect(find.byKey(const ValueKey('data-file-busy')), findsNothing);
   });
 
   // 불러오기가 안 될 때(정리 잡 반복 478). 엉뚱한 파일이면 다시 해도 같으니

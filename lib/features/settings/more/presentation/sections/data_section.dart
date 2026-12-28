@@ -18,6 +18,7 @@ import 'package:provider/provider.dart';
 import 'package:parrokit/core/infrastructure/services/backup_service.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
+import 'package:parrokit/core/shared/utils/app_logger.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/core/state/provider/clip_provider.dart';
 import 'package:parrokit/core/content/study_data_transfer.dart';
@@ -31,47 +32,104 @@ export 'remote_storage_section.dart'
 import 'study_file_save.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
 
-/// 무엇을 담거나 되돌릴지 먼저 고르고(5차 345, 사용자 요청) 진행한다.
+/// 무엇을 담을지 먼저 고르고(5차 345, 사용자 요청) 백업한다.
 ///
-/// 더보기의 '백업'·'불러오기'와, 보관함에서 클립을 파일로 백업할 때 쓴다.
+/// 더보기의 '백업'과, 보관함에서 클립을 파일로 백업할 때 쓴다.
 Future<void> runBackup(
-  BuildContext context,
-  BackupDialogType type, {
+  BuildContext context, {
   BackupParts initial = const BackupParts.all(),
 }) async {
-  final restoring = type == BackupDialogType.restore;
-  final parts = await showBackupPartsSheet(context,
-      restoring: restoring, initial: initial);
+  final parts =
+      await showBackupPartsSheet(context, restoring: false, initial: initial);
   if (parts == null || !context.mounted) return;
 
-  final accountId =
-      context.read<UserProvider?>()?.currentUser?.id ?? guestAccountId;
+  final accountId = _accountIdOf(context);
   await showDialog<void>(
     context: context,
     barrierDismissible: false,
     builder: (context) => BackupProgressDialog(
-      type: type,
+      type: BackupDialogType.backup,
       parts: parts,
-      onStart: (onProgress) => restoring
-          ? BackupService.instance.restoreBackup(
-              onProgress: onProgress, only: parts, accountId: accountId)
-          : BackupService.instance.createBackup(
-              onProgress: onProgress, parts: parts, accountId: accountId),
+      onStart: (onProgress) => BackupService.instance.createBackup(
+          onProgress: onProgress, parts: parts, accountId: accountId),
     ),
   );
-  if (!context.mounted || !restoring) return;
-  // 클립만 되돌리면 앱이 다시 켜져서 토스트가 보이지 않는다. 그래서
-  // 문장·단어를 고른 경우에만 알린다.
-  //
-  // 하나도 안 들어왔을 때도 말한다(5차). 전에는 0개면 입을 다물어서
-  // 화면에 '다 불러왔어요.'만 남았다 - 백업에 있던 문장이 모두 이미
-  // 있는 것이라 한 개도 더해지지 않았는데, 사용자는 다 들어온 줄 알고
-  // 백업 파일을 지운다. studyRestoreSummary는 그 말('새로 들어온 문장과
-  // 단어는 없어요.')을 이미 갖고 있고, 문장·단어 파일 불러오기 쪽은
-  // 조건 없이 그대로 보여 준다. 한 흐름이 두 가지로 굴지 않게 맞춘다.
-  if (parts.sentences || parts.words) {
-    showToast(studyRestoreSummary(BackupService.instance.lastStudyRestore,
-        levelLeft: BackupService.instance.lastRestoreLeftLevel));
+}
+
+/// 백업 파일을 먼저 고르고, 그 안에 든 것 가운데 무엇을 불러올지 고른다.
+///
+/// 전에는 거꾸로였다(12-29). 파일에 무엇이 들었는지 모르는 채로 고른 뒤, 긴
+/// 풀이를 읽고 '불러오기 시작'을 또 눌러야 파일을 골랐다. 하나만 든 파일은
+/// 고를 것이 없어 바로 간다.
+Future<void> runRestore(BuildContext context) async {
+  final service = BackupService.instance;
+  final PickedBackup? file;
+  try {
+    file = await _whileBusy(context, service.pickBackup);
+  } catch (e, stack) {
+    AppLogger.e('백업 파일 읽기 실패', error: e, stackTrace: stack);
+    showToast(
+        isDiskFullError(e) ? diskFullMessage : backupFileUnreadableMessage);
+    return;
+  }
+  if (file == null) return; // 고르지 않고 닫았다
+  final (:path, parts: inFile) = file;
+  if (context.mounted) {
+    final parts = inFile.names.length == 1
+        ? inFile
+        : await showBackupPartsSheet(context, restoring: true, initial: inFile);
+    if (parts != null && context.mounted) {
+      final accountId = _accountIdOf(context);
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => BackupProgressDialog(
+          type: BackupDialogType.restore,
+          parts: parts,
+          onStart: (onProgress) => service.restoreBackup(
+              onProgress: onProgress,
+              only: parts,
+              accountId: accountId,
+              zipPath: path),
+          // 하나도 안 들어왔을 때도 그대로 말한다(5차). '다 불러왔어요.'만
+          // 보이면 다 들어온 줄 알고 백업 파일을 지운다. 전에는 이 말이 창을
+          // 닫은 뒤 토스트로 따로 떴고, 시작도 안 하고 취소해도 떴다(12-29).
+          // 클립을 불러오면 앱이 다시 켜져서 이 창이 남지 않는다.
+          doneMessage: parts.clips
+              ? null
+              : () => studyRestoreSummary(service.lastStudyRestore,
+                  levelLeft: service.lastRestoreLeftLevel),
+        ),
+      );
+    }
+  }
+  await service.discardPickedCopy(path);
+}
+
+String _accountIdOf(BuildContext context) =>
+    context.read<UserProvider?>()?.currentUser?.id ?? guestAccountId;
+
+/// [work]가 끝날 때까지 돌아가는 표시를 띄운다.
+///
+/// 많이 든 파일은 읽는 데 몇 초가 걸린다. 그동안 아무 표시가 없어서 안 눌린 줄
+/// 알았다(손님 눈 목록 3 '더', 12-24).
+Future<T> _whileBusy<T>(BuildContext context, Future<T> Function() work) async {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final busy = DialogRoute<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => const PopScope(
+      canPop: false,
+      child: Center(
+        child: CircularProgressIndicator(key: ValueKey('data-file-busy')),
+      ),
+    ),
+  );
+  unawaited(navigator.push(busy));
+  try {
+    return await work();
+  } finally {
+    if (busy.isActive) navigator.removeRoute(busy);
   }
 }
 
@@ -158,8 +216,7 @@ class _DataSectionState extends State<DataSection> {
     }
   }
 
-  String get _accountId =>
-      context.read<UserProvider?>()?.currentUser?.id ?? guestAccountId;
+  String get _accountId => _accountIdOf(context);
 
   Future<void> _exportStudyFile() async {
     try {
@@ -202,28 +259,8 @@ class _DataSectionState extends State<DataSection> {
       if (path == null) return; // 고르지 않고 닫았다
       final source = await File(path).readAsString();
       if (!mounted) return;
-      // 많이 든 파일은 몇 초가 걸린다. 그동안 아무 표시가 없어서 안 눌린 줄
-      // 알았다(손님 눈 목록 3 '더', 12-24). 끝날 때까지 돌아가는 표시를 띄운다.
-      final navigator = Navigator.of(context, rootNavigator: true);
-      final busy = DialogRoute<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => const PopScope(
-          canPop: false,
-          child: Center(
-            child: CircularProgressIndicator(
-              key: ValueKey('study-import-busy'),
-            ),
-          ),
-        ),
-      );
-      unawaited(navigator.push(busy));
-      final StudyRestoreCount count;
-      try {
-        count = await importStudyData(_accountId, source);
-      } finally {
-        if (busy.isActive) navigator.removeRoute(busy);
-      }
+      final count =
+          await _whileBusy(context, () => importStudyData(_accountId, source));
       if (!mounted) return;
       showToast(studyRestoreSummary(count));
     } catch (e) {
@@ -276,12 +313,12 @@ class _DataSectionState extends State<DataSection> {
               _GridAction(
                 icon: Icons.save_alt_rounded,
                 label: '백업',
-                onTap: () => runBackup(context, BackupDialogType.backup),
+                onTap: () => runBackup(context),
               ),
               _GridAction(
                 icon: Icons.settings_backup_restore_rounded,
                 label: '불러오기',
-                onTap: () => runBackup(context, BackupDialogType.restore),
+                onTap: () => runRestore(context),
               ),
               // '받아 둔 영상'과 '임시 파일' 칸이 여기 더 있었다. 같은 숫자가 아래
               // '저장 용량' 창에도 있어, 정리와 보기를 그 창으로 모았다(군더더기

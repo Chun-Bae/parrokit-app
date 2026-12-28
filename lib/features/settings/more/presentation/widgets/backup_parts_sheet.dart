@@ -36,6 +36,9 @@ class BackupPartsSheet extends StatefulWidget {
   final bool restoring;
 
   /// 처음 켜져 있을 것. 클립 화면에서 열면 클립만 켜 둔다(5차 349).
+  ///
+  /// 불러올 때는 고른 백업 파일에 든 것이다. 파일에 없는 것은 줄도 안 보인다
+  /// (12-29).
   final BackupParts initial;
 
   @override
@@ -61,43 +64,42 @@ class _BackupPartsSheetState extends State<BackupPartsSheet> {
                     .copyWith(fontWeight: FontWeight.w900)),
             // 제목 아래에 '고른 것만 한 파일에 담아요.' / '고른 것만 백업 파일에서
             // 불러와요.'가 있었다. 제목과 아래 체크 상자가 이미 하는 말이라 뺐다
-            // (군더더기 덜기, 12-28). 불러올 때의 한마디는 미리 알아야 하는
-            // 것이라 남긴다.
-            if (restoring) ...[
-              const SizedBox(height: 4),
-              Text('파일에 없는 것은 건너뛰어요.',
-                  style: context.texts.bodySmall
-                      .copyWith(color: colors.onSurfaceVariant)),
-            ],
+            // (군더더기 덜기, 12-28). '파일에 없는 것은 건너뛰어요.'도 파일에 든
+            // 것만 보이면서 뺐다(12-29).
             const SizedBox(height: 10),
-            _Row(
-              keyValue: const ValueKey('backup-part-sentences'),
-              icon: Icons.format_quote_rounded,
-              title: '내 문장',
-              subtitle: '문장과 뜻·발음, 친밀도와 연습 기록',
-              value: parts.sentences,
-              onChanged: (v) => setState(() => parts = parts.copyWith(
-                    sentences: v,
-                  )),
-            ),
-            _Row(
-              keyValue: const ValueKey('backup-part-words'),
-              icon: Icons.spellcheck_rounded,
-              title: '내 단어',
-              subtitle: '단어와 뜻·유의어·예문, 복습 진도',
-              value: parts.words,
-              onChanged: (v) =>
-                  setState(() => parts = parts.copyWith(words: v)),
-            ),
-            _Row(
-              keyValue: const ValueKey('backup-part-clips'),
-              icon: Icons.smart_display_rounded,
-              title: '클립과 자막',
-              subtitle: restoring ? '불러온 뒤 앱이 다시 켜져요' : '영상 파일까지 담아서 파일이 커요',
-              value: parts.clips,
-              onChanged: (v) =>
-                  setState(() => parts = parts.copyWith(clips: v)),
-            ),
+            if (!restoring || widget.initial.sentences)
+              _Row(
+                keyValue: const ValueKey('backup-part-sentences'),
+                icon: Icons.format_quote_rounded,
+                title: '내 문장',
+                subtitle:
+                    restoring ? '없는 것만 더하고 연습 기록은 합쳐요' : '문장과 뜻·발음, 친밀도와 연습 기록',
+                value: parts.sentences,
+                onChanged: (v) =>
+                    setState(() => parts = parts.copyWith(sentences: v)),
+              ),
+            if (!restoring || widget.initial.words)
+              _Row(
+                keyValue: const ValueKey('backup-part-words'),
+                icon: Icons.spellcheck_rounded,
+                title: '내 단어',
+                subtitle:
+                    restoring ? '없는 것만 더하고 복습 진도는 합쳐요' : '단어와 뜻·유의어·예문, 복습 진도',
+                value: parts.words,
+                onChanged: (v) =>
+                    setState(() => parts = parts.copyWith(words: v)),
+              ),
+            if (!restoring || widget.initial.clips)
+              _Row(
+                keyValue: const ValueKey('backup-part-clips'),
+                icon: Icons.smart_display_rounded,
+                title: '클립과 자막',
+                subtitle:
+                    restoring ? '지금 기기의 것은 지워지고 바뀌어요' : '영상 파일까지 담아서 파일이 커요',
+                value: parts.clips,
+                onChanged: (v) =>
+                    setState(() => parts = parts.copyWith(clips: v)),
+              ),
             const SizedBox(height: 12),
             SizedBox(
               width: double.infinity,

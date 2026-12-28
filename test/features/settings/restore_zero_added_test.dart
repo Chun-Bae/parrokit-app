@@ -9,30 +9,13 @@
 // 시뮬레이터에서 방금 만든 백업을 그대로 다시 불러와 찾았다. 문장·단어
 // 파일에서 불러오기 쪽은 처음부터 0개도 알리고 있었다 - 한 흐름이 두
 // 가지로 굴면 안 된다.
-
-import 'dart:io';
+//
+// 화면에서 그 말이 뜨는지는 data_section_restore_test가 본다.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/content/study_data_transfer.dart';
 
 void main() {
-  test('0개여도 그 말을 띄운다', () {
-    final code = File(
-            'lib/features/settings/more/presentation/sections/data_section.dart')
-        .readAsStringSync();
-    final body =
-        code.substring(code.indexOf('if (!context.mounted || !restoring)'));
-    final toast = body.indexOf('showToast(studyRestoreSummary(');
-    expect(toast, greaterThan(-1), reason: '불러온 결과를 알린다');
-
-    // 개수로 막으면 0개가 묻힌다. 고른 것으로만 가른다.
-    final guard = body.substring(0, toast);
-    expect(guard.contains('count.sentences > 0'), isFalse,
-        reason: '0개라고 입을 다물면 안 된다');
-    expect(guard, contains('parts.sentences || parts.words'),
-        reason: '클립만 되돌릴 때는 앱이 다시 켜지므로 그때만 건너뛴다');
-  });
-
   test('0개일 때 할 말이 있다', () {
     expect(studyRestoreSummary((sentences: 0, words: 0)), isNotEmpty);
     expect(studyRestoreSummary((sentences: 0, words: 0)),

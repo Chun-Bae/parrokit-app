@@ -265,6 +265,9 @@ const String backupNoPartsMessage = '하나는 골라 주세요.';
 /// 되찾는 자리에서 거짓말을 하면, 사용자는 제대로 된 백업 파일을 지운다.
 const String backupNothingRestoredMessage = '고른 것이 이 백업 파일에 없어요.';
 
+/// 고른 파일이 우리 백업이 아니거나 깨졌을 때(12-29).
+const String backupFileUnreadableMessage = '백업 파일이 아니에요. 다른 파일을 골라 주세요.';
+
 /// 백업에 담을 것들(5차 345, 사용자 요청: 문장·단어·클립을 고르게).
 class BackupParts {
   const BackupParts({

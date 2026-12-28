@@ -23,7 +23,6 @@
 import 'package:parrokit/core/shared/utils/user_error_message.dart';
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
 import 'package:parrokit/core/shared/utils/keep_screen_on.dart';
-import 'package:parrokit/core/shared/utils/korean_josa.dart';
 import 'package:flutter/material.dart';
 import 'package:parrokit/core/infrastructure/services/backup_cancelled.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
@@ -65,39 +64,13 @@ bool _isUserFacingMessage(String message) {
   return true;
 }
 
-/// 되돌리기가 진도를 지금 것과 합친다는 안내. 고른 갈래에 맞춰 적는다.
-String backupProgressMergeNotice(BackupParts parts) {
-  final what = <String>[
-    if (parts.sentences) '친밀도와 연습 기록',
-    if (parts.words) '복습 진도',
-  ];
-  // eunNeun은 조사만이 아니라 말과 조사를 함께 돌려준다. 앞에 말을 또
-  // 붙이면 두 번 적힌다(기기에서 봤다, 5차 566).
-  final subject = eunNeun(what.join(', '));
-  return '$subject 지금 것과 합쳐요.';
-}
-
-/// 불러오기 전에 묻는 창에 적을 안내. 고른 것만 말한다(5차 521).
+/// 클립을 불러오기 전에 묻는 말. 클립은 지금 것이 지워지므로 이때만 묻는다.
 ///
-/// 순수 함수로 둬서 조합마다 글을 테스트로 지킬 수 있게 한다.
-///
-/// 백업 쪽 안내("앞에서 고른 것을 파일 하나로 묶어 둬요…")는 없앴다(12-28).
-/// 백업은 지워지는 것이 없어 묻지 않고 바로 시작한다.
-String restoreDialogDescription(BackupParts parts) {
-  final lines = <String>[];
-  lines.add('백업해 둔 파일(.zip)에서 앞에서 고른 것만 불러와요.');
-  if (parts.needsStudyFile) {
-    lines.add('문장과 단어는 없는 것만 더해요(같은 것은 건너뛰어요).');
-    // 전에는 진도를 백업 때의 것으로 덮어썼다. 지금은 둘 중 더 나아간 쪽을
-    // 남긴다(`importProgress`).
-    lines.add(backupProgressMergeNotice(parts));
-  }
-  if (parts.clips) {
-    lines.add('클립과 자막은 지금 기기의 것이 모두 지워지고 백업 때의 것으로 바뀌어요. '
-        '다 되면 앱이 다시 시작돼요. 꺼지면 다시 열어 주세요.');
-  }
-  return lines.join('\n\n');
-}
+/// 전에는 문장·단어만 불러올 때도 물었고, 고른 것마다 풀이를 한 문단씩 적어
+/// 네 문단까지 늘어났다. 문장·단어는 더하기만 하니 바로 시작하고, 어떻게
+/// 들어가는지는 고르는 창의 줄에 있다(12-29).
+const String restoreClipsWarning = '지금 기기의 클립과 자막은 모두 지워지고 백업 때의 것으로 바뀌어요. '
+    '다 되면 앱이 다시 시작돼요. 꺼지면 다시 열어 주세요.';
 
 /// 백업/복원 진행 단계
 enum BackupProgressState {
@@ -152,12 +125,20 @@ class BackupProgressDialog extends StatefulWidget {
   /// onProgress 콜백을 받아 진행 정보를 보고해야 함
   final Future<void> Function(Function(BackupProgress) onProgress) onStart;
 
+  /// 다 된 뒤에 할 말. 없으면 '백업했어요.'·'다 불러왔어요.'. 무엇이 몇 개
+  /// 들어왔는지는 끝나야 알아서 그때 부른다.
+  final String Function()? doneMessage;
+
   const BackupProgressDialog({
     super.key,
     required this.type,
     required this.onStart,
     this.parts = const BackupParts.all(),
+    this.doneMessage,
   });
+
+  /// 시작하기 전에 묻는가. 지금 것이 지워지는 클립 불러오기만 묻는다.
+  bool get asks => type == BackupDialogType.restore && parts.clips;
 
   @override
   State<BackupProgressDialog> createState() => _BackupProgressDialogState();
@@ -186,11 +167,10 @@ class _BackupProgressDialogState extends State<BackupProgressDialog> {
   @override
   void initState() {
     super.initState();
-    // 백업은 지워지는 것이 없다. 고르는 창에서 '백업하기'를 누르면 바로
-    // 시작한다. 전에는 '데이터 백업' 창이 "앞에서 고른 것을 파일 하나로 묶어
-    // 둬요…"라고 풀이하며 '백업 시작'을 한 번 더 누르게 했다(12-28).
-    // 불러오기는 지금 것이 바뀔 수 있어 먼저 알리고 묻는다.
-    if (widget.type == BackupDialogType.backup) {
+    // 지워지는 것이 없으면 고르는 창에서 누르자마자 시작한다. 전에는 '데이터
+    // 백업' 창이 "앞에서 고른 것을 파일 하나로 묶어 둬요…"라고 풀이하며 '백업
+    // 시작'을 한 번 더 누르게 했다(12-28). 문장·단어 불러오기도 그랬다(12-29).
+    if (!widget.asks) {
       _step = 1;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _handleStart();
@@ -210,17 +190,7 @@ class _BackupProgressDialogState extends State<BackupProgressDialog> {
     return widget.type == BackupDialogType.backup ? '데이터 백업' : '데이터 불러오기';
   }
 
-  /// 앞 화면에서 고른 것(문장·단어·클립)만 담거나 되돌린다(5차 345).
-  /// 클립과 자막은 paro.db와 영상 파일이라 파일이 크고, 되돌리면 지금 것이
-  /// 모두 바뀐다. 문장과 단어는 없는 것만 더한다.
-  ///
-  /// 고르지 않은 것은 말하지 않는다(5차 521). 전에는 고른 것과 상관없이 늘
-  /// 같은 글이라, 단어만 담는데도 '클립과 자막은 영상 파일까지 담아서 파일이
-  /// 커요'가 떴다. 불러오는 쪽은 더 나빠서, 문장만 불러오는 사람도 '지금
-  /// 기기의 클립과 자막은 모두 지워지고'를 읽었다.
-  String get _description => restoreDialogDescription(widget.parts);
-
-  /// 묻는 단계는 불러오기에만 있다.
+  /// 묻는 단계는 클립을 불러올 때만 있다.
   static const String _startLabel = '불러오기 시작';
 
   String get _headerLabel =>
@@ -257,21 +227,8 @@ class _BackupProgressDialogState extends State<BackupProgressDialog> {
         });
       }
     } on BackupCancelled {
-      // 사용자가 파일 고르기·저장 창을 닫은 것이다. 실패 화면 대신 처음
-      // 단계로 돌려놓아 다시 해 볼 수 있게 한다(5차 362).
-      if (!mounted) return;
-      // 백업은 묻는 단계가 없다. 저장 창을 닫았으면 이 창도 닫는다.
-      if (widget.type == BackupDialogType.backup) {
-        Navigator.of(context).pop();
-        return;
-      }
-      if (mounted) {
-        setState(() {
-          _step = 0;
-          _currentState = BackupProgressState.idle;
-          _sizeLabel = null;
-        });
-      }
+      // 사용자가 저장 창을 닫은 것이다. 실패가 아니니 이 창도 닫는다.
+      if (mounted) Navigator.of(context).pop();
     } catch (e, stack) {
       AppLogger.e(
         widget.type == BackupDialogType.backup ? '백업 실패' : '불러오기 실패',
@@ -336,7 +293,7 @@ class _BackupProgressDialogState extends State<BackupProgressDialog> {
   /// 1. 대기 화면 (설명 + 시작 버튼은 actions에)
   Widget _buildInitialStep(ThemeData theme) {
     return Text(
-      _description,
+      restoreClipsWarning,
       style: theme.textTheme.bodyMedium?.copyWith(
         color: theme.colorScheme.onSurfaceVariant,
         height: 1.5,
@@ -472,8 +429,8 @@ class _BackupProgressDialogState extends State<BackupProgressDialog> {
         isSuccess ? theme.colorScheme.primary : theme.colorScheme.error;
     final icon = isSuccess ? Icons.check_circle_rounded : Icons.error_rounded;
 
-    final successMessage =
-        widget.type == BackupDialogType.backup ? '백업했어요.' : '다 불러왔어요.';
+    final successMessage = widget.doneMessage?.call() ??
+        (widget.type == BackupDialogType.backup ? '백업했어요.' : '다 불러왔어요.');
     final failureMessage = widget.type == BackupDialogType.backup
         ? '백업하지 못했어요.'
         : loadFailedMessage;

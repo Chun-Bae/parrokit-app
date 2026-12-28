@@ -13,7 +13,6 @@ import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
 import 'package:parrokit/features/settings/more/presentation/sections/data_section.dart';
-import 'package:parrokit/features/settings/more/presentation/widgets/backup_progress_dialog.dart';
 import 'package:parrokit/features/settings/subscription/domain/subscription_tier.dart';
 import 'package:parrokit/features/settings/subscription/presentation/paywall_presenter.dart';
 import 'package:parrokit/features/settings/subscription/presentation/providers/subscription_provider.dart';
@@ -89,7 +88,7 @@ Future<void> _showBackupWays(
     case _BackupWay.server:
       await (presenter ?? resolvePaywallPresenter()).show(context);
     case _BackupWay.file:
-      await runBackup(context, BackupDialogType.backup,
+      await runBackup(context,
           initial:
               const BackupParts(sentences: false, words: false, clips: true));
   }
