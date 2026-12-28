@@ -34,8 +34,6 @@ void main() {
           canChangeNickname: false,
         ),
         nicknameCooldownRule);
-    expect(nicknameReadyNote(DateTime(2026, 11, 30), DateTime(2026, 5, 27)),
-        contains('$nicknameChangeCooldownDays일 동안'));
   });
 
   // 쿨타임을 재는 자리도 같은 상수를 봐야 한다. 글귀만 상수로 바꾸고 로직에

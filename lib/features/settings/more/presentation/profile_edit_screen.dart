@@ -15,8 +15,8 @@ import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
-import 'package:parrokit/core/content/sentence_mastery.dart';
 import 'package:parrokit/core/shared/utils/nickname_rule.dart';
+import 'package:parrokit/core/shared/widgets/draft_pop_scope.dart';
 
 class ProfileEditScreen extends StatefulWidget {
   const ProfileEditScreen({super.key});
@@ -33,6 +33,9 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
   bool _canChangeNickname = true;
   int _remainingDays = 0;
   DateTime? _lastChangedAt;
+
+  /// 적은 이름을 못 쓰는 까닭. 알림으로 띄우면 몇 초 뒤 사라져 칸 아래에 둔다.
+  String? _nicknameProblem;
 
   // 프로필 사진 로컬 상태
   String? _selectedPhotoUrl;
@@ -69,11 +72,14 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
   Future<void> _saveProfile() async {
     final newNickname = _nicknameController.text.trim();
     if (newNickname.isEmpty) {
-      showToast(nicknameNeededMessage);
+      setState(() => _nicknameProblem = nicknameNeededMessage);
       return;
     }
 
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _nicknameProblem = null;
+    });
 
     try {
       final userProvider = context.read<UserProvider>();
@@ -89,7 +95,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
         );
         if (!mounted) return;
         if (!check.checked || !check.available) {
-          showToast(check.message);
+          setState(() => _nicknameProblem = check.message);
           return;
         }
       }
@@ -148,8 +154,8 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
         await userProvider.updateDisplayName(newNickname);
       }
 
+      // 돌아간 더보기 맨 위에 바뀐 이름과 사진이 보인다. 말은 따로 하지 않는다.
       if (!mounted) return;
-      showToast('프로필을 바꿨어요.');
       context.pop();
     } catch (e, st) {
       AppLogger.e('프로필 업데이트 실패', error: e, stackTrace: st);
@@ -183,7 +189,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
     // 저장 버튼 활성화 조건: 변경 사항이 있고, 닉네임 저장 조건이 충족될 때
     final canSave = hasChanges && isNicknameValidToSave;
 
-    return Scaffold(
+    final page = Scaffold(
       backgroundColor: cs.surface,
       appBar: AppBar(
         // 더보기에서 누르는 줄 이름과 같게 둔다('프로필 편집', 5차).
@@ -204,19 +210,14 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                           hasNicknameChanged: hasNicknameChanged,
                           canChangeNickname: _canChangeNickname,
                         )),
-            child: _isLoading
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : Text(
-                    '완료',
-                    style: context.texts.titleMedium.copyWith(
-                        color: !canSave
-                            ? cs.onSurface.withValues(alpha: 0.3)
-                            : context.tokens.primary),
-                  ),
+            // 저장하는 동안 도는 표시는 화면 가운데에 하나만 둔다.
+            child: Text(
+              '완료',
+              style: context.texts.titleMedium.copyWith(
+                  color: !canSave || _isLoading
+                      ? cs.onSurface.withValues(alpha: 0.3)
+                      : context.tokens.primary),
+            ),
           ),
           const SizedBox(width: 8),
         ],
@@ -264,9 +265,12 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                     controller: _nicknameController,
                     maxLength: nicknameMaxLength,
                     enabled: _canChangeNickname, // 쿨타임 시 비활성화
-                    onChanged: (_) => setState(() {}), // '완료' 상태 반영
+                    // '완료' 상태를 다시 그리고, 앞 이름의 까닭은 지운다.
+                    onChanged: (_) => setState(() => _nicknameProblem = null),
                     decoration: InputDecoration(
                       hintText: '새 닉네임을 적어 주세요',
+                      errorText: _nicknameProblem,
+                      errorMaxLines: 3,
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(AppRadius.md),
                       ),
@@ -278,8 +282,9 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                   ),
 
                   // 3. 쿨타임 안내 문구. 예전엔 기다리는 중을 빨간 오류처럼
-                  // 한 줄로 보여 좁은 화면에서 넘칠 수 있었고, 바꿀 수 있을 때는
-                  // 쿨타임 규칙을 알리지 않았다(5차).
+                  // 한 줄로 보여 좁은 화면에서 넘칠 수 있었다(5차). 바꿀 수 있을
+                  // 때는 규칙만 적는다. '지금 바꿀 수 있어요. 마지막으로 바꾼
+                  // 날은 …'은 켜진 칸이 이미 하는 말이라 뺐다(12-29).
                   const SizedBox(height: 8),
                   if (!_canChangeNickname)
                     Row(
@@ -296,12 +301,6 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                           ),
                         ),
                       ],
-                    )
-                  else if (_lastChangedAt != null)
-                    Text(
-                      nicknameReadyNote(DateTime.now(), _lastChangedAt!),
-                      style: context.texts.bodySmall
-                          .copyWith(color: cs.onSurface.withValues(alpha: 0.4)),
                     )
                   else
                     Text(
@@ -323,6 +322,10 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
         ],
       ),
     );
+
+    // 사진을 고르거나 이름을 적고 '완료'를 안 누른 채 나가면 말없이 버려졌다.
+    // 저장하는 동안에는 묻지 않는다. 나가도 저장은 끝까지 간다.
+    return DraftPopScope(hasDraft: hasChanges && !_isLoading, child: page);
   }
 }
 
@@ -339,19 +342,6 @@ const int nicknameChangeCooldownDays = 30;
 const String nicknameCooldownRule =
     '닉네임은 $nicknameChangeCooldownDays일에 한 번 바꿀 수 있어요.';
 
-/// 닉네임을 아직 바꿀 수 없을 때 안내. [remainingDays]일 뒤에 바꿀 수 있다.
-@visibleForTesting
-
-/// 30일이 지나 지금 바꿀 수 있을 때의 안내.
-///
-/// 예전엔 '마지막 변경일: 2026년 5월 27일 · 바꾸면 30일 동안 다시 바꿀 수
-/// 없어요'만 적혀서, 지금 바꿀 수 있는지 알 수 없었다. 날짜도 앱의 다른
-/// 곳(문장 기록·알림)과 달리 늘 연도를 붙였다(5차).
-String nicknameReadyNote(DateTime now, DateTime lastChangedAt) =>
-    '지금 바꿀 수 있어요. 마지막으로 바꾼 날은 '
-    '${relativeDayLabel(now, lastChangedAt)}이고, '
-    '바꾸면 $nicknameChangeCooldownDays일 동안 다시 바꿀 수 없어요.';
-
 /// 꺼진 '완료'를 눌렀을 때 들려줄 까닭. 저장할 수 있으면 부르지 않는다.
 @visibleForTesting
 String profileSaveBlockedReason({
@@ -366,6 +356,7 @@ String profileSaveBlockedReason({
   return '지금은 저장할 수 없어요.';
 }
 
+/// 닉네임을 아직 바꿀 수 없을 때 안내. [remainingDays]일 뒤에 바꿀 수 있다.
 String nicknameCooldownNote(int remainingDays) => remainingDays <= 1
     ? '$nicknameCooldownRule 내일부터 바꿀 수 있어요.'
     : '$nicknameCooldownRule $remainingDays일 뒤에 바꿀 수 있어요.';

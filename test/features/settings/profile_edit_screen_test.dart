@@ -195,28 +195,36 @@ void main() {
   // 닉네임을 바꿨으면 '완료'가 쓸 수 있는 이름인지부터 묻는다. 전에는 옆의
   // '중복 확인'을 먼저 눌러야 했다(군더더기 덜기, 12-28).
   group('완료가 닉네임을 확인한다', () {
-    testWidgets('쓸 수 있으면 한 번 묻고 저장하고, 알리고, 화면을 닫는다', (tester) async {
+    testWidgets('쓸 수 있으면 한 번 묻고 저장하고 화면을 닫는다', (tester) async {
       await open(tester);
       await type(tester, '새이름');
       await tapDone(tester);
 
       // 사진은 안 바꿨으니 건드리지 않는다.
       expect(user.calls, ['check 새이름', 'name 새이름']);
-      expect(find.text('프로필을 바꿨어요.'), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
       expect(onProfile(), isFalse);
       expect(find.text('더보기 화면'), findsOneWidget);
     });
 
-    testWidgets('이미 누가 쓰면 그렇게 알리고 저장하지 않는다', (tester) async {
+    // 알림은 몇 초 뒤 사라진다. 이름을 고치는 동안 까닭이 칸 아래에 남는다.
+    testWidgets('이미 누가 쓰면 칸 아래에 적고 저장하지 않는다', (tester) async {
       await open(tester);
       user.available = false;
       await type(tester, '새이름');
       await tapDone(tester);
 
       expect(user.calls, ['check 새이름'], reason: '저장하지 않는다');
-      expect(find.text(nicknameTakenMessage), findsOneWidget);
-      expect(find.text('프로필을 바꿨어요.'), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(
+          find.descendant(
+              of: find.byType(TextField),
+              matching: find.text(nicknameTakenMessage)),
+          findsOneWidget);
       expect(onProfile(), isTrue);
+
+      await type(tester, '새이름2');
+      expect(find.text(nicknameTakenMessage), findsNothing);
     });
 
     testWidgets('앞뒤 빈칸은 떼고 묻고, 뗀 이름을 저장한다', (tester) async {
@@ -291,6 +299,42 @@ void main() {
     });
   });
 
+  // 전에는 사진을 고르거나 이름을 적고 뒤로 가면 말없이 버려졌다.
+  group('완료를 안 누르고 나가면', () {
+    Future<void> back(WidgetTester tester) async {
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('바꾼 것이 있으면 묻고, 계속 쓰기면 그대로 있다', (tester) async {
+      await open(tester);
+      await type(tester, '새이름');
+      await back(tester);
+      expect(find.byKey(const ValueKey('draft-discard')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('draft-keep')));
+      await tester.pumpAndSettle();
+      expect(onProfile(), isTrue);
+      expect(find.widgetWithText(TextField, '새이름'), findsOneWidget);
+    });
+
+    testWidgets('버리기면 저장하지 않고 나간다', (tester) async {
+      await open(tester);
+      await type(tester, '새이름');
+      await back(tester);
+      await tester.tap(find.byKey(const ValueKey('draft-discard')));
+      await tester.pumpAndSettle();
+      expect(onProfile(), isFalse);
+      expect(user.calls, isEmpty);
+    });
+
+    testWidgets('바꾼 것이 없으면 묻지 않는다', (tester) async {
+      await open(tester);
+      await back(tester);
+      expect(onProfile(), isFalse);
+    });
+  });
+
   group('저장', () {
     testWidgets('저장하지 못하면 바꿨다고 하지 않고 화면에 그대로 둔다', (tester) async {
       await open(tester);
@@ -299,7 +343,6 @@ void main() {
       await type(tester, '새이름');
       await tapDone(tester);
 
-      expect(find.text('프로필을 바꿨어요.'), findsNothing);
       expect(find.text('프로필을 저장하지 못했어요. 다시 시도해 주세요.'), findsOneWidget);
       expect(find.textContaining('PERMISSION_DENIED'), findsNothing);
       expect(onProfile(), isTrue);
@@ -421,7 +464,7 @@ void main() {
           reason: '이름은 안 바뀌어 저장하지 않는다');
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       expect(storage.log.last, 'delete https://r2/old.jpg');
-      expect(find.text('프로필을 바꿨어요.'), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
       expect(onProfile(), isFalse);
     });
 
