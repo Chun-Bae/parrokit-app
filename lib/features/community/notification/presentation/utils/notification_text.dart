@@ -57,7 +57,6 @@ String displayNotificationBody(String body, String boardType) {
 /// 'N일 뒤 마감', 알림 제목) 설정 줄만 '종료'로 남아 있었다. 알림 제목과
 /// 같은 파일에 둬서 다음에 또 갈리지 않게 한다.
 const String voteEndPrefTitle = '참여한 투표 마감';
-const String voteEndPrefSubtitle = '내가 참여한 투표가 마감돼 결과가 나오면';
 
 /// 읽지 않은 알림 수를 적는 말. 알림 화면 윗줄과 커뮤니티 탭의 종이 같이 쓴다.
 ///

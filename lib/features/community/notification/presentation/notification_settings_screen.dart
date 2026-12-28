@@ -230,6 +230,10 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
             ),
             const SizedBox(height: 16),
           ],
+          // 줄마다 제목을 풀어 쓴 설명("내가 단 댓글에 누가 답글을 달면" 등)과
+          // 맨 아래의 "꺼도 커뮤니티 알림 목록(종 아이콘)에는 그대로 남아요.
+          // 휴대폰 알림만 오지 않아요."는 뺐다(12-28). 무엇을 켜고 끄는지는 이
+          // 머리말과 줄 제목이 말한다.
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
             child: Text('휴대폰 알림으로 받을 것',
@@ -240,7 +244,6 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
             key: const ValueKey('pref-post-comment'),
             icon: Icons.chat_bubble_outline_rounded,
             title: '내 글에 댓글',
-            subtitle: '게시판·질문·투표에 쓴 글에 댓글이 달리면',
             value: prefs.postComment,
             onChanged: (v) => _update(prefs.copyWith(postComment: v)),
           ),
@@ -248,7 +251,6 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
             key: const ValueKey('pref-comment-reply'),
             icon: Icons.reply_rounded,
             title: '내 댓글에 답글',
-            subtitle: '내가 단 댓글에 누가 답글을 달면',
             value: prefs.commentReply,
             onChanged: (v) => _update(prefs.copyWith(commentReply: v)),
           ),
@@ -259,18 +261,8 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
             // 'N일 뒤 마감', 알림 '투표가 마감됐어요'. 이 줄만 '종료'로
             // 남아 다른 일처럼 보였다(5차 479).
             title: voteEndPrefTitle,
-            subtitle: voteEndPrefSubtitle,
             value: prefs.voteEnd,
             onChanged: (v) => _update(prefs.copyWith(voteEnd: v)),
-          ),
-          const SizedBox(height: 12),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Text(
-              '꺼도 커뮤니티 알림 목록(종 아이콘)에는 그대로 남아요. 휴대폰 알림만 오지 않아요.',
-              style: context.texts.bodySmall
-                  .copyWith(color: context.tokens.textSecondary),
-            ),
           ),
         ],
       );
@@ -291,14 +283,12 @@ class _PrefSwitch extends StatelessWidget {
     super.key,
     required this.icon,
     required this.title,
-    required this.subtitle,
     required this.value,
     required this.onChanged,
   });
 
   final IconData icon;
   final String title;
-  final String subtitle;
   final bool value;
   final ValueChanged<bool> onChanged;
 
@@ -307,9 +297,6 @@ class _PrefSwitch extends StatelessWidget {
         contentPadding: const EdgeInsets.symmetric(horizontal: 4),
         secondary: Icon(icon, color: context.tokens.primary),
         title: Text(title, style: context.texts.titleMedium),
-        subtitle: Text(subtitle,
-            style: context.texts.bodySmall
-                .copyWith(color: context.tokens.textSecondary)),
         value: value,
         onChanged: onChanged,
       );

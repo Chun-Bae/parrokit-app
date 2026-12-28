@@ -59,8 +59,6 @@ void _voteEndPrefTests() {
     test("'종료'라 부르지 않는다", () {
       expect(voteEndPrefTitle, contains('마감'));
       expect(voteEndPrefTitle.contains('종료'), isFalse);
-      expect(voteEndPrefSubtitle, contains('마감'));
-      expect(voteEndPrefSubtitle.contains('종료'), isFalse);
     });
 
     test('화면이 이 글귀를 꺼내 쓴다', () {
@@ -71,7 +69,8 @@ void _voteEndPrefTests() {
           .where((line) => !line.trimLeft().startsWith('//'))
           .join('\n');
       expect(src.contains('voteEndPrefTitle'), isTrue);
-      expect(src.contains('voteEndPrefSubtitle'), isTrue);
+      // 줄마다 제목을 풀어 쓴 설명은 12-28에 뺐다.
+      expect(src.contains('subtitle'), isFalse);
       expect(src.contains("'참여한 투표 종료'"), isFalse);
     });
   });

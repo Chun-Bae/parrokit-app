@@ -2,6 +2,7 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mockito/mockito.dart';
+import 'package:parrokit/features/community/notification/presentation/utils/notification_text.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/data/models/user.dart';
 import 'package:parrokit/features/community/notification/data/settings/notification_prefs.dart';
@@ -87,7 +88,23 @@ void main() {
       final saved = (await firestore.collection('users').doc('u1').get())
           .data()!['notificationPrefs'];
       expect(saved['voteEnd'], isFalse);
-      expect(find.textContaining('알림 목록(종 아이콘)에는 그대로'), findsOneWidget);
+    });
+
+    // 줄마다 제목을 풀어 쓴 설명("내가 단 댓글에 누가 답글을 달면" 등)과 맨 아래의
+    // "꺼도 커뮤니티 알림 목록(종 아이콘)에는 그대로 남아요…"가 있었다(12-28).
+    testWidgets('스위치 줄은 제목만 있고, 화면의 글은 머리말 하나다', (tester) async {
+      await open(tester);
+
+      expect(find.text('휴대폰 알림으로 받을 것'), findsOneWidget);
+      for (final title in ['내 글에 댓글', '내 댓글에 답글', voteEndPrefTitle]) {
+        expect(find.text(title), findsOneWidget);
+      }
+      for (final tile
+          in tester.widgetList<SwitchListTile>(find.byType(SwitchListTile))) {
+        expect(tile.subtitle, isNull);
+      }
+      expect(find.textContaining('그대로 남아요'), findsNothing);
+      expect(find.textContaining('달리면'), findsNothing);
     });
 
     testWidgets('저장된 값을 보여준다', (tester) async {
