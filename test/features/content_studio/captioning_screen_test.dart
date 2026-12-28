@@ -379,7 +379,13 @@ void main() {
       await settle(tester);
       provider(tester).segmentForms.first.koCtl.text = '안녕하세요';
       await tester.pump();
-      expect(find.text('폴더 *').hitTestable(), findsNothing);
+      // 위의 영상 칸이 다 자라야 폴더 칸이 화면 밖으로 밀린다. 컴퓨터가 바쁘면
+      // 늦다.
+      final folder = find.text('폴더 *').hitTestable();
+      for (var i = 0; i < 40 && folder.evaluate().isNotEmpty; i++) {
+        await settle(tester);
+      }
+      expect(folder, findsNothing);
 
       await tester.tap(find.text('저장'));
       await settle(tester);
