@@ -6,18 +6,19 @@ import 'package:parrokit/core/shared/theme/app_spacing.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/core/shared/utils/short_screen.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
-import 'package:parrokit/core/shared/theme/app_tokens.dart';
 
 /// 시각 고르기 시트. 돌리는 휠(아이폰 알람과 같은 모양)로 고른다.
 ///
 /// Material의 showTimePicker는 시계판·숫자 입력 전환이 있는 큰 대화상자라
 /// 앱의 다른 시트와 따로 놀았다(5차, 사용자 의견). 고른 시각을 돌려주고,
 /// 닫기만 하면 null.
+///
+/// 분은 [timeSheetMinuteStep]분씩 돈다. 1분씩이라 8시에서 8시 30분으로 가려면
+/// 서른 칸을 돌려야 했는데, 알림은 어차피 앞뒤로 15분까지 흔들려 온다(12-29).
 Future<TimeOfDay?> showAppTimePickerSheet({
   required BuildContext context,
   required TimeOfDay initial,
   required String title,
-  int minuteInterval = 1,
 }) {
   return showAppSheet<TimeOfDay>(
     context: context,
@@ -26,47 +27,46 @@ Future<TimeOfDay?> showAppTimePickerSheet({
     builder: (context) => _AppTimePickerSheet(
       initial: initial,
       title: title,
-      minuteInterval: minuteInterval,
     ),
   );
 }
+
+/// 시각 바퀴의 분이 한 칸에 도는 폭.
+const int timeSheetMinuteStep = 5;
 
 class _AppTimePickerSheet extends StatefulWidget {
   const _AppTimePickerSheet({
     required this.initial,
     required this.title,
-    required this.minuteInterval,
   });
 
   final TimeOfDay initial;
   final String title;
-  final int minuteInterval;
 
   @override
   State<_AppTimePickerSheet> createState() => _AppTimePickerSheetState();
 }
 
 class _AppTimePickerSheetState extends State<_AppTimePickerSheet> {
-  late TimeOfDay _value = widget.initial;
+  /// 전에 1분 단위로 정해 둔 시각(밤 10:48)은 바로 앞 칸(10:45)에서 시작한다.
+  /// 바퀴는 칸에 맞지 않는 분으로는 열리지 않는다.
+  late TimeOfDay _value = widget.initial.replacing(
+      minute:
+          widget.initial.minute - widget.initial.minute % timeSheetMinuteStep);
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     // 휠은 '오늘 그 시각'을 보여 주면 된다(날짜는 쓰지 않는다).
     final today = DateTime.now();
-    final initialDateTime = DateTime(today.year, today.month, today.day,
-        widget.initial.hour, widget.initial.minute);
-    final head = Row(
-      children: [
-        Expanded(
-          child: Text(widget.title,
-              style: context.texts.titleLarge
-                  .copyWith(fontWeight: FontWeight.w800)),
-        ),
-        Text(_label(_value, MediaQuery.alwaysUse24HourFormatOf(context)),
-            style: context.texts.titleMedium.copyWith(
-                color: context.tokens.primary, fontWeight: FontWeight.w700)),
-      ],
+    final initialDateTime = DateTime(
+        today.year, today.month, today.day, _value.hour, _value.minute);
+    // 고른 시각은 바퀴 가운데에 크게 있다. 제목 옆에 또 적지 않는다(12-29).
+    final head = Align(
+      alignment: Alignment.centerLeft,
+      child: Text(widget.title,
+          style:
+              context.texts.titleLarge.copyWith(fontWeight: FontWeight.w800)),
     );
     final wheel = SizedBox(
       height: 196,
@@ -83,10 +83,10 @@ class _AppTimePickerSheetState extends State<_AppTimePickerSheet> {
           mode: CupertinoDatePickerMode.time,
           // 폰을 24시간제로 쓰면 바퀴도 0~23시로 돈다(오전·오후 칸 없이).
           use24hFormat: MediaQuery.alwaysUse24HourFormatOf(context),
-          minuteInterval: widget.minuteInterval,
+          minuteInterval: timeSheetMinuteStep,
           initialDateTime: initialDateTime,
-          onDateTimeChanged: (at) => setState(
-              () => _value = TimeOfDay(hour: at.hour, minute: at.minute)),
+          onDateTimeChanged: (at) =>
+              _value = TimeOfDay(hour: at.hour, minute: at.minute),
         ),
       ),
     );
@@ -161,12 +161,5 @@ class _AppTimePickerSheetState extends State<_AppTimePickerSheet> {
         ],
       ),
     );
-  }
-
-  static String _label(TimeOfDay at, bool use24) {
-    final mm = at.minute.toString().padLeft(2, '0');
-    if (use24) return '${at.hour.toString().padLeft(2, '0')}:$mm';
-    final h12 = at.hour % 12 == 0 ? 12 : at.hour % 12;
-    return '${at.hour >= 12 ? '오후' : '오전'} $h12:$mm';
   }
 }
