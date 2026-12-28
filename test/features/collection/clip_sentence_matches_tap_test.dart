@@ -140,4 +140,73 @@ void main() {
     expect(find.text('상세'), findsOneWidget);
     expect(find.byType(ClipSentenceMatchesSection), findsNothing);
   });
+
+  // 클립은 상세 창을 닫고 연다. 전에는 클립을 보고 뒤로 누르면 보던 창이 사라져
+  // 있어, 찾은 클립이 여럿이면 문장을 다시 열고 다시 찾아야 했다(에뮬레이터,
+  // 12-28). 돌아왔다고 알려 주면 부르는 쪽이 창을 다시 띄운다.
+  testWidgets('찾은 클립을 보고 돌아오면 부르는 쪽에 알린다', (tester) async {
+    var backs = 0;
+    final router = GoRouter(routes: [
+      GoRoute(
+        path: '/',
+        builder: (_, __) => Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showModalBottomSheet<void>(
+                context: context,
+                builder: (_) => ClipSentenceMatchesSection(
+                    sentence: 'hello there',
+                    onBackFromClip: () => backs++,
+                    finder: ClipSentenceFinder(_Source([
+                      [_hello]
+                    ]))),
+              ),
+              child: const Text('상세'),
+            ),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/clips/play',
+        builder: (_, __) => const Scaffold(body: Text('플레이어')),
+      ),
+    ]);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.tap(find.text('상세'));
+    await tester.pumpAndSettle();
+    await search(tester);
+
+    await tester.tap(find.text('Hello there!'));
+    await tester.pumpAndSettle();
+    expect(find.text('플레이어'), findsOneWidget);
+    expect(backs, 0, reason: '클립을 보는 동안은 부르지 않는다');
+
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(backs, 1);
+  });
+
+  testWidgets('다시 띄울 때는 누르지 않아도 찾아 보인다', (tester) async {
+    final source = _Source([
+      [_hello]
+    ]);
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: ClipSentenceMatchesSection(
+              sentence: 'hello there',
+              searchAtOnce: true,
+              finder: ClipSentenceFinder(source)),
+        ),
+      ),
+    ));
+    await tester.pump();
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(source.loads, 1);
+    expect(find.text('Hello there!'), findsOneWidget);
+    expect(find.text('다시 찾기'), findsOneWidget);
+  });
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -15,9 +17,19 @@ class ClipSentenceMatchesSection extends StatefulWidget {
     super.key,
     required this.sentence,
     this.finder,
+    this.searchAtOnce = false,
+    this.onBackFromClip,
   });
 
   final String sentence;
+
+  /// 열자마자 찾아 보이고, 이 구역이 보이게 내린다. 클립을 보고 돌아와 다시
+  /// 띄울 때 쓴다.
+  final bool searchAtOnce;
+
+  /// 찾은 클립을 보고 돌아왔을 때 부른다. 이 구역이 든 창은 클립을 열 때
+  /// 닫히므로(플레이어가 창 밑에 깔린다), 부르는 쪽이 여기서 창을 다시 띄운다.
+  final VoidCallback? onBackFromClip;
 
   /// 비우면 기기 클립 DB에서 찾는다(앱에 클립 DB가 있을 때).
   final ClipSentenceFinder? finder;
@@ -33,6 +45,20 @@ class _ClipSentenceMatchesSectionState
     extends State<ClipSentenceMatchesSection> {
   _SearchState state = _SearchState.idle;
   List<ClipSentenceMatch> matches = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.searchAtOnce) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      await search();
+      // 결과가 그려진 뒤에 이 구역이 보이게 내린다.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) Scrollable.ensureVisible(context, alignment: 0.3);
+      });
+    });
+  }
 
   /// 앱의 클립 DB로 찾는다. 클립 DB가 없는 곳(일부 테스트)에서는 '준비 중'.
   ClipSentenceFinder get _finder {
@@ -106,7 +132,8 @@ class _ClipSentenceMatchesSectionState
               style: muted,
             ),
           _SearchState.done => Column(children: [
-              for (final match in matches) _ClipMatchTile(match: match),
+              for (final match in matches)
+                _ClipMatchTile(match: match, onBack: widget.onBackFromClip),
             ]),
           // 누르기 전에는 '눌러 보면 내 클립 자막에서 이 문장을 찾아 줘요.'라고
           // 적었다(5차). 제목 '이 문장이 나오는 클립'과 단추 '클립에서 찾기'가 이미
@@ -121,15 +148,22 @@ class _ClipSentenceMatchesSectionState
 /// 창 안에서 자막 줄 [line]을 눌렀을 때, 떠 있는 창을 **모두** 닫고 그 클립을 그
 /// 줄에서 연다. 맨 위 창만 닫으면 검색 창이나 단어 상세 위에서 연 문장 상세일 때
 /// 밑의 창이 남아 플레이어를 가린다(12-27).
-void openClipLineFromSheet(BuildContext context, ClipSegmentRef line) {
+///
+/// [onBack]은 그 클립을 보고 돌아왔을 때 부른다. 전에는 뒤로 누르면 보던 창이
+/// 사라져 있어, 찾은 클립이 여럿이면 문장을 다시 열고 다시 찾아야 했다(12-28).
+void openClipLineFromSheet(BuildContext context, ClipSegmentRef line,
+    {VoidCallback? onBack}) {
   final router = GoRouter.of(context);
   Navigator.of(context).popUntil((route) => route is! PopupRoute);
-  router.push(AppRoutes.clipsPlayPathOf(line.clipId, segment: line.line));
+  final closed =
+      router.push(AppRoutes.clipsPlayPathOf(line.clipId, segment: line.line));
+  if (onBack != null) unawaited(closed.then((_) => onBack()));
 }
 
 class _ClipMatchTile extends StatelessWidget {
-  const _ClipMatchTile({required this.match});
+  const _ClipMatchTile({required this.match, this.onBack});
   final ClipSentenceMatch match;
+  final VoidCallback? onBack;
 
   /// 자막이 시작하는 시각. 플레이어의 시계와 같은 함수로 적는다 - 전에는
   /// 같은 'm:ss'를 여기서 손으로 다시 지었다(정리 잡 반복 326). 클립은 5분을
@@ -149,7 +183,8 @@ class _ClipMatchTile extends StatelessWidget {
       // 플레이어가 창 아래에 깔린다.
       // 찾은 그 줄에서 연다. 전에는 첫 줄이 열려 문장을 다시 찾아야 했다
       // (손님 눈 목록 40 '자3', 12-26).
-      onTap: () => openClipLineFromSheet(context, match.segment),
+      onTap: () =>
+          openClipLineFromSheet(context, match.segment, onBack: onBack),
       title: Text(match.segment.original,
           maxLines: 2, overflow: TextOverflow.ellipsis),
       subtitle: Text('${match.segment.clipTitle} · $time · ${match.kind.label}',

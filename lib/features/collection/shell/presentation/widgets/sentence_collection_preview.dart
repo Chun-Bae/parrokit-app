@@ -1629,6 +1629,7 @@ Future<void> showSentenceDetails(
   SharedSentence? shared,
   Future<void> Function(bool liked)? onSharedLike,
   Future<void> Function()? onSaveShared,
+  bool showClipMatches = false,
 }) {
   // 홈 말풍선처럼 저장소를 안 넘기는 곳에서 열면 '지금은 공유 기능을 쓸 수
   // 없어요.'라며 공유도, 공유 취소도 막혀 있었다(손님 눈 목록 42 '저3', 12-27).
@@ -1647,6 +1648,7 @@ Future<void> showSentenceDetails(
       shared: shared,
       onSharedLike: onSharedLike,
       onSaveShared: onSaveShared,
+      showClipMatches: showClipMatches,
     ),
   );
 }
@@ -2623,11 +2625,16 @@ class _SentenceDetailSheet extends StatefulWidget {
     this.shared,
     this.onSharedLike,
     this.onSaveShared,
+    this.showClipMatches = false,
   });
 
   final DefaultConversationSentence sentence;
   final String accountId;
   final bool saved;
+
+  /// 열자마자 '이 문장이 나오는 클립'을 찾아 보인다. 찾은 클립을 보고 돌아와
+  /// 이 창을 다시 띄울 때 쓴다.
+  final bool showClipMatches;
 
   /// 둘러보기 공유 저장소. 내 문장을 공개하거나 공개 취소할 때 쓴다.
   final SharedSentenceRepository? repository;
@@ -2649,6 +2656,32 @@ class _SentenceDetailSheet extends StatefulWidget {
 class _SentenceDetailSheetState extends State<_SentenceDetailSheet>
     with NoticeState<_SentenceDetailSheet> {
   SentenceActivity activity = const SentenceActivity();
+
+  /// 찾은 클립을 보고 뒤로 누르면 이 창을 다시 띄우는 일.
+  ///
+  /// 클립은 이 창을 닫고 연다(플레이어가 창 밑에 깔린다). 전에는 뒤로 누르면
+  /// 보관함이 나와, 찾은 클립이 여럿이면 문장을 다시 열고 내려서 다시 찾아야
+  /// 했다(에뮬레이터, 12-28). 창이 닫힌 뒤에 불리므로 맨 위 내비게이터의
+  /// 자리를 미리 잡아 둔다.
+  VoidCallback _reopenAfterClip() {
+    final host = Navigator.of(context, rootNavigator: true).overlay?.context;
+    final sheet = widget;
+    return () {
+      if (host == null || !host.mounted) return;
+      showSentenceDetails(
+        host,
+        sentence: sheet.sentence,
+        accountId: sheet.accountId,
+        saved: sheet.saved,
+        repository: sheet.repository,
+        authorName: sheet.authorName,
+        shared: sheet.shared,
+        onSharedLike: sheet.onSharedLike,
+        onSaveShared: sheet.onSaveShared,
+        showClipMatches: true,
+      );
+    };
+  }
 
   bool loading = true;
   bool changingRoutine = false;
@@ -3550,7 +3583,11 @@ class _SentenceDetailSheetState extends State<_SentenceDetailSheet>
                   memoField(),
                 ],
                 const SizedBox(height: 14),
-                ClipSentenceMatchesSection(sentence: widget.sentence.text),
+                ClipSentenceMatchesSection(
+                  sentence: widget.sentence.text,
+                  searchAtOnce: widget.showClipMatches,
+                  onBackFromClip: _reopenAfterClip(),
+                ),
                 const SizedBox(height: 10),
                 if (!widget.saved &&
                     widget.shared != null &&
