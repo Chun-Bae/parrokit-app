@@ -199,6 +199,23 @@ void main() {
       expect(shown(tester), hasLength(supportedTtsLanguages.length));
     });
 
+    // 다른 검색 칸에는 다 있는데 여기만 지우기 단추가 없었다(12-28).
+    testWidgets('적은 것이 있으면 지우기 단추가 뜨고, 누르면 한 번에 지운다', (tester) async {
+      await open(tester);
+      final clear = find.byKey(const ValueKey('tts-language-search-clear'));
+      expect(clear, findsNothing);
+
+      await search(tester, '없는 말');
+      expect(shown(tester), isEmpty);
+      await tester.tap(clear);
+      await tester.pumpAndSettle();
+
+      expect(shown(tester), hasLength(supportedTtsLanguages.length));
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,
+          isEmpty);
+      expect(clear, findsNothing);
+    });
+
     testWidgets('거른 뒤 누르면 보이는 그 언어가 골라진다', (tester) async {
       final provider = await open(tester);
       await search(tester, '영어');

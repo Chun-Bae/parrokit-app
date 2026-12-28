@@ -427,7 +427,19 @@ class _WordPickSheetState extends State<WordPickSheet> {
               context,
               label: '내 단어에서 찾기',
               hint: '예: drive',
-            ).copyWith(prefixIcon: const Icon(Icons.search_rounded)),
+            ).copyWith(
+              prefixIcon: const Icon(Icons.search_rounded),
+              // 다른 검색 칸에는 다 있는데 여기만 없었다. 찾는 단어가 없으면
+              // 한 글자씩 지워야 추천으로 돌아갔다(12-28).
+              suffixIcon: _query.text.isEmpty
+                  ? null
+                  : IconButton(
+                      key: const ValueKey('word-pick-search-clear'),
+                      tooltip: '지우기',
+                      onPressed: () => setState(_query.clear),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+            ),
           ),
           results: SingleChildScrollView(
             child: Column(

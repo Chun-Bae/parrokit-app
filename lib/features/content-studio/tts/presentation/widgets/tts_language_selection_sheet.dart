@@ -83,6 +83,18 @@ class _TtsLanguageSelectionSheetState extends State<TtsLanguageSelectionSheet> {
               decoration: InputDecoration(
                 hintText: '언어 검색...',
                 prefixIcon: const Icon(Icons.search_rounded),
+                // 다른 검색 칸에는 다 있는데 여기만 없었다(12-28).
+                suffixIcon: _searchController.text.isEmpty
+                    ? null
+                    : IconButton(
+                        key: const ValueKey('tts-language-search-clear'),
+                        tooltip: '지우기',
+                        onPressed: () {
+                          _searchController.clear();
+                          _filterLanguages('');
+                        },
+                        icon: const Icon(Icons.close_rounded),
+                      ),
                 filled: true,
                 fillColor: context.tokens.surfaceContainerHigh,
                 border: OutlineInputBorder(

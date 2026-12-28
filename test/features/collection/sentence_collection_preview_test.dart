@@ -647,6 +647,15 @@ void main() {
       expect(find.byKey(ValueKey('same-word-pick-$drive')), findsOneWidget);
       await search(tester, 'zzz');
       expect(find.byKey(const ValueKey('word-pick-none')), findsOneWidget);
+
+      // 다른 검색 칸처럼 한 번에 지운다. 전에는 한 글자씩 지워야 추천으로
+      // 돌아갔다(12-28).
+      await tester.tap(find.byKey(const ValueKey('word-pick-search-clear')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('word-pick-none')), findsNothing);
+      expect(find.byKey(const ValueKey('word-pick-suggested')), findsOneWidget);
+      expect(
+          find.byKey(const ValueKey('word-pick-search-clear')), findsNothing);
     });
 
     // 뜻에 든 로마자 대문자(정리 잡 반복 896). 위 테스트는 뜻이 한글뿐이라 뜻 쪽
