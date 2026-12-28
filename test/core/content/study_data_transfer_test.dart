@@ -194,6 +194,24 @@ void main() {
     expect((await MyWordStore.loadFor('me', '영어')).single.word, 'brittle');
   });
 
+  // 지난 파일을 넣다가 그 뒤에 고친 뜻이 옛것으로 돌아가면 안 된다. 화면의
+  // '없는 것만 더해요'가 이 말이다(12-29).
+  test('이미 있는 문장·단어는 파일의 뜻이 달라도 그대로 둔다', () async {
+    await MySentenceStore.add('guest',
+        language: '영어', text: 'Hi', translation: '지금 뜻');
+    await MyWordStore.add('guest',
+        language: '영어', word: 'cat', meaning: '지금 뜻');
+    const file = '{"version":1,'
+        '"sentences":[{"language":"영어","text":"Hi","translation":"옛 뜻"}],'
+        '"words":[{"language":"영어","word":"cat","meaning":"옛 뜻"}]}';
+
+    final count = await importStudyData('guest', file);
+
+    expect(count, (sentences: 0, words: 0));
+    expect((await MySentenceStore.load('guest')).single.translation, '지금 뜻');
+    expect((await MyWordStore.load('guest')).single.meaning, '지금 뜻');
+  });
+
   test('이미 있는 단어는 서버가 막혀도 세지 않는다', () async {
     await MyWordStore.add('me', language: '영어', word: 'brittle');
     MyWordStore.cloud = _FailingWordCloud();

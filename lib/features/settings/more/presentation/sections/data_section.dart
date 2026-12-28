@@ -196,9 +196,10 @@ class _DataSectionState extends State<DataSection> {
               key: const ValueKey('study-import'),
               leading: const Icon(Icons.file_open_outlined),
               title: const Text('파일에서 불러오기'),
-              // 내보낸 파일을 고쳐서 넣으면 고친 곳이 바뀐다. 전에는 '이미 있는
-              // 문장·단어는 건너뛰어요'라 고쳐도 소용없어 보였다(목록 48 '브3', 12-27).
-              subtitle: const Text('없는 것은 더하고, 고친 것은 바꿔요'),
+              // '고친 것은 바꿔요'라고 적었던 적이 있다(12-27). 그것은 보관함의
+              // 엑셀 가져오기 이야기이고, 이 파일은 같은 문장·단어를 건너뛴다.
+              // 지난 파일을 넣다가 그 뒤에 고친 뜻이 옛것으로 돌아가지 않게 한다.
+              subtitle: const Text('없는 것만 더해요'),
               onTap: () => Navigator.pop(sheetContext, 'import'),
             ),
             const SizedBox(height: 8),

@@ -34,8 +34,9 @@ void main() {
     expect(code, contains("ValueKey('study-import')"));
     // 백업과 같은 글귀 모음을 쓴다(문장 N개 · 단어 N개).
     expect(code, contains('studyRestoreSummary(count)'));
-    // 고친 파일을 넣으면 고친 곳이 바뀐다는 점을 미리 적는다(12-27 '브3').
-    expect(code, contains('없는 것은 더하고, 고친 것은 바꿔요'));
+    // 같은 문장·단어는 건너뛴다. 하지 않는 일을 적지 않는다(12-29).
+    expect(code, contains("Text('없는 것만 더해요')"));
+    expect(code, isNot(contains("Text('없는 것은 더하고, 고친 것은 바꿔요')")));
     expect(code, isNot(contains('이미 있는 문장·단어는 건너뛰어요\'')));
   });
 
