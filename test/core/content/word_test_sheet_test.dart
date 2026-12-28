@@ -117,7 +117,7 @@ void main() {
 
     test('문제 수만큼, 번호는 1부터, 같은 단어는 두 번 나오지 않는다', () {
       final qs = buildWordTestQuestions(
-          pool, const {}, const WordTestOptions(language: '영어', count: 20),
+          pool, const WordTestOptions(language: '영어', count: 20),
           random: Random(1));
       expect(qs.length, 20);
       expect([for (final q in qs) q.number], List.generate(20, (i) => i + 1));
@@ -129,7 +129,7 @@ void main() {
     test('모두를 고르거나 단어가 모자라면 있는 만큼', () {
       for (final count in [null, 50]) {
         final qs = buildWordTestQuestions(
-            pool, const {}, WordTestOptions(language: '영어', count: count),
+            pool, WordTestOptions(language: '영어', count: count),
             random: Random(1));
         expect(qs.length, 30);
       }
@@ -138,7 +138,6 @@ void main() {
     test('뜻 보고 단어 쓰기는 뜻이 문제, 단어가 답', () {
       final qs = buildWordTestQuestions(
           pool,
-          const {},
           const WordTestOptions(
               language: '영어',
               count: 5,
@@ -153,7 +152,6 @@ void main() {
       for (final count in [10, 7]) {
         final qs = buildWordTestQuestions(
             pool,
-            const {},
             WordTestOptions(
                 language: '영어',
                 count: count,
@@ -161,31 +159,6 @@ void main() {
             random: Random(3));
         expect(qs.where((q) => q.asksMeaning).length, (count + 1) ~/ 2);
       }
-    });
-
-    test('최근에 넣은 순은 최근 단어를 고르고, 내는 순서는 섞는다', () {
-      final qs = buildWordTestQuestions(
-          pool,
-          const {},
-          const WordTestOptions(
-              language: '영어', count: 5, order: WordTestOrder.recent),
-          random: Random(2));
-      expect({for (final q in qs) q.word}, {'w29', 'w28', 'w27', 'w26', 'w25'});
-    });
-
-    test('많이 틀린 순은 틀린 횟수가 많은 단어부터 고른다', () {
-      final reviews = {
-        'w3': const WordReview(againCount: 5),
-        'w10': const WordReview(againCount: 2),
-        'w20': const WordReview(againCount: 9),
-      };
-      final qs = buildWordTestQuestions(
-          pool,
-          reviews,
-          const WordTestOptions(
-              language: '영어', count: 3, order: WordTestOrder.mostMissed),
-          random: Random(4));
-      expect({for (final q in qs) q.word}, {'w3', 'w10', 'w20'});
     });
 
     test('뜻은 한 줄로 잇고 길면 자른다', () {
@@ -201,8 +174,8 @@ void main() {
       final words = WordTestPool(
           words: [word('leave', meaning: meaning)], withoutMeaning: 0);
       WordTestQuestion asked(WordTestDirection direction) =>
-          buildWordTestQuestions(words, const {},
-                  WordTestOptions(language: '영어', direction: direction))
+          buildWordTestQuestions(
+                  words, WordTestOptions(language: '영어', direction: direction))
               .single;
       expect(meaning.runes.length, greaterThan(40));
       expect(asked(WordTestDirection.wordToMeaning).meaning, meaning);
@@ -260,7 +233,6 @@ void main() {
       ];
       final qs = buildWordTestQuestions(
           WordTestPool(words: words, withoutMeaning: 0),
-          const {},
           const WordTestOptions(
               language: '영어', count: null, direction: WordTestDirection.mixed),
           random: Random(5));

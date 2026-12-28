@@ -87,16 +87,6 @@ enum WordTestDirection {
   final String label;
 }
 
-/// 어떤 단어부터 고를지.
-enum WordTestOrder {
-  random('무작위'),
-  recent('최근에 넣은 순'),
-  mostMissed('많이 틀린 순');
-
-  const WordTestOrder(this.label);
-  final String label;
-}
-
 /// 시험지 설정.
 class WordTestOptions {
   const WordTestOptions({
@@ -104,7 +94,6 @@ class WordTestOptions {
     this.filters = const {},
     this.topic = '',
     this.direction = WordTestDirection.wordToMeaning,
-    this.order = WordTestOrder.random,
     this.count = 20,
     this.includeAnswerKey = true,
   });
@@ -116,7 +105,6 @@ class WordTestOptions {
   /// 이 주제의 단어만. 비어 있으면 모든 주제.
   final String topic;
   final WordTestDirection direction;
-  final WordTestOrder order;
 
   /// 문제 수. null이면 남은 단어 모두.
   final int? count;
@@ -203,34 +191,15 @@ String wordTestMeaningText(String meaning, {int max = 40}) {
 /// 거른 단어에서 문제를 만든다. [random]은 테스트가 고정한다.
 List<WordTestQuestion> buildWordTestQuestions(
   WordTestPool pool,
-  Map<String, WordReview> reviews,
   WordTestOptions options, {
   Random? random,
 }) {
   final rng = random ?? Random();
-  final ordered = [...pool.words];
-  switch (options.order) {
-    case WordTestOrder.random:
-      ordered.shuffle(rng);
-    case WordTestOrder.recent:
-      ordered.sort((a, b) =>
-          (b.addedAt ?? DateTime(0)).compareTo(a.addedAt ?? DateTime(0)));
-    case WordTestOrder.mostMissed:
-      // 같은 횟수끼리는 오래된 순(받은 순서)을 지킨다.
-      final index = {for (final (i, w) in ordered.indexed) w.id: i};
-      ordered.sort((a, b) {
-        final byMissed = (reviews[b.id]?.missCount ?? 0)
-            .compareTo(reviews[a.id]?.missCount ?? 0);
-        return byMissed != 0 ? byMissed : index[a.id]!.compareTo(index[b.id]!);
-      });
-  }
-  final count = options.count;
-  final picked = count == null || count >= ordered.length
-      ? ordered
-      : ordered.sublist(0, count);
-  // 고른 순서대로 내면 '많이 틀린 순'에서 1번부터 어려운 단어만 몰린다.
-  // 고르는 일과 내는 순서는 따로 - 무작위가 아닐 때도 문제 순서는 섞는다.
-  final questionsOrder = [...picked]..shuffle(rng);
+  // 늘 무작위로 고른다. '최근에 넣은 순'·'많이 틀린 순'은 '어떤 단어로'의 조건과
+  // 같은 일이라 뺐다(사용자 요청 12-28).
+  final picked = ([...pool.words]..shuffle(rng))
+      .take(options.count ?? pool.words.length)
+      .toList(growable: false);
 
   // 섞기는 반반으로 나눈 뒤 섞는다. 하나씩 동전을 던지면 한쪽으로 쏠린다.
   final asksMeaning = switch (options.direction) {
@@ -242,7 +211,7 @@ List<WordTestQuestion> buildWordTestQuestions(
   };
 
   return [
-    for (final (i, w) in questionsOrder.indexed)
+    for (final (i, w) in picked.indexed)
       WordTestQuestion(
         number: i + 1,
         prompt: asksMeaning[i] ? w.word.trim() : wordTestMeaningText(w.meaning),

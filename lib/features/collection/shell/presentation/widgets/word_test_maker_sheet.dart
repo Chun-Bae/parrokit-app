@@ -78,7 +78,6 @@ class _WordTestMakerSheetState extends State<WordTestMakerSheet> {
     Set<WordTestFilter>? filters,
     String? topic,
     WordTestDirection? direction,
-    WordTestOrder? order,
     int? Function()? count,
     bool? includeAnswerKey,
   }) =>
@@ -87,7 +86,6 @@ class _WordTestMakerSheetState extends State<WordTestMakerSheet> {
         filters: filters ?? options.filters,
         topic: topic ?? options.topic,
         direction: direction ?? options.direction,
-        order: order ?? options.order,
         count: count != null ? count() : options.count,
         includeAnswerKey: includeAnswerKey ?? options.includeAnswerKey,
       );
@@ -108,7 +106,7 @@ class _WordTestMakerSheetState extends State<WordTestMakerSheet> {
   Future<void> _make(_Output output) async {
     if (busy != null) return;
     final now = DateTime.now();
-    final questions = buildWordTestQuestions(pool, widget.reviews, options);
+    final questions = buildWordTestQuestions(pool, options);
     if (questions.isEmpty) return;
     // 공유 시트를 아이패드에서 띄울 자리. await 앞에서 잡아 둔다.
     final box = context.findRenderObject() as RenderBox?;
@@ -284,16 +282,6 @@ class _WordTestMakerSheetState extends State<WordTestMakerSheet> {
                       (d) => d == options.direction,
                       (d) => _set(_with(direction: d)),
                       keyPrefix: 'word-test-direction-',
-                    ),
-                  ),
-                  section(
-                    '고르는 순서',
-                    chips<WordTestOrder>(
-                      WordTestOrder.values,
-                      (o) => o.label,
-                      (o) => o == options.order,
-                      (o) => _set(_with(order: o)),
-                      keyPrefix: 'word-test-order-',
                     ),
                   ),
                   section(
