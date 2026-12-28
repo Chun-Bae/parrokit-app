@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:parrokit/core/shared/widgets/keyboard_focus_ring.dart';
 import 'package:parrokit/core/shared/utils/new_day_on_resume.dart';
 import 'package:parrokit/core/content/my_word_store.dart';
+import 'package:parrokit/core/content/word_grade.dart';
 import 'package:parrokit/core/content/word_review_store.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
@@ -243,6 +244,7 @@ class _WordHistoryDashboardState extends State<WordHistoryDashboard>
               _WordRow(
                 word: word,
                 familiarity: familiarityOf(reviews[word.id]),
+                grade: wordGradeOf(reviews[word.id]),
                 onTap: () => showWordDetails(context,
                     word: word, accountId: widget.accountId),
               ),
@@ -264,9 +266,13 @@ Color familiarityColor(BuildContext context, WordFamiliarity f) {
 
 class _WordRow extends StatelessWidget {
   const _WordRow(
-      {required this.word, required this.familiarity, required this.onTap});
+      {required this.word,
+      required this.familiarity,
+      required this.grade,
+      required this.onTap});
   final MyWord word;
   final WordFamiliarity familiarity;
+  final WordGrade grade;
   final VoidCallback onTap;
 
   @override
@@ -309,13 +315,12 @@ class _WordRow extends StatelessWidget {
                                     .copyWith(color: palette.muted)),
                           ],
                         ])),
-                    Text(familiarity.label,
-                        style: context.texts.labelSmall.copyWith(
-                            color: familiarity == WordFamiliarity.fresh
-                                ? palette.muted
-                                : familiarity == WordFamiliarity.learning
-                                    ? palette.primary
-                                    : palette.good)),
+                    // 전에는 '익히는 중'이라 적어, 보관함에서 'Lv.2 익숙한'인
+                    // 단어가 여기서는 다른 말로 나왔다(12-29).
+                    const SizedBox(width: 12),
+                    Text('Lv.${grade.level}',
+                        style: context.texts.labelSmall
+                            .copyWith(color: palette.muted)),
                   ])))),
     );
   }

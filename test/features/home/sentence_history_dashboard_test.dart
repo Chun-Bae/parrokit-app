@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/features/home/dashboard/presentation/widgets/record_step_bar.dart';
 import 'package:parrokit/core/content/my_sentence_store.dart';
 import 'package:parrokit/core/content/sentence_activity_store.dart';
+import 'package:parrokit/core/content/sentence_mastery.dart';
 import 'package:parrokit/core/content/sentence_review_store.dart';
 import 'package:parrokit/core/content/word_review_store.dart';
 import 'package:parrokit/features/home/dashboard/presentation/widgets/sentence_history_dashboard.dart';
@@ -62,6 +63,27 @@ void main() {
     });
     await tester.pump();
     expect(find.text('Hello there!'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  // 같은 문장이 홈에서는 '익히는 중', 보관함에서는 'Lv.1 낯선'이었다
+  // (12-29 아이폰, 단어 줄과 같은 문제).
+  testWidgets('문장 줄에는 보관함과 같은 단계를 적는다', (tester) async {
+    await tester.runAsync(() =>
+        SentenceActivityStore.incrementPractice('guest', idOf('Hello there!')));
+    final activity =
+        (await SentenceActivityStore.loadAll('guest'))[idOf('Hello there!')]!;
+    await tester.pumpWidget(const MaterialApp(
+        home: Scaffold(
+            body: SingleChildScrollView(
+                child: SentenceHistoryDashboard(
+                    accountId: 'guest', language: '영어')))));
+    await tester
+        .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+    expect(find.text('Hello there!'), findsOneWidget);
+    expect(find.text('Lv.${affinityOf(activity).level}'), findsOneWidget);
+    expect(find.text('익히는 중'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

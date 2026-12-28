@@ -195,6 +195,22 @@ void main() {
       expect(find.text('익히는 중 1'), findsOneWidget);
     });
 
+    // 같은 단어가 홈에서는 '익히는 중', 보관함에서는 'Lv.2 익숙한'이었다
+    // (12-29 아이폰).
+    testWidgets('단어 줄에는 보관함과 같은 단계를 적는다', (tester) async {
+      await tester.runAsync(() async {
+        await MyWordStore.add('guest', language: '영어', word: 'apple');
+        final id = (await MyWordStore.loadFor('guest', '영어')).single.id;
+        await WordReviewStore.record('guest', id, rating: ReviewRating.known);
+        await MyWordStore.add('guest', language: '영어', word: 'kiwi');
+      });
+      await pump(tester);
+      expect(find.text('Lv.2'), findsOneWidget);
+      expect(find.text('Lv.1'), findsOneWidget);
+      expect(find.text('익히는 중'), findsNothing);
+      expect(find.text('새 단어'), findsNothing);
+    });
+
     testWidgets('단어를 더하면 저절로 다시 센다', (tester) async {
       await pump(tester);
       expect(find.textContaining('아직 모은 단어가 없어요'), findsOneWidget);
