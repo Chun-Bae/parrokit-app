@@ -11,6 +11,7 @@ import 'package:parrokit/features/community/shared/presentation/pick_post_photos
 import 'package:parrokit/core/shared/widgets/draft_pop_scope.dart';
 import 'package:parrokit/features/community/shared/presentation/write_failed_message.dart';
 import 'package:parrokit/features/community/shared/presentation/community_write_gate.dart';
+import 'package:parrokit/core/shared/utils/action_failed_text.dart';
 import 'package:parrokit/core/shared/utils/korean_josa.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/core/shared/utils/request_id.dart';
@@ -97,8 +98,9 @@ class _BoardWriteScreenState extends State<BoardWriteScreen> {
           _tagController.text.trim().isNotEmpty ||
           _selectedImages.isNotEmpty;
     }
-    return _titleController.text != edit.title ||
-        _contentController.text != edit.content ||
+    // 앞뒤 빈칸은 저장할 때 떼니 견줄 때도 뗀다.
+    return _titleController.text.trim() != edit.title.trim() ||
+        _contentController.text.trim() != edit.content.trim() ||
         _selectedBoardTopic != edit.category ||
         _selectedImages.isNotEmpty ||
         !listEquals(_existingImageUrls, edit.imageUrls) ||
@@ -109,11 +111,16 @@ class _BoardWriteScreenState extends State<BoardWriteScreen> {
   bool get _canComplete => _blockedReason == null;
 
   /// 올릴 수 없는 까닭. 질문·투표와 같은 말을 쓴다(5차).
-  String? get _blockedReason => writeBlockedReason(
+  ///
+  /// 고칠 때 바뀐 것이 없으면 댓글 고치기·문장 고치기처럼 막는다. 전에는 그대로
+  /// 저장돼 손대지 않은 글에도 '(고침)'이 붙었다(12-28).
+  String? get _blockedReason =>
+      writeBlockedReason(
         hasTitle: _hasTitle,
         hasContent: _hasContent,
         hasTopic: _selectedBoardTopic != null,
-      );
+      ) ??
+      (_isEditMode && !_hasDraft ? noChangesMessage : null);
 
   @override
   void initState() {

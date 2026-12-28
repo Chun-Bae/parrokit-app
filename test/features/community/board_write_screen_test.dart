@@ -23,6 +23,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import 'package:parrokit/core/infrastructure/services/firebase/firebase_user_service.dart';
+import 'package:parrokit/core/shared/utils/action_failed_text.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
@@ -708,7 +709,27 @@ void main() {
       expect(find.text('원래 내용'), findsOneWidget);
       expect(find.text('꿀팁'), findsOneWidget);
       expect(find.text('#쉐도잉'), findsOneWidget);
+    });
+
+    // 전에는 손대지 않고 '저장'을 눌러도 그대로 저장돼 글에 '(고침)'이 붙었다.
+    // 댓글·문장·프로필 고치기는 이미 막고 있었다(12-28).
+    testWidgets('바꾼 것이 없으면 저장하지 않고 알린다', (tester) async {
+      await openEdit(tester);
+      expect(blockedLine(tester), noChangesMessage);
+
+      await submit(tester);
+      expect(repo.updated, isEmpty);
+      expect(find.byType(BoardWriteScreen), findsOneWidget);
+
+      // 앞뒤 빈칸은 저장할 때 떼니 바뀐 것이 아니다.
+      await write(tester, title: '원래 제목 ', content: '원래 내용');
+      expect(blockedLine(tester), noChangesMessage);
+
+      await write(tester, title: '원래 제목!', content: '원래 내용');
       expect(blockedLine(tester), isNull);
+      await submit(tester);
+      await tester.pumpAndSettle();
+      expect(repo.updated.single.$2['title'], '원래 제목!');
     });
 
     testWidgets('저장을 누르면 새 글이 아니라 그 글을 고친다', (tester) async {
