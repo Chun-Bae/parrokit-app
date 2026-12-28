@@ -75,7 +75,7 @@ void main() {
           'daily-goal-close',
           'daily-goal-minus',
           'daily-goal-plus',
-          'daily-goal-hint',
+          'daily-goal-preview',
           'daily-goal-preset-30',
           'daily-goal-save',
         ]) {
@@ -162,7 +162,7 @@ void main() {
   testWidgets('내용이 다 들어오면 전처럼 아래로 끌어 닫는다', (tester) async {
     await _open(tester, const Size(411, 914), _goal);
     await tester.drag(
-        find.byKey(const ValueKey('daily-goal-hint')), const Offset(0, 500));
+        find.byKey(const ValueKey('daily-goal-preview')), const Offset(0, 500));
     await tester.pumpAndSettle();
     expect(find.byType(DailyGoalSheet), findsNothing);
   });

@@ -3,6 +3,7 @@
 // 실행: flutter test test/features/home/daily_goal_sheet_test.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/core/content/practice_goal_text.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:parrokit/features/home/dashboard/presentation/widgets/daily_goal_sheet.dart';
 
@@ -113,6 +114,18 @@ void main() {
     expect(result, 20);
   });
 
+  // 제목 아래의 '하루에 몇 번 따라 말할까요?'와, 오늘 한 것이 없을 때의 '따라
+  // 말하기 5번이면 오늘 목표 완료'는 큰 숫자('5 번 따라 말하기')와 같은 말이라
+  // 뺐다(에뮬레이터, 12-28).
+  testWidgets('오늘 한 것이 없으면 제목과 큰 숫자만 있다', (tester) async {
+    await open(tester, goal: 5);
+    expect(find.text(dailyGoalDialogTitle), findsOneWidget);
+    expect(find.textContaining('몇 번'), findsNothing);
+    expect(find.byKey(const ValueKey('daily-goal-hint')), findsNothing);
+    expect(find.textContaining('오늘 목표 완료'), findsNothing);
+    expect(find.text('번 따라 말하기'), findsOneWidget);
+  });
+
   testWidgets('미리보기 칸은 목표만큼(10칸까지), 오늘 한 만큼 안내', (tester) async {
     int cells() => tester
         .widgetList(find.descendant(
@@ -162,7 +175,8 @@ void main() {
   });
 
   test('안내 글', () {
-    expect(dailyGoalHint(goal: 5, completed: 0), '따라 말하기 5번이면 오늘 목표 완료');
+    // 오늘 한 것이 없으면 적지 않는다. 큰 숫자가 같은 말을 한다(12-28).
+    expect(dailyGoalHint(goal: 5, completed: 0), isNull);
     expect(dailyGoalHint(goal: 5, completed: 2), '오늘 2번 했어요 · 3번 더 하면 완료');
     expect(dailyGoalHint(goal: 3, completed: 4), contains('벌써 채웠어요'));
   });

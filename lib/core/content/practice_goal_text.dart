@@ -38,7 +38,6 @@ String practiceCalendarMonthLabel(int month, int total) =>
 
 /// 하루 목표를 정하는 창.
 const String dailyGoalDialogTitle = '오늘의 연습 목표';
-const String dailyGoalDialogQuestion = '하루에 몇 번 따라 말할까요?';
 
 /// 단어 복습이 세는 단위(사용자 요청). 따라 말하기의 '번'과 가른다.
 const String wordReviewCountUnit = '개';

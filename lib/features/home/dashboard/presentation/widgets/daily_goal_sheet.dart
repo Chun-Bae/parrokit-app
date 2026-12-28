@@ -45,13 +45,16 @@ const List<({int goal, String label})> dailyGoalPresets = [
   (goal: 30, label: '도전'),
 ];
 
-/// 목표 아래 한 줄. 오늘 이미 넘었으면 그렇다고 말한다.
-String dailyGoalHint({required int goal, required int completed}) {
+/// 목표 아래 한 줄. 오늘 한 것이 있을 때만 적는다. 오늘 이미 넘었으면 그렇다고
+/// 말한다.
+///
+/// 전에는 오늘 한 것이 없어도 '따라 말하기 5번이면 오늘 목표 완료'라고 적었다.
+/// 바로 위의 큰 숫자('5 번 따라 말하기')와 같은 말이다(12-28).
+String? dailyGoalHint({required int goal, required int completed}) {
+  if (completed <= 0) return null;
   if (completed >= goal) return '오늘은 벌써 채웠어요. 내일부터 이 목표로 세요.';
   final left = goal - completed;
-  return completed == 0
-      ? '따라 말하기 $goal$practiceCountUnit이면 오늘 목표 완료'
-      : '오늘 $completed$practiceCountUnit 했어요 · $left$practiceCountUnit 더 하면 완료';
+  return '오늘 $completed$practiceCountUnit 했어요 · $left$practiceCountUnit 더 하면 완료';
 }
 
 class _DailyGoalSheetState extends State<DailyGoalSheet> {
@@ -141,14 +144,17 @@ class _DailyGoalSheetState extends State<DailyGoalSheet> {
       ),
       SizedBox(height: gap),
       _GoalPreview(goal: goal, completed: widget.completedToday),
-      const SizedBox(height: 8),
-      Text(
-        dailyGoalHint(goal: goal, completed: widget.completedToday),
-        key: const ValueKey('daily-goal-hint'),
-        textAlign: TextAlign.center,
-        style: context.texts.labelSmall
-            .copyWith(color: done ? palette.good : palette.muted),
-      ),
+      if (dailyGoalHint(goal: goal, completed: widget.completedToday)
+          case final hint?) ...[
+        const SizedBox(height: 8),
+        Text(
+          hint,
+          key: const ValueKey('daily-goal-hint'),
+          textAlign: TextAlign.center,
+          style: context.texts.labelSmall
+              .copyWith(color: done ? palette.good : palette.muted),
+        ),
+      ],
     ];
     final choose = <Widget>[
       // 자주 쓰는 목표.
@@ -196,13 +202,11 @@ class _DailyGoalSheetState extends State<DailyGoalSheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // 제목 아래의 '하루에 몇 번 따라 말할까요?'는 뺐다(12-28).
+                    // 제목과 아래 큰 숫자('5 번 따라 말하기')가 같은 말을 한다.
                     Text(dailyGoalDialogTitle,
                         style: context.texts.titleLarge
                             .copyWith(color: palette.ink)),
-                    const SizedBox(height: 2),
-                    Text(dailyGoalDialogQuestion,
-                        style: context.texts.bodySmall
-                            .copyWith(color: palette.muted)),
                   ],
                 ),
               ),
