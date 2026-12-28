@@ -181,17 +181,22 @@ class _MostPracticedCardState extends State<MostPracticedCard> {
                               borderRadius: BorderRadius.circular(5),
                               child: SizedBox(
                                 height: 10,
-                                child: Row(children: [
-                                  if (item.practiced > 0)
-                                    Expanded(
-                                        flex: item.practiced,
-                                        child:
-                                            ColoredBox(color: practiceColor)),
-                                  if (item.listened > 0)
-                                    Expanded(
-                                        flex: item.listened,
-                                        child: ColoredBox(color: listenColor)),
-                                ]),
+                                // 색 칸은 자식이 없어 늘려 주지 않으면 높이가 0이다.
+                                child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      if (item.practiced > 0)
+                                        Expanded(
+                                            flex: item.practiced,
+                                            child: ColoredBox(
+                                                color: practiceColor)),
+                                      if (item.listened > 0)
+                                        Expanded(
+                                            flex: item.listened,
+                                            child:
+                                                ColoredBox(color: listenColor)),
+                                    ]),
                               ),
                             ),
                           ),

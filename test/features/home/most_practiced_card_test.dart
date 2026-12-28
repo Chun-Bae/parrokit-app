@@ -103,6 +103,15 @@ void main() {
               matching: find.byType(ClipRRect)))
           .width;
       expect(bar('Good morning'), closeTo(bar('Hello') / 2, 1));
+      // 폭만 맞고 높이가 0이라 화면에는 막대가 하나도 안 보였다(12-28).
+      final colors = find.descendant(
+          of: find.byKey(ValueKey('most-practiced-${_id('Hello')}')),
+          matching: find
+              .byWidgetPredicate((w) => w is ColoredBox && w.child == null));
+      final said = tester.getSize(colors.at(0));
+      final heard = tester.getSize(colors.at(1));
+      expect((said.height, heard.height), (10, 10));
+      expect(said.width, closeTo(heard.width * 3, 1));
       expect(find.bySemanticsLabel('Hello, 따라 말하기 3번, 듣기 1번'), findsOneWidget);
     });
 
