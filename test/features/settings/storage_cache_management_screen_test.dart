@@ -50,9 +50,13 @@ class _Clips extends ChangeNotifier implements ClipProvider {
   @override
   int cachedRemoteStorageUsedBytes = 5 * 1024 * 1024;
 
+  /// 목록 읽기가 끝나는 때를 테스트가 정하고 싶을 때.
+  Completer<void>? loadGate;
+
   @override
   Future<List<ClipItem>> fetchCachedRemoteClipItems() async {
     calls.add('fetch');
+    await loadGate?.future;
     if (loadFails) throw StateError('DB를 못 읽었다');
     return [...items];
   }
@@ -116,7 +120,7 @@ void main() {
 
   setUp(() => clips = _Clips());
 
-  Future<void> open(WidgetTester tester) async {
+  Future<void> open(WidgetTester tester, {bool settle = true}) async {
     tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -142,7 +146,11 @@ void main() {
         routerConfig: router,
       ),
     ));
-    await tester.pumpAndSettle();
+    if (settle) {
+      await tester.pumpAndSettle();
+    } else {
+      await tester.pump();
+    }
   }
 
   /// 목록에서 [index]번째 줄의 '기기에서 지우기' 단추(위에서부터 0).
@@ -163,19 +171,37 @@ void main() {
       expect(find.text('Google Drive'), findsOneWidget);
       expect(find.text(formatBytes(2 * 1024 * 1024)), findsOneWidget);
       expect(find.text(formatBytes(3 * 1024 * 1024)), findsOneWidget);
-      expect(find.text('2개'), findsOneWidget);
-      // 더보기와 같은 값(받아 둔 파일의 크기)을 쓴다(5차 363).
-      expect(find.text('받아 둔 용량: ${formatBytes(5 * 1024 * 1024)}'),
-          findsOneWidget);
+      // 더보기와 같은 값(받아 둔 파일의 크기)을 쓴다(5차 363). 개수와 용량은 한
+      // 줄에 적는다(12-28).
+      expect(find.text('2개 · ${formatBytes(5 * 1024 * 1024)}'), findsOneWidget);
+      // 지우기 설명은 '기기에서 지우기'를 누르면 뜨는 창이 한다.
+      expect(find.textContaining('원본은 그대로'), findsNothing);
+      expect(find.textContaining('여기 없어요'), findsNothing);
+      expect(find.textContaining('받아 둔 용량'), findsNothing);
       // 목록을 읽은 뒤 용량도 다시 잰다.
       expect(clips.calls, ['fetch', 'usage']);
+    });
+
+    // 처음 읽을 때 가운데 도는 표시 밑에 '목록을 다시 불러오는 중'이 같이 떴다.
+    // 처음인데 '다시'였고, 같은 것을 두 번 알렸다(12-28).
+    testWidgets('처음 읽는 동안에는 도는 표시만 있다', (tester) async {
+      clips.loadGate = Completer<void>();
+      await open(tester, settle: false);
+
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text('목록을 다시 불러오는 중'), findsNothing);
+
+      clips.loadGate!.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text(cachedEmptyTitle), findsOneWidget);
     });
 
     testWidgets('하나도 없으면 어떻게 하면 생기는지 적고 보관함으로 보낸다', (tester) async {
       await open(tester);
       expect(find.text(cachedEmptyTitle), findsOneWidget);
       expect(find.text(cachedEmptyBody), findsOneWidget);
-      expect(find.text('0개'), findsOneWidget);
+      expect(find.textContaining('0개 · '), findsOneWidget);
       expect(find.text('기기에서 지우기'), findsNothing);
 
       await tester.tap(find.byKey(const ValueKey('cached-empty-open-library')));
@@ -268,7 +294,7 @@ void main() {
       expect(clips.calls, ['clear 2', 'fetch', 'usage']);
       expect(find.text('공부 영상'), findsNothing);
       expect(find.text('여행 영상'), findsOneWidget);
-      expect(find.text('1개'), findsOneWidget);
+      expect(find.textContaining('1개 · '), findsOneWidget);
       expect(find.text('기기에서 지웠어요.'), findsOneWidget);
     });
 

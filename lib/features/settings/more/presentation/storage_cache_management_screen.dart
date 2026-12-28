@@ -177,53 +177,33 @@ class _StorageCacheManagementScreenState
     final usedBytes =
         context.watch<ClipProvider>().cachedRemoteStorageUsedBytes;
 
+    // 전에는 개수만 이 줄에 적고, 아래에 지우기 설명 두 문장("원본은 그대로 두고…
+    // 이 기기에만 있는 클립은 여기 없어요.")과 '받아 둔 용량: N'이 한 줄씩 더
+    // 있었다(12-28). 설명은 '기기에서 지우기'를 누르면 뜨는 창이 한다. 개수와
+    // 용량은 위 '아직 안 받은 영상' 칸과 같은 꼴로 한 줄에 적는다.
     return CardContainer(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: [
-          Row(
-            children: [
-              Icon(Icons.inventory_2_outlined, color: cs.primary, size: 18),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  // 화면 제목·더보기 칸과 같은 말로(5차 497). 들어올 때는
-                  // '받아 둔 영상'인데 맨 위 카드만 '파일'이라 불렀다.
-                  // 아래 설명문은 원본과 견주는 자리라 '받아 둔 파일' 그대로.
-                  cachedScreenTitle,
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
-                ),
-              ),
-              Text(
-                '${_items.length}개',
-                style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: cs.onSurfaceVariant,
-                    ),
-              ),
-            ],
-          ),
-          // 지울 것이 없는데 지우기 설명부터 하지 않는다(5차 451).
-          if (_items.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Text(
-              '원본은 그대로 두고, 기기에 받아 둔 파일만 지워요. '
-              '이 기기에만 있는 클립은 여기 없어요.',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: cs.onSurfaceVariant,
-                    height: 1.45,
+          Icon(Icons.inventory_2_outlined, color: cs.primary, size: 18),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              // 화면 제목·더보기 칸과 같은 말로(5차 497). 들어올 때는
+              // '받아 둔 영상'인데 맨 위 카드만 '파일'이라 불렀다.
+              cachedScreenTitle,
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
                   ),
             ),
-          ],
-          const SizedBox(height: 10),
+          ),
           Text(
             // '보관 용량'은 저장 용량 시트의 '보관한 영상'(이 기기에 둔 클립
             // 원본)과 헷갈렸다. 여기 숫자는 받아 둔 것만 센다(5차 497).
-            '받아 둔 용량: ${formatBytes(usedBytes)}',
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+            '${_items.length}개 · ${formatBytes(usedBytes)}',
+            key: const ValueKey('cached-summary'),
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
                   fontWeight: FontWeight.w700,
+                  color: cs.onSurfaceVariant,
                 ),
           ),
         ],
@@ -482,7 +462,9 @@ class _StorageCacheManagementScreenState
                     child: _buildItemCard(context, item),
                   ),
                 ),
-              if (_isRefreshing)
+              // 처음 읽을 때는 가운데 도는 표시가 있다. 그 밑에 '다시 불러오는 중'이
+              // 같이 떴다(처음인데 '다시'였다, 12-28).
+              if (_isRefreshing && !_isLoading)
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
                   child: Text(

@@ -29,12 +29,17 @@ void main() {
     expect(code, contains('context.go(AppRoutes.collectionPath)'));
     // 영상 이야기를 했으니 클립 탭으로 연다(단어 탭이 열리면 안 된다).
     // 탭 번호를 숫자로 적으면 순서가 바뀔 때 조용히 어긋난다(5차 467).
-    expect(code.replaceAll(RegExp(r'\s'), ''),
-        contains('CollectionShellScreen.openTab(CollectionShellScreen.clipTab)'));
+    expect(
+        code.replaceAll(RegExp(r'\s'), ''),
+        contains(
+            'CollectionShellScreen.openTab(CollectionShellScreen.clipTab)'));
   });
 
+  // 전에는 목록이 있을 때만 맨 위 카드에 지우기 설명을 적었다. 12-28부터는
+  // 그 설명이 지울지 묻는 창에만 있다.
   test('빈 화면에서는 지우기 설명을 먼저 하지 않는다', () {
-    expect(_code(), contains('if (_items.isNotEmpty)'));
+    expect(_code().contains('여기 없어요'), isFalse);
+    expect('받아 둔 파일만 지워요'.allMatches(_code()).length, 1);
   });
 
   test('지우기 실패 글을 이 화면만 따로 적지 않는다', () {

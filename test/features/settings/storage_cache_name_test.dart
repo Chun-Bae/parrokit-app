@@ -37,19 +37,22 @@ void main() {
     expect(screen.contains("'기기에 받아 둔 파일',"), isFalse);
   });
 
-  test('머리글이 무엇을 지우는지 말한다', () {
+  // 전에는 맨 위 카드도 같은 말을 했다. 지울지 묻는 창에만 둔다(12-28).
+  test('지울지 묻는 창이 무엇을 지우는지 말하고, 그 말은 한 번만 나온다', () {
     final screen = _code(_screenPath);
     // 설명문은 원본과 견주는 자리라 '받아 둔 파일'을 그대로 쓴다.
-    expect(screen, contains('기기에 받아 둔 파일만 지워요'));
-    expect(screen, contains('원본은 그대로'));
+    expect('기기에 받아 둔 파일만 지워요'.allMatches(screen).length, 1);
+    expect('원본은 그대로'.allMatches(screen).length, 1);
   });
 
   test("크기 줄이 '보관'이라 부르지 않는다", () {
     // 저장 용량 시트의 '보관한 영상'은 이 기기에 둔 클립 원본이라 다른
     // 것이다. 여기 숫자는 받아 둔 것만 센다(5차 497).
     final screen = _code(_screenPath);
-    expect(screen, contains('받아 둔 용량:'));
-    expect(screen.contains('보관 용량:'), isFalse);
+    // 12-28부터 이름표 없이 '2개 · 5.0 MB'로 적는다. 카드 제목이 '받아 둔 영상'이다.
+    expect(
+        screen, contains(r"'${_items.length}개 · ${formatBytes(usedBytes)}'"));
+    expect(screen.contains('보관 용량'), isFalse);
 
     final sheet = _code('lib/features/settings/more/presentation/'
         'sections/remote_storage_section.dart');
