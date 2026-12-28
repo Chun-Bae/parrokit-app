@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/core/content/default_conversation_sentences.dart';
 import 'package:parrokit/core/content/my_sentence_store.dart';
 import 'package:parrokit/core/content/my_word_store.dart';
 import 'package:parrokit/core/content/sentence_activity_store.dart';
@@ -359,6 +360,41 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(ttsNotReadyHint, isNotEmpty);
   });
+
+  // 맨 위에 '영어 · 내 문장'이라 적고, 밑에 내 사진과 이름을 또 적었다(12-28).
+  for (final (who, authorId, shown) in [
+    ('내가 쓴', 'me', findsNothing),
+    ('남의 것을 저장한', 'mina', findsOneWidget),
+  ]) {
+    testWidgets('$who 문장 상세의 이름 줄', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showSentenceDetails(context,
+                  accountId: 'me',
+                  sentence: DefaultConversationSentence(
+                    id: 'my-1',
+                    language: '영어',
+                    text: 'How are you?',
+                    translation: '어떻게 지내요?',
+                    pronunciation: '',
+                    topic: '일상',
+                    author: '앵무',
+                    authorId: authorId,
+                  )),
+              child: const Text('열기'),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('열기'));
+      await tester.pumpAndSettle();
+      expect(find.text('How are you?'), findsWidgets);
+      expect(find.byKey(const ValueKey('sentence-author')), shown);
+      expect(find.text('앵무'), shown);
+    });
+  }
 
   testWidgets('문장 상세에 닉네임이 보이고 좋아요가 저장된다', (tester) async {
     await MySentenceStore.add('guest',

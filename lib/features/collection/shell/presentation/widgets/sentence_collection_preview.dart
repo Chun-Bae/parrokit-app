@@ -3453,7 +3453,12 @@ class _SentenceDetailSheetState extends State<_SentenceDetailSheet>
                   const SizedBox(height: 20),
                   memoField(),
                 ],
-                if (widget.sentence.author.isNotEmpty || canReportShared) ...[
+                // 내 문장에는 내 이름을 다시 적지 않는다. 맨 위에 '내 문장'이라고
+                // 적혀 있다(12-28).
+                if (widget.sentence.author.isNotEmpty &&
+                        (widget.shared?.authorId ?? widget.sentence.authorId) !=
+                            widget.accountId ||
+                    canReportShared) ...[
                   const SizedBox(height: 12),
                   Row(
                     key: const ValueKey('sentence-author'),
