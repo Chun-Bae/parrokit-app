@@ -727,6 +727,24 @@ void main() {
     expect(find.textContaining('공개되지 않아요'), findsNothing);
     expect(find.byKey(const ValueKey('private-section')), findsOneWidget);
     expect(find.text('듣기'), findsOneWidget);
+    // 따라 말한 적이 없으면 '0회 따라 말하기' 칸만 둔다. 전에는 그 아래에
+    // '아직 따라 말해 보지 않았어요'라고 한 번 더 적었다(12-28).
+    expect(find.textContaining('아직 따라 말해'), findsNothing);
+    expect(find.textContaining('마지막 연습'), findsNothing);
+  });
+
+  testWidgets('따라 말한 적이 있으면 마지막 연습 날을 적는다', (tester) async {
+    await seedSentences();
+    await SentenceActivityStore.incrementPractice(
+        'guest', seedId('Hello there!'),
+        score: 0.5);
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('내 문장'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hello there!'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('마지막 연습'), findsOneWidget);
   });
 
   testWidgets('친밀도 최고 단계 문장 카드만 금색 테두리가 된다', (tester) async {

@@ -3565,12 +3565,15 @@ class _SentenceDetailSheetState extends State<_SentenceDetailSheet>
                     ],
                   ),
                   const SizedBox(height: 14),
-                  _HistoryLine(
-                    icon: Icons.history_rounded,
-                    text: activity.lastPracticedAt == null
-                        ? '아직 따라 말해 보지 않았어요'
-                        : '마지막 연습 ${relativeDayLabel(DateTime.now(), activity.lastPracticedAt!)}',
-                  ),
+                  // 따라 말한 적이 없으면 이 줄을 두지 않는다. 전에는 '아직 따라 말해
+                  // 보지 않았어요'라고 적었는데, 바로 위 칸의 '0회 따라 말하기'가 같은
+                  // 말이다(12-28).
+                  if (activity.lastPracticedAt != null)
+                    _HistoryLine(
+                      icon: Icons.history_rounded,
+                      text:
+                          '마지막 연습 ${relativeDayLabel(DateTime.now(), activity.lastPracticedAt!)}',
+                    ),
                   if (widget.sentence.addedAt != null)
                     _HistoryLine(
                       icon: Icons.bookmark_added_outlined,
