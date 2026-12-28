@@ -280,8 +280,6 @@ class ClipProvider extends ChangeNotifier with ClipTagMixin, ClipActionMixin {
   int cachedRemoteClipCount = 0;
   int? cloudStorageQuotaBytes;
   bool hasGoogleDriveLinked = false;
-  bool _isCollectionMenuOpen = false;
-  final Set<int> _selectedClipIds = <int>{};
   bool _isGoogleDriveLinking = false;
   String _googleDriveLinkMessage = '';
   String? _googleDriveLinkError;
@@ -472,10 +470,6 @@ class ClipProvider extends ChangeNotifier with ClipTagMixin, ClipActionMixin {
   String? get googleDriveLinkError => _googleDriveLinkError;
   bool get shouldShowGoogleDriveLinkBanner =>
       _isGoogleDriveLinking || _googleDriveLinkError != null;
-  bool get isCollectionMenuOpen => _isCollectionMenuOpen;
-  bool get hasSelectedClips => _selectedClipIds.isNotEmpty;
-  Set<int> get selectedClipIds => Set.unmodifiable(_selectedClipIds);
-  bool isClipSelected(int clipId) => _selectedClipIds.contains(clipId);
   bool get isStorageTransferRunning => _isStorageTransferRunning;
   bool get storageTransferSucceeded => _storageTransferSucceeded;
   int get storageTransferProgress => _storageTransferProgress;
@@ -495,13 +489,6 @@ class ClipProvider extends ChangeNotifier with ClipTagMixin, ClipActionMixin {
   void dismissStorageTransferError() {
     if (_storageTransferError == null) return;
     _storageTransferError = null;
-    notifyListeners();
-  }
-
-  void selectAllVisibleClips() {
-    for (final item in clipItems) {
-      _selectedClipIds.add(item.clip.id);
-    }
     notifyListeners();
   }
 
@@ -650,6 +637,9 @@ class ClipProvider extends ChangeNotifier with ClipTagMixin, ClipActionMixin {
   /// 선택한 여러 클립을 한 번에 삭제합니다. 개별 [deleteClipById]가 각자
   /// 오버레이를 열고 닫으면 여러 개일 때 화면이 깜빡이므로, 여기서는
   /// 저장소를 직접 호출해 하나의 오버레이 안에서 진행 개수를 보여줍니다.
+  ///
+  /// 저장소가 못 지운 것(인터넷이 끊겨 서버 것을 못 지움 등)은 세어서 알린다.
+  /// 전에는 그것도 지운 것으로 세어 '모두 지웠어요'라고 했다.
   Future<void> deleteClipsById(List<int> clipIds) async {
     if (clipIds.isEmpty || _isStorageTransferRunning) return;
 
@@ -658,18 +648,26 @@ class ClipProvider extends ChangeNotifier with ClipTagMixin, ClipActionMixin {
 
     try {
       var progress = 0;
+      var failed = 0;
       for (final clipId in clipIds) {
-        await _clipRepository.deleteClipById(clipId);
+        if (!await _clipRepository.deleteClipById(clipId)) failed++;
         progress++;
-        updateStorageTransfer(progress, '$progress/$total개 지웠어요');
+        updateStorageTransfer(progress, '${progress - failed}/$total개 지웠어요');
       }
 
       if (selectedCollectionId != null) {
         await selectCollection(selectedCollectionId);
       } else {
-        await refreshStorageUsage();
+        // 용량을 못 읽었다고 다 지운 것을 '문제가 생겼어요'라고 하지 않는다.
+        _refreshStorageUsageInBackground();
       }
-      endStorageTransfer(message: '$total개 클립을 모두 지웠어요');
+      if (failed == 0) {
+        endStorageTransfer(message: '$total개 클립을 모두 지웠어요');
+      } else {
+        _failStorageTransfer(failed == total
+            ? deleteFailedShortMessage
+            : '${total - failed}개를 지웠고, $failed개는 지우지 못했어요.');
+      }
       await _refreshCollectionsInBackground();
     } catch (e, st) {
       AppLogger.e(
@@ -679,6 +677,12 @@ class ClipProvider extends ChangeNotifier with ClipTagMixin, ClipActionMixin {
       );
       _failStorageTransfer(deleteInterruptedMessage);
     }
+  }
+
+  /// 클립들의 폴더만 바꾼다. [folders]는 클립 id와 넣을 폴더 경로다.
+  Future<void> moveClipsToFolders(Map<int, String?> folders) async {
+    await _clipRepository.moveToFolders(folders);
+    notifyListeners();
   }
 
   Future<bool> connectGoogleDrive() async {
@@ -759,35 +763,11 @@ class ClipProvider extends ChangeNotifier with ClipTagMixin, ClipActionMixin {
     }
   }
 
-  void toggleCollectionMenu() {
-    if (_isCollectionMenuOpen) {
-      closeCollectionMenu();
-    } else {
-      openCollectionMenu();
-    }
-  }
-
-  void openCollectionMenu() {
-    if (_isCollectionMenuOpen) return;
-    _isCollectionMenuOpen = true;
-    _selectedClipIds.clear();
-    notifyListeners();
-  }
-
-  void closeCollectionMenu() {
-    if (!_isCollectionMenuOpen) return;
-    _isCollectionMenuOpen = false;
-    _selectedClipIds.clear();
-    notifyListeners();
-  }
-
   /// 계정 전환(로그아웃) 시 이전 세션에서 멈춰있을 수 있는 선택/진행 상태를
   /// 강제로 초기화합니다. 특정 작업이 완료 신호 없이 끊기면(네트워크 끊김 등)
-  /// 선택 모드나 전체 화면 오버레이가 남아 다음 계정 세션까지 화면이
+  /// 전체 화면 오버레이가 남아 다음 계정 세션까지 화면이
   /// 반응하지 않는 것처럼 보일 수 있어, 로그아웃 시점에 안전하게 리셋합니다.
   void resetTransientUiState() {
-    _isCollectionMenuOpen = false;
-    _selectedClipIds.clear();
     _isStorageTransferRunning = false;
     _storageTransferSucceeded = false;
     _storageTransferProgress = 0;
@@ -798,21 +778,6 @@ class ClipProvider extends ChangeNotifier with ClipTagMixin, ClipActionMixin {
     _isGoogleDriveLinking = false;
     _googleDriveLinkMessage = '';
     _googleDriveLinkError = null;
-    notifyListeners();
-  }
-
-  void toggleClipSelection(int clipId) {
-    if (_selectedClipIds.contains(clipId)) {
-      _selectedClipIds.remove(clipId);
-    } else {
-      _selectedClipIds.add(clipId);
-    }
-    notifyListeners();
-  }
-
-  void clearClipSelection() {
-    if (_selectedClipIds.isEmpty) return;
-    _selectedClipIds.clear();
     notifyListeners();
   }
 
@@ -936,8 +901,6 @@ class ClipProvider extends ChangeNotifier with ClipTagMixin, ClipActionMixin {
         done: progress,
         total: total,
       ));
-    } finally {
-      closeCollectionMenu();
     }
     return progress;
   }
@@ -1098,7 +1061,6 @@ class ClipProvider extends ChangeNotifier with ClipTagMixin, ClipActionMixin {
   @override
   Future<void> loadGroups() async {
     groups = await _groupRepository.getAllGroups(_activeStorageMode);
-    closeCollectionMenu();
 
     // 초기화
     selectedGroupId = null;
@@ -1115,7 +1077,6 @@ class ClipProvider extends ChangeNotifier with ClipTagMixin, ClipActionMixin {
   /// id가 null이면 소속 그룹이 없는 최상위 컬렉션을 불러옵니다.
   @override
   Future<void> selectGroup(int? id) async {
-    closeCollectionMenu();
     selectedGroupId = id;
     selectedCollectionId = null;
     clips = [];
@@ -1276,7 +1237,6 @@ class ClipProvider extends ChangeNotifier with ClipTagMixin, ClipActionMixin {
 
   /// 그룹으로 돌아감 (선택한 컬렉션 해제)
   void backToCollections() {
-    closeCollectionMenu();
     selectedCollectionId = null;
     clips = [];
     clipItems = [];
@@ -1286,7 +1246,6 @@ class ClipProvider extends ChangeNotifier with ClipTagMixin, ClipActionMixin {
 
   /// 라이브러리 루트(그룹 목록)로 돌아감
   void backToGroups() {
-    closeCollectionMenu();
     selectedGroupId = null;
     selectedCollectionId = null;
     collections = [];

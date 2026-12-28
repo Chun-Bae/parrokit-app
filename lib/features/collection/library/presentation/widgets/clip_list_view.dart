@@ -2,10 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:parrokit/features/collection/library/presentation/widgets/clip_backup_action.dart';
+import 'clip_delete_dialog.dart';
 import 'clip_storage_chip.dart';
-import 'package:parrokit/core/shared/theme/app_spacing.dart';
 import 'package:go_router/go_router.dart';
-import 'package:parrokit/data/local/app_database.dart' show Tag;
 import 'package:parrokit/data/models/clip_item.dart';
 import 'package:parrokit/core/app/router/app_router.dart';
 import 'package:parrokit/core/state/provider/clip_provider.dart';
@@ -13,7 +12,6 @@ import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/features/collection/library/presentation/providers/tag_filter_provider.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
-import 'package:parrokit/core/shared/utils/action_failed_text.dart';
 import 'package:provider/provider.dart';
 import 'episode_thumbnail.dart';
 import 'lazy_clip_thumbnail.dart';
@@ -28,9 +26,6 @@ class ClipListView extends StatelessWidget {
     super.key,
     required this.items,
     required this.onOpen,
-    this.selectionMode = false,
-    this.selectedClipIds = const <int>{},
-    this.onToggleSelection,
     this.resolveThumb,
     this.showHeader = true,
     this.showStorage = true,
@@ -54,9 +49,6 @@ class ClipListView extends StatelessWidget {
 
   final List<ClipItem> items;
   final ValueChanged<ClipItem> onOpen;
-  final bool selectionMode;
-  final Set<int> selectedClipIds;
-  final ValueChanged<ClipItem>? onToggleSelection;
   final ImageProvider<Object>? Function(ClipItem item)? resolveThumb;
 
   Future<void> _refreshClipListAfterStorageChange(
@@ -130,78 +122,10 @@ class ClipListView extends StatelessWidget {
 
   Future<void> _confirmDeleteClip(BuildContext context, ClipItem item) async {
     final folder = folderGoneWith?.call(item);
-    final backedUp = isBackedUp(item.clip.storageMode);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadius.lg)),
-        title: Text(
-          '클립을 지울까요?',
-          style: Theme.of(dialogContext)
-              .textTheme
-              .titleMedium
-              ?.copyWith(fontWeight: FontWeight.bold),
-        ),
-        // 되돌릴 수 없는 것인데 전에는 '지울까요?'와 제목뿐이라, 영상까지
-        // 사라지는지 알 수 없었다(12-26).
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                item.clip.title,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(dialogContext).textTheme.bodyMedium?.copyWith(
-                      color: context.tokens.textPrimary,
-                      fontWeight: FontWeight.w700,
-                    ),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              Text(
-                [
-                  backedUp
-                      ? '서버에 백업한 것까지 영상과 자막이 모두 사라져요.'
-                      : '영상과 자막이 함께 사라져요.',
-                  if (folder != null) "'$folder' 폴더도 비어서 함께 사라져요.",
-                  cannotUndoMessage,
-                ].join('\n'),
-                style: Theme.of(dialogContext).textTheme.bodyMedium?.copyWith(
-                      color: context.tokens.textPrimary,
-                    ),
-              ),
-            ],
-          ),
-        ),
-        actionsPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            style: TextButton.styleFrom(
-              foregroundColor: context.tokens.textSecondary,
-              textStyle: const TextStyle(fontWeight: FontWeight.w600),
-            ),
-            child: const Text('취소'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            style: FilledButton.styleFrom(
-              backgroundColor: context.tokens.danger,
-              padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.lg, vertical: AppSpacing.md),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppRadius.md),
-              ),
-            ),
-            child: const Text('지우기'),
-          ),
-        ],
-      ),
-    );
+    final ok = await confirmDeleteClips(context, [item],
+        foldersGone: [if (folder != null) folder]);
 
-    if (ok == true) {
+    if (ok) {
       if (!context.mounted) return;
       final ok2 =
           await context.read<ClipProvider>().deleteClipById(item.clip.id);
@@ -280,255 +204,147 @@ class ClipListView extends StatelessWidget {
             return _FadeSlideIn(
               index: i,
               version: tick, // 태그 결과 바뀔 때만 애니 시작
-              child: selectionMode
-                  ? _SelectableClipTile(
-                      imageProvider: thumbProvider,
-                      duration: dur,
-                      title: clip.title,
-                      storageChip: storageChip,
-                      tags: item.tags,
-                      selected: selectedClipIds.contains(clip.id),
-                      onTap: onToggleSelection == null
-                          ? null
-                          : () => onToggleSelection!(item),
+              child: SwipeActionTile(
+                key: swipeKey,
+                // 칸 수 × 공통 너비(문장·단어 목록과 같은 치수). 300이면
+                // 줄을 거의 다 덮어 어떤 클립을 다루는지 안 보였고,
+                // 그 안에 삭제가 있었다(5차).
+                actionWidth: swipeActionSlotWidth * 3,
+                actions: [
+                  _buildSwipeAction(
+                    color: context.tokens.info,
+                    icon: Icons.edit_rounded,
+                    label: '편집',
+                    onTap: () async {
+                      final clipProvider = context.read<ClipProvider>();
+                      // 보던 콜렉션 이름. 고른 것이 없거나 목록에 없으면 null.
+                      final collectionName = clipProvider.collections
+                          .where(
+                              (c) => c.id == clipProvider.selectedCollectionId)
+                          .firstOrNull
+                          ?.name;
+                      final ok = await context.push<bool>(
+                        AppRoutes.clipsEditPathOf(clip.id,
+                            collectionName: collectionName),
+                      );
+                      if (ok == true && context.mounted) {
+                        clipProvider.backToCollections();
+                        clipProvider.loadCollections();
+                      }
+                    },
+                  ),
+                  if (item.onDevice)
+                    _buildSwipeAction(
+                      color: context.tokens.warning,
+                      icon: Icons.backup_rounded,
+                      // 위치를 고르는 것이 아니라 하는 일을 적는다(5차).
+                      label: '백업',
+                      onTap: () => _backUpClip(
+                        context,
+                        item,
+                        onApplied: () => swipeKey.currentState?.close(),
+                      ),
                     )
-                  : SwipeActionTile(
-                      key: swipeKey,
-                      // 칸 수 × 공통 너비(문장·단어 목록과 같은 치수). 300이면
-                      // 줄을 거의 다 덮어 어떤 클립을 다루는지 안 보였고,
-                      // 그 안에 삭제가 있었다(5차).
-                      actionWidth: swipeActionSlotWidth * 3,
-                      actions: [
-                        _buildSwipeAction(
-                          color: context.tokens.info,
-                          icon: Icons.edit_rounded,
-                          label: '편집',
-                          onTap: () async {
-                            final clipProvider = context.read<ClipProvider>();
-                            // 보던 콜렉션 이름. 고른 것이 없거나 목록에 없으면 null.
-                            final collectionName = clipProvider.collections
-                                .where((c) =>
-                                    c.id == clipProvider.selectedCollectionId)
-                                .firstOrNull
-                                ?.name;
-                            final ok = await context.push<bool>(
-                              AppRoutes.clipsEditPathOf(clip.id,
-                                  collectionName: collectionName),
-                            );
-                            if (ok == true && context.mounted) {
-                              clipProvider.backToCollections();
-                              clipProvider.loadCollections();
-                            }
-                          },
-                        ),
-                        if (item.onDevice)
-                          _buildSwipeAction(
-                            color: context.tokens.warning,
-                            icon: Icons.backup_rounded,
-                            // 위치를 고르는 것이 아니라 하는 일을 적는다(5차).
-                            label: '백업',
-                            onTap: () => _backUpClip(
-                              context,
-                              item,
-                              onApplied: () => swipeKey.currentState?.close(),
-                            ),
-                          )
-                        else
-                          _buildSwipeAction(
-                            color: context.tokens.warning,
-                            icon: Icons.download_rounded,
-                            label: '받기',
-                            onTap: () {
-                              swipeKey.currentState?.close();
-                              showToast('영상을 받고 있어요.');
-                              unawaited(context
-                                  .read<ClipProvider>()
-                                  .keepOnDevice([clip.id]));
-                            },
-                          ),
-                        _buildSwipeAction(
-                          color: context.tokens.danger,
-                          icon: Icons.delete_rounded,
-                          label: '지우기',
-                          onTap: () => _confirmDeleteClip(context, item),
-                        ),
-                      ],
-                      child: InkWell(
-                        onTap: () {
-                          // 열린 줄은 닫기만 한다(문장·단어 목록과 같다).
-                          if (swipeKey.currentState?.isOpen ?? false) {
-                            swipeKey.currentState?.close();
-                            return;
-                          }
-                          onOpen(item);
-                        },
-                        child: Semantics(
-                            button: true,
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(12, 8, 0, 8),
-                              child: Row(
+                  else
+                    _buildSwipeAction(
+                      color: context.tokens.warning,
+                      icon: Icons.download_rounded,
+                      label: '받기',
+                      onTap: () {
+                        swipeKey.currentState?.close();
+                        showToast('영상을 받고 있어요.');
+                        unawaited(context
+                            .read<ClipProvider>()
+                            .keepOnDevice([clip.id]));
+                      },
+                    ),
+                  _buildSwipeAction(
+                    color: context.tokens.danger,
+                    icon: Icons.delete_rounded,
+                    label: '지우기',
+                    onTap: () => _confirmDeleteClip(context, item),
+                  ),
+                ],
+                child: InkWell(
+                  onTap: () {
+                    // 열린 줄은 닫기만 한다(문장·단어 목록과 같다).
+                    if (swipeKey.currentState?.isOpen ?? false) {
+                      swipeKey.currentState?.close();
+                      return;
+                    }
+                    onOpen(item);
+                  },
+                  child: Semantics(
+                      button: true,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 8, 0, 8),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (thumbProvider != null)
+                              EpisodeThumbnail(
+                                  imageProvider: thumbProvider, duration: dur)
+                            else
+                              LazyClipThumbnail(clip: clip, duration: dur),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  if (thumbProvider != null)
-                                    EpisodeThumbnail(
-                                        imageProvider: thumbProvider,
-                                        duration: dur)
-                                  else
-                                    LazyClipThumbnail(
-                                        clip: clip, duration: dur),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          clip.title,
-                                          // 한 줄이면 앞이 같은 제목('… 1화',
-                                          // '… 2화')을 가릴 수 없다.
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: Theme.of(ctx)
-                                              .textTheme
-                                              .titleMedium
-                                              ?.copyWith(
-                                                  fontWeight: FontWeight.w800),
-                                        ),
-                                        const SizedBox(height: 6),
-                                        Wrap(
-                                          spacing: 6,
-                                          runSpacing: 4,
-                                          children: [
-                                            if (storageChip != null)
-                                              storageChip,
-                                            ...tagMiniChips(ctx, [
-                                              for (final t in item.tags) t.name
-                                            ]),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
+                                  Text(
+                                    clip.title,
+                                    // 한 줄이면 앞이 같은 제목('… 1화',
+                                    // '… 2화')을 가릴 수 없다.
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(ctx)
+                                        .textTheme
+                                        .titleMedium
+                                        ?.copyWith(fontWeight: FontWeight.w800),
                                   ),
-                                  // 백업과 지우기는 줄을 옆으로 밀어야만 나왔다.
-                                  // 밀기 어려운 사람도 누르면 열린다(손님 눈 목록
-                                  // 32 '으2', 12-26).
-                                  IconButton(
-                                    key: ValueKey('clip-actions-${clip.id}'),
-                                    tooltip: '클립 메뉴',
-                                    icon: const Icon(Icons.more_vert_rounded),
-                                    color: Theme.of(ctx)
-                                        .colorScheme
-                                        .onSurfaceVariant,
-                                    onPressed: () {
-                                      final row = swipeKey.currentState;
-                                      if (row == null) return;
-                                      row.isOpen ? row.close() : row.open();
-                                    },
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 4,
+                                    children: [
+                                      if (storageChip != null) storageChip,
+                                      ...tagMiniChips(ctx,
+                                          [for (final t in item.tags) t.name]),
+                                    ],
                                   ),
                                 ],
                               ),
-                            )),
-                      ),
-                    ),
+                            ),
+                            // 백업과 지우기는 줄을 옆으로 밀어야만 나왔다.
+                            // 밀기 어려운 사람도 누르면 열린다(손님 눈 목록
+                            // 32 '으2', 12-26).
+                            IconButton(
+                              key: ValueKey('clip-actions-${clip.id}'),
+                              tooltip: '클립 메뉴',
+                              icon: const Icon(Icons.more_vert_rounded),
+                              color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                              onPressed: () {
+                                final row = swipeKey.currentState;
+                                if (row == null) return;
+                                row.isOpen ? row.close() : row.open();
+                              },
+                            ),
+                          ],
+                        ),
+                      )),
+                ),
+              ),
             );
           },
-          separatorBuilder: selectionMode
-              ? (_, __) => const SizedBox.shrink()
-              : (ctx, __) => Divider(
-                    height: 1,
-                    color: Theme.of(ctx)
-                        .colorScheme
-                        .outlineVariant
-                        .withValues(alpha: 0.6),
-                  ),
+          separatorBuilder: (ctx, __) => Divider(
+            height: 1,
+            color:
+                Theme.of(ctx).colorScheme.outlineVariant.withValues(alpha: 0.6),
+          ),
         ),
 
       const SliverToBoxAdapter(child: SizedBox(height: 24)),
     ];
-  }
-}
-
-class _SelectableClipTile extends StatelessWidget {
-  const _SelectableClipTile({
-    required this.imageProvider,
-    required this.duration,
-    required this.title,
-    required this.storageChip,
-    required this.tags,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final ImageProvider<Object>? imageProvider;
-  final String duration;
-  final String title;
-  final Widget? storageChip;
-  final List<Tag> tags;
-  final bool selected;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final toggleSelection = onTap;
-    final selectedColor = cs.primaryContainer.withValues(alpha: 0.65);
-
-    return Material(
-      color: selected ? selectedColor : cs.surface,
-      child: Semantics(
-          button: true,
-          selected: selected,
-          child: InkWell(
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Checkbox(
-                    value: selected,
-                    onChanged: toggleSelection == null
-                        ? null
-                        : (_) => toggleSelection(),
-                  ),
-                  const SizedBox(width: 2),
-                  EpisodeThumbnail(
-                      imageProvider: imageProvider, duration: duration),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: 2),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            children: [
-                              if (storageChip != null) storageChip!,
-                              ...tagMiniChips(
-                                  context, [for (final t in tags) t.name]),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          )),
-    );
   }
 }
 

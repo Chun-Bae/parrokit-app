@@ -144,24 +144,20 @@ void main() {
   });
 
   group('여러 개 옮기기', () {
-    test('모두 옮기면 그 수를 돌려주고, 메뉴를 닫고, 완료 글', () async {
+    test('모두 옮기면 그 수를 돌려주고, 완료 글', () async {
       final a = await addClip('a');
       final b = await addClip('b');
-      p.openCollectionMenu();
       expect(await p.moveClipsToStorage([a, b], _local), 2);
       expect(p.storageTransferProgress, 2);
       expect(p.storageTransferMessage, '2개 클립을 모두 옮겼어요');
-      expect(p.isCollectionMenuOpen, isFalse);
     });
 
     test('중간에 멈추면 그때까지 수와 몇 개까지 갔는지 적는다', () async {
       final a = await addClip('a');
       final s = await addClip('s', mode: _server);
       final c = await addClip('c');
-      p.openCollectionMenu();
       expect(await p.moveClipsToStorage([a, s, c], _local), 1);
       expect(p.storageTransferError, '1/3개까지 옮겼어요. $moveInterruptedMessage');
-      expect(p.isCollectionMenuOpen, isFalse, reason: '실패해도 메뉴는 닫는다');
     });
 
     test('첫 개에서 멈추면 까닭만 적는다', () async {
@@ -204,12 +200,17 @@ void main() {
       expect(p.storageTransferMessage, '2개 클립을 모두 지웠어요');
     });
 
-    test('지금 동작(결함 후보): 저장소가 못 지워도(false) 지운 것으로 센다', () async {
+    // 전에는 못 지운 것도 세어 '2개 클립을 모두 지웠어요'라고 했다(12-29).
+    test('못 지운 것이 있으면 몇 개인지 말한다', () async {
       final a = await addClip('a');
       await p.deleteClipsById([a, 999]);
       expect(await clipCount(), 0);
-      expect(p.storageTransferError, isNull);
-      expect(p.storageTransferMessage, '2개 클립을 모두 지웠어요');
+      expect(p.storageTransferError, '1개를 지웠고, 1개는 지우지 못했어요.');
+      expect(p.storageTransferSucceeded, isFalse);
+
+      p.resetTransientUiState();
+      await p.deleteClipsById([998, 999]);
+      expect(p.storageTransferError, deleteFailedShortMessage);
     });
 
     test('빈 목록이면 아무것도 안 한다', () async {

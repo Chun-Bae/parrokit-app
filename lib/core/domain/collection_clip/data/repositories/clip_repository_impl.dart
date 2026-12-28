@@ -360,6 +360,33 @@ class ClipRepositoryImpl implements ClipRepository {
     // '새 폴더'로도 만들 수 있고, 폴더 메뉴에서 직접 지운다.
   }
 
+  @override
+  Future<void> moveToFolders(Map<int, String?> folders) async {
+    final sends = <Clip, Map<String, Object>>{};
+    await db.transaction(() async {
+      for (final MapEntry(key: clipId, value: folder) in folders.entries) {
+        final clip = await (db.select(db.clips)
+              ..where((c) => c.id.equals(clipId)))
+            .getSingleOrNull();
+        if (clip == null) continue;
+        final onServer =
+            clip.storageMode == ClipStorageConstants.storageModeServer;
+        final before = onServer ? await ClipContent.onDevice(db, clipId) : null;
+        final collectionId = await _collectionIdFor(folder, clip.storageMode);
+        await (db.update(db.clips)..where((c) => c.id.equals(clipId)))
+            .write(ClipsCompanion(collectionId: Value(collectionId)));
+        if (before == null) continue;
+        final after = await ClipContent.onDevice(db, clipId);
+        if (after != null) sends[clip] = after.changesFrom(before);
+      }
+    });
+    // 한꺼번에 보낸다. 하나씩 기다리면 인터넷이 없을 때 클립 수만큼 멈춘다.
+    await Future.wait([
+      for (final MapEntry(key: clip, value: changes) in sends.entries)
+        _sendToServer(clip, changes),
+    ]);
+  }
+
   /// 고친 칸을 서버의 클립 문서에도 적는다. 인터넷이 없으면 이어질 때 올라간다.
   ///
   /// 못 적어도 고치기는 이미 끝났으니 던지지 않는다. 다음에 서버 목록을 받을 때

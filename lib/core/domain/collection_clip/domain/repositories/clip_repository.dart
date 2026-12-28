@@ -46,6 +46,10 @@ abstract class ClipRepository {
     String? storageMode,
   });
 
+  /// 클립들의 폴더만 바꾼다. [folders]는 클립 id와 넣을 폴더 이름이고, null이면
+  /// 폴더에서 뺀다.
+  Future<void> moveToFolders(Map<int, String?> folders);
+
   /// 컬렉션에 속한(현재 보이는) 클립 목록 조회. collectionId가 null이면
   /// 컬렉션 미지정 클립을 반환합니다.
   Future<List<Clip>> getVisibleClipsForCollection(int? collectionId);

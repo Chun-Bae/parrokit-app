@@ -343,31 +343,7 @@ void main() {
     });
   });
 
-  group('선택·메뉴·덮개', () {
-    test('메뉴를 열고 닫을 때 고른 클립을 비운다', () async {
-      p.toggleClipSelection(1);
-      p.toggleCollectionMenu();
-      expect(p.isCollectionMenuOpen, isTrue);
-      expect(p.hasSelectedClips, isFalse);
-      p.toggleClipSelection(2);
-      p.toggleClipSelection(3);
-      p.toggleClipSelection(3);
-      expect(p.selectedClipIds, {2});
-      p.toggleCollectionMenu();
-      expect(p.isCollectionMenuOpen, isFalse);
-      expect(p.hasSelectedClips, isFalse);
-    });
-
-    test('보이는 클립 모두 고르기', () async {
-      await addClip('a');
-      await addClip('b');
-      await p.selectCollection(null);
-      p.selectAllVisibleClips();
-      expect(p.selectedClipIds, {for (final i in p.clipItems) i.clip.id});
-      p.clearClipSelection();
-      expect(p.hasSelectedClips, isFalse);
-    });
-
+  group('덮개', () {
     test('덮개: 시작·진행·끝(0.7초 뒤 닫힘)', () {
       fakeAsync((async) {
         p.startStorageTransfer(3, '옮기는 중');
@@ -393,13 +369,9 @@ void main() {
       expect(p.storageTransferTotal, 4);
     });
 
-    test('계정 전환 초기화는 메뉴·선택·덮개·드라이브 연결 표시를 모두 끈다', () {
-      p.openCollectionMenu();
-      p.toggleClipSelection(1);
+    test('계정 전환 초기화는 덮개·드라이브 연결 표시를 모두 끈다', () {
       p.startStorageTransfer(2, '옮기는 중');
       p.resetTransientUiState();
-      expect(p.isCollectionMenuOpen, isFalse);
-      expect(p.hasSelectedClips, isFalse);
       expect(p.shouldShowStorageTransferOverlay, isFalse);
       expect(p.shouldShowGoogleDriveLinkBanner, isFalse);
       expect(p.storageTransferTotal, 0);

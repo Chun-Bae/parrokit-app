@@ -28,6 +28,7 @@ class PickDeleteItem {
     this.detail = '',
     this.addedAt,
     this.shared = false,
+    this.picture,
   });
 
   final String id;
@@ -37,6 +38,9 @@ class PickDeleteItem {
 
   /// 지금 둘러보기에 공유 중인 문장인지.
   final bool shared;
+
+  /// 줄 오른쪽에 보일 그림(클립 표지).
+  final Widget? picture;
 }
 
 /// 여러 개를 골라 한 번에 지운다(손님 눈 목록 36 '데2', 12-26).
@@ -114,6 +118,36 @@ Future<void> showPickTopicSheet(
   );
 }
 
+/// 여러 개를 고르기만 한다. 고른 것으로 무엇을 할지는 부른 쪽이 정한다. 클립은
+/// 지우면 되돌릴 수 없고 폴더를 고르는 창이 이어져서, 문장·단어와 끝이 다르다.
+///
+/// [title]은 창 이름, [go]는 고른 수를 받아 단추에 적을 말이다. [confirm]은 단추를
+/// 누른 뒤 이 창 위에서 묻거나 더 고르게 하고, false면 고른 것을 둔 채 머문다.
+Future<Set<String>?> showPickSheet(
+  BuildContext context, {
+  required String noun,
+  required String title,
+  required String Function(int count) go,
+  required List<PickDeleteItem> items,
+  required Future<bool> Function(BuildContext context, Set<String> ids) confirm,
+  bool danger = false,
+}) =>
+    showAppSheet<Set<String>>(
+      context: context,
+      builder: (_) => _PickDeleteSheet(
+        noun: noun,
+        items: items,
+        only: (title: title, go: go, danger: danger, confirm: confirm),
+      ),
+    );
+
+typedef _PickOnly = ({
+  String title,
+  String Function(int count) go,
+  bool danger,
+  Future<bool> Function(BuildContext context, Set<String> ids) confirm,
+});
+
 class _PickDeleteSheet extends StatefulWidget {
   const _PickDeleteSheet({
     required this.noun,
@@ -123,6 +157,7 @@ class _PickDeleteSheet extends StatefulWidget {
     this.setTopic,
     this.noTopic = myOwnSentenceTopic,
     this.canClearTopic = false,
+    this.only,
   });
 
   final String noun;
@@ -132,6 +167,9 @@ class _PickDeleteSheet extends StatefulWidget {
 
   /// 주면 지우는 대신 주제를 붙인다.
   final Future<Set<String>> Function(Set<String> ids, String topic)? setTopic;
+
+  /// 주면 고르기만 하고 고른 id를 돌려준다.
+  final _PickOnly? only;
 
   /// 주제를 떼면 넣을 값.
   final String noTopic;
@@ -190,10 +228,13 @@ class _PickDeleteSheetState extends State<_PickDeleteSheet> {
 
   List<Object> _flatten() => [
         for (final MapEntry(key: day, value: items) in _days.entries) ...[
-          day,
+          // 넣은 날을 하나도 모르면 '그 전'이라고 적어도 알려 주는 것이 없다.
+          if (_days.length > 1 || day != _undated) day,
           ...items,
         ],
       ];
+
+  static const _undated = '그 전';
 
   Map<String, List<PickDeleteItem>> _groupByDay() {
     final now = DateTime.now();
@@ -207,7 +248,7 @@ class _PickDeleteSheetState extends State<_PickDeleteSheet> {
         (days[calendarDateLabel(at, now)] ??= []).add(item);
       }
     }
-    if (undated.isNotEmpty) days['그 전'] = undated;
+    if (undated.isNotEmpty) days[_undated] = undated;
     return days;
   }
 
@@ -219,6 +260,13 @@ class _PickDeleteSheetState extends State<_PickDeleteSheet> {
       final ids = [for (final item in items) item.id];
       on ? _picked.addAll(ids) : _picked.removeAll(ids);
     });
+  }
+
+  Future<void> _handOver() async {
+    final ids = {..._picked};
+    if (await widget.only!.confirm(context, ids) && mounted) {
+      Navigator.of(context).pop(ids);
+    }
   }
 
   Future<void> _remove() async {
@@ -318,9 +366,10 @@ class _PickDeleteSheetState extends State<_PickDeleteSheet> {
             child: Row(children: [
               Expanded(
                 child: Text(
-                    widget.setTopic != null
-                        ? '주제를 바꿀 ${widget.noun}'
-                        : '지울 ${widget.noun}',
+                    widget.only?.title ??
+                        (widget.setTopic != null
+                            ? '주제를 바꿀 ${widget.noun}'
+                            : '지울 ${widget.noun}'),
                     style: context.texts.titleLarge),
               ),
               TextButton(
@@ -414,16 +463,24 @@ class _PickDeleteSheetState extends State<_PickDeleteSheet> {
               width: double.infinity,
               child: FilledButton(
                 key: const ValueKey('pick-delete-go'),
-                style: FilledButton.styleFrom(
-                    backgroundColor: colors.error,
-                    foregroundColor: colors.onError,
-                    disabledForegroundColor: colors.onSurfaceVariant),
-                onPressed: _picked.isEmpty || _removing ? null : _remove,
+                style: widget.only?.danger ?? true
+                    ? FilledButton.styleFrom(
+                        backgroundColor: colors.error,
+                        foregroundColor: colors.onError,
+                        disabledForegroundColor: colors.onSurfaceVariant)
+                    : FilledButton.styleFrom(
+                        disabledForegroundColor: colors.onSurfaceVariant),
+                onPressed: _picked.isEmpty || _removing
+                    ? null
+                    : widget.only == null
+                        ? _remove
+                        : _handOver,
                 child: Text(_removing
                     ? '지우는 중…'
                     : _picked.isEmpty
                         ? '${eulReul(widget.noun)} 골라 주세요'
-                        : '${_picked.length}개 지우기'),
+                        : widget.only?.go(_picked.length) ??
+                            '${_picked.length}개 지우기'),
               ),
             ),
         ]),
@@ -513,7 +570,11 @@ class _PickDeleteSheetState extends State<_PickDeleteSheet> {
         controlAffinity: ListTileControlAffinity.leading,
         value: _picked.contains(item.id),
         onChanged: _removing ? null : (value) => _pick([item], value == true),
-        title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        secondary: item.picture,
+        // 클립은 앞이 같은 제목('… 1화', '… 2화')이 흔해 두 줄까지 보인다.
+        title: Text(item.title,
+            maxLines: item.picture == null ? 1 : 2,
+            overflow: TextOverflow.ellipsis),
         subtitle: item.detail.isEmpty && !item.shared
             ? null
             : Text(

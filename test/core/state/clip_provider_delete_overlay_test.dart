@@ -156,14 +156,14 @@ void main() {
   // 덮개를 실패로 내리는 네 줄을 _failStorageTransfer 하나로 모았다(정리 잡
   // 반복 305). 일곱 자리가 손으로 적고 있었다.
   group('실패로 내리기(반복 305)', () {
-    test('여러 개 지우기가 끝에서 넘어지면 중간에 멈췄다고·덮개 내림', () async {
+    test('다 지웠는데 용량을 못 읽어도 다 지웠다고 한다', () async {
       final c = await clipIn(null);
       // 지운 뒤 용량을 다시 읽는데, 이 테스트의 이전 저장소는 그때 던진다.
       await provider.deleteClipsById([c]);
       expect(await db.select(db.clips).get(), isEmpty);
-      expect(provider.storageTransferError, deleteInterruptedMessage);
+      expect(provider.storageTransferError, isNull);
+      expect(provider.storageTransferMessage, '1개 클립을 모두 지웠어요');
       expect(provider.isStorageTransferRunning, isFalse);
-      expect(provider.storageTransferSucceeded, isFalse);
     });
 
     test('실패로 내리기는 한 함수에서 한다', () {
@@ -171,8 +171,8 @@ void main() {
           .readAsLinesSync()
           .where((l) => !l.trimLeft().startsWith('//'))
           .join('\n');
-      expect('_failStorageTransfer('.allMatches(code).length, 8,
-          reason: '선언 하나와 일곱 자리');
+      expect('_failStorageTransfer('.allMatches(code).length, 9,
+          reason: '선언 하나와 여덟 자리');
       // 까닭을 적는 곳은 그 함수뿐이다. 나머지는 지우기(null)다.
       final writes = RegExp(r'_storageTransferError = (\S+);')
           .allMatches(code)

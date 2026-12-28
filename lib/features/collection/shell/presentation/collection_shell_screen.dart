@@ -217,9 +217,6 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
       AppConfig.libraryTabChosen = true;
       AppConfig.saveToPrefs();
     }
-    if (_tabController.index != CollectionShellScreen.clipTab) {
-      context.read<ClipProvider>().closeCollectionMenu();
-    }
   }
 
   @override
@@ -237,11 +234,8 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final clipProvider = context.watch<ClipProvider>();
     _accountId =
         context.select<UserProvider?, String?>((user) => user?.currentUser?.id);
-    final isClipTab = _tabController.index == CollectionShellScreen.clipTab;
-    final isClipSelectionMode = isClipTab && clipProvider.isCollectionMenuOpen;
 
     return Scaffold(
       backgroundColor: colors.surface,
@@ -254,27 +248,21 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
           tiers: [
             HeaderTier(
               height: _titleHeight,
-              child: _buildTopBar(
-                context,
-                clipProvider,
-                isSelectionMode: isClipSelectionMode,
+              child: _buildTopBar(context),
+            ),
+            HeaderTier(
+              height: _tabRowHeight,
+              // 문장·클립·단어 탭 줄은 맨 위에 붙어 마지막까지 버틴다.
+              // 어느 탭에 있는지가 가장 중요해서다(커뮤니티와 같다, 5차 336).
+              sticky: true,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 4, bottom: 8),
+                child: _buildCollectionTabs(context),
               ),
             ),
-            if (!isClipSelectionMode) ...[
-              HeaderTier(
-                height: _tabRowHeight,
-                // 문장·클립·단어 탭 줄은 맨 위에 붙어 마지막까지 버틴다.
-                // 어느 탭에 있는지가 가장 중요해서다(커뮤니티와 같다, 5차 336).
-                sticky: true,
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 4, bottom: 8),
-                  child: _buildCollectionTabs(context),
-                ),
-              ),
-              // 탭 안쪽 화면이 올려 둔 줄(언어·주제, 둘러보기). 탭 줄 아래에
-              // 있어서 탭 줄보다 먼저 접힌다.
-              ...?_headerSlots[_tabController.index]?.tiers(),
-            ],
+            // 탭 안쪽 화면이 올려 둔 줄(언어·주제, 둘러보기). 탭 줄 아래에
+            // 있어서 탭 줄보다 먼저 접힌다.
+            ...?_headerSlots[_tabController.index]?.tiers(),
           ],
           body: TabSwitchGuard(
             // 탭을 누르고 넘어가는 사이 본문을 누르면 탭과 본문이 어긋났다(점검 179).
@@ -327,62 +315,31 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
         ),
       );
 
-  Widget _buildTopBar(
-    BuildContext context,
-    ClipProvider clipProvider, {
-    required bool isSelectionMode,
-  }) {
-    final selectedCount = clipProvider.selectedClipIds.length;
-    final visibleClipIds =
-        clipProvider.clipItems.map((item) => item.clip.id).toSet();
-    final isAllSelected =
-        visibleClipIds.isNotEmpty && visibleClipIds.length == selectedCount;
-
+  Widget _buildTopBar(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(18, 8, 10, 4),
       child: Row(
         children: [
-          if (isSelectionMode)
-            IconButton(
-              tooltip: '선택 닫기',
-              onPressed: clipProvider.closeCollectionMenu,
-              icon: const Icon(Icons.close_rounded),
-            ),
           Expanded(
             child: Text(
-              isSelectionMode ? '$selectedCount개 선택' : '보관함',
+              '보관함',
               style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                     fontWeight: FontWeight.w900,
                     letterSpacing: -0.7,
                   ),
             ),
           ),
-          if (isSelectionMode)
-            TextButton(
-              onPressed: visibleClipIds.isEmpty
-                  ? null
-                  : () {
-                      if (isAllSelected) {
-                        clipProvider.clearClipSelection();
-                      } else {
-                        clipProvider.selectAllVisibleClips();
-                      }
-                    },
-              child: Text(isAllSelected ? '전체 해제' : '전체 선택'),
-            )
-          else ...[
-            IconButton.filledTonal(
-              tooltip: '보관함 검색',
-              onPressed: () => _showSearchSheet(context),
-              icon: const Icon(Icons.search_rounded),
-            ),
-            const SizedBox(width: 6),
-            IconButton.filled(
-              tooltip: '새 항목 추가',
-              onPressed: () => _showAddSheet(context),
-              icon: const Icon(Icons.add_rounded),
-            ),
-          ],
+          IconButton.filledTonal(
+            tooltip: '보관함 검색',
+            onPressed: () => _showSearchSheet(context),
+            icon: const Icon(Icons.search_rounded),
+          ),
+          const SizedBox(width: 6),
+          IconButton.filled(
+            tooltip: '새 항목 추가',
+            onPressed: () => _showAddSheet(context),
+            icon: const Icon(Icons.add_rounded),
+          ),
         ],
       ),
     );

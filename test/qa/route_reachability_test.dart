@@ -253,19 +253,15 @@ const _knownUnusedClipProviderMembers = {
   'connectGoogleDrive',
   'countClipsInCollection',
   'createGroup',
-  'deleteClipsById',
   'deleteCollectionById',
   'distinctTags',
   'endStorageTransfer',
   'googleDriveLinkError',
   'googleDriveLinkMessage',
-  'hasSelectedClips',
-  'isClipSelected',
   'isNameExists',
   'loadGroups',
   'moveClipToGoogleDrive',
   'moveClipsToStorage',
-  'openCollectionMenu',
   'refreshServerStorageUsage',
   'renameCollection',
   'renameGroup',
@@ -273,8 +269,6 @@ const _knownUnusedClipProviderMembers = {
   'shouldShowGoogleDriveLinkBanner',
   'startStorageTransfer',
   'stopWatchingDistinctTags',
-  'toggleClipSelection',
-  'toggleCollectionMenu',
   'updateCollectionsForGroup',
   'updateGroupsForCollection',
   'updateStorageTransfer',
@@ -403,11 +397,6 @@ void main() {
   group('아무도 안 쓰는 ClipProvider 멤버', () {
     test('알고 있는 것뿐이다', () {
       expect(_unusedMembers(sources), _knownUnusedClipProviderMembers);
-    });
-
-    test('앱 셸은 고른 클립 줄을 더 그리지 않는다', () {
-      expect(sources['lib/core/app/router/app_shell.dart'],
-          isNot(contains('isCollectionMenuOpen')));
     });
 
     test('재는 법: 다른 파일이 쓰기 시작하면 목록에서 빠진다', () {

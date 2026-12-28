@@ -37,7 +37,12 @@ import 'package:parrokit/core/state/provider/clip_provider.dart';
 import 'package:parrokit/data/models/clip_item.dart';
 import 'folder_picker_sheet.dart';
 import 'folder_tree.dart';
+import 'widgets/clip_delete_dialog.dart';
 import 'widgets/clip_list_view.dart';
+import 'widgets/lazy_clip_thumbnail.dart';
+import 'package:parrokit/core/shared/utils/undo_toast.dart';
+import 'package:parrokit/features/collection/clip/player/presentation/clip_time_format.dart';
+import 'package:parrokit/features/collection/shell/presentation/widgets/pick_delete_sheet.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
 
 /// 폴더 카드 한 칸의 가장 넓은 너비.
@@ -361,6 +366,20 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
       scrolls: true,
       builder: (sheetContext) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (_filtered.isNotEmpty) ...[
+            ListTile(
+              key: const ValueKey('folder-move-clips'),
+              leading: const Icon(Icons.drive_file_move_outline),
+              title: const Text('클립을 다른 폴더로 옮기기'),
+              onTap: () => Navigator.pop(sheetContext, 'move'),
+            ),
+            ListTile(
+              key: const ValueKey('folder-delete-clips'),
+              leading: const Icon(Icons.delete_sweep_outlined),
+              title: const Text('클립 여러 개 지우기'),
+              onTap: () => Navigator.pop(sheetContext, 'delete-clips'),
+            ),
+          ],
           ListTile(
             key: const ValueKey('folder-rename'),
             leading: const Icon(Icons.drive_file_rename_outline_rounded),
@@ -391,6 +410,8 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
       ),
     );
     if (!mounted || action == null) return;
+    if (action == 'move') return _pickAndMove();
+    if (action == 'delete-clips') return _pickAndDelete();
     final provider = _clipProvider ?? context.read<ClipProvider>();
     final messenger = ScaffoldMessenger.of(context);
     if (action == 'rename') {
@@ -458,17 +479,109 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
     }
   }
 
-  /// 이 클립을 지우면 비어서 사라지는 폴더의 이름. 마지막 클립을 지우면 폴더도
+  /// 이 클립을 지우면 비어서 사라지는 폴더의 이름.
+  String? _folderGoneWith(ClipItem item) =>
+      _foldersGoneWith([item]).firstOrNull;
+
+  /// [items]를 지우면 비어서 사라지는 폴더들의 이름. 마지막 클립을 지우면 폴더도
   /// 함께 치우므로(collection_pruning.dart) 지우기 전에 알린다.
-  String? _folderGoneWith(ClipItem item) {
-    final id = item.clip.collectionId;
-    for (final folder in _byPath.values) {
-      if (!folder.collectionIds.contains(id)) continue;
-      return folder.totalCount == 1 && folder.children.isEmpty
-          ? folder.name
-          : null;
+  List<String> _foldersGoneWith(List<ClipItem> items) => [
+        for (final folder in _byPath.values)
+          if (folder.children.isEmpty &&
+              folder.totalCount > 0 &&
+              folder.totalCount ==
+                  items
+                      .where((item) =>
+                          folder.collectionIds.contains(item.clip.collectionId))
+                      .length)
+            folder.name,
+      ];
+
+  ClipFolder? _folderOf(ClipItem item) => _byPath.values
+      .where((f) => f.collectionIds.contains(item.clip.collectionId))
+      .firstOrNull;
+
+  /// 고르는 창의 줄. 지금 보이는 것만 준다(문장·단어 탭과 같다).
+  List<PickDeleteItem> _pickRows(List<ClipItem> items) => [
+        for (final item in items)
+          PickDeleteItem(
+            id: '${item.clip.id}',
+            title: item.clip.title,
+            detail: [
+              clipClock(item.clip.durationMs),
+              if (_openFolder == null)
+                if (_folderOf(item) case final folder?) folder.name,
+            ].join(' · '),
+            picture: LazyClipThumbnail(clip: item.clip, duration: null),
+          ),
+      ];
+
+  /// 여러 클립을 골라 한 번에 지운다. 전에는 하나에 세 번씩(메뉴, 지우기, 확인)
+  /// 눌러야 했다(12-29).
+  Future<void> _pickAndDelete() async {
+    final items = _filtered;
+    List<ClipItem> of(Set<String> ids) => [
+          for (final item in items)
+            if (ids.contains('${item.clip.id}')) item
+        ];
+    final ids = await showPickSheet(
+      context,
+      noun: '클립',
+      title: '지울 클립',
+      go: (count) => '$count개 지우기',
+      danger: true,
+      items: _pickRows(items),
+      confirm: (sheet, ids) => confirmDeleteClips(sheet, of(ids),
+          foldersGone: _foldersGoneWith(of(ids))),
+    );
+    if (!mounted || ids == null) return;
+    // 얼마나 지웠는지는 덮개가 적는다.
+    await (_clipProvider ?? context.read<ClipProvider>())
+        .deleteClipsById([for (final item in of(ids)) item.clip.id]);
+  }
+
+  /// 여러 클립을 골라 한 폴더로 옮긴다. 전에는 클립마다 편집 화면에 들어가 폴더를
+  /// 고르고 저장해야 했다(12-29).
+  Future<void> _pickAndMove() async {
+    final items = _filtered;
+    final messenger = ScaffoldMessenger.of(context);
+    final provider = _clipProvider ?? context.read<ClipProvider>();
+    String? to;
+    final ids = await showPickSheet(
+      context,
+      noun: '클립',
+      title: '옮길 클립',
+      go: (count) => '$count개 옮길 폴더 고르기',
+      items: _pickRows(items),
+      // 고르는 창 위에 띄운다. 폴더를 안 고르고 닫아도 골라 둔 클립은 그대로다.
+      confirm: (sheet, _) async {
+        to = await showFolderPicker(sheet,
+            existingNames: _byPath.keys, selected: _openFolder?.path);
+        return to != null;
+      },
+    );
+    if (!mounted || ids == null || to == null) return;
+    final path = normalizeFolderPath(to!);
+    final name = path.split('/').last;
+    final before = {
+      for (final item in items)
+        if (ids.contains('${item.clip.id}'))
+          if (_folderOf(item)?.path case final from when from != path)
+            item.clip.id: from,
+    };
+    if (before.isEmpty) {
+      showToast("이미 '$name' 폴더에 있어요.");
+      return;
     }
-    return null;
+    try {
+      await provider
+          .moveClipsToFolders({for (final id in before.keys) id: path});
+    } catch (_) {
+      showToast('클립을 옮기지 못했어요. 다시 시도해 주세요.');
+      return;
+    }
+    showUndoToast(messenger, "클립 ${before.length}개를 '$name' 폴더로 옮겼어요.",
+        onUndo: () => provider.moveClipsToFolders(before));
   }
 
   /// 지금 폴더 안(맨 위면 맨 위)에 새 폴더를 만든다. 예전엔 이름을 받은 뒤
@@ -571,7 +684,8 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
                     shown: items.length,
                     all: _clips.length,
                     filtered: _isFiltered,
-                    suffix: '개')),
+                    suffix: '개'),
+                action: _clipsMenu(items)),
           ),
       ],
       SliverToBoxAdapter(
@@ -699,6 +813,31 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
       ),
     );
   }
+
+  /// 문장·단어 탭의 '문장 관리', '단어 관리'와 같은 모양. 폴더 안에서는 폴더 머리의
+  /// 메뉴가 같은 일을 한다.
+  Widget _clipsMenu(List<ClipItem> items) => PopupMenuButton<VoidCallback>(
+        key: const ValueKey('clip-manage'),
+        // 거른 것에 클립이 없으면 고를 것도 없다.
+        enabled: items.isNotEmpty,
+        tooltip: '클립 관리',
+        icon: const Icon(Icons.more_horiz_rounded),
+        onSelected: (open) => open(),
+        itemBuilder: (_) => [
+          PopupMenuItem(
+              key: const ValueKey('clip-pick-move'),
+              value: _pickAndMove,
+              child: const ListTile(
+                  leading: Icon(Icons.drive_file_move_outline),
+                  title: Text('폴더로 옮기기'))),
+          PopupMenuItem(
+              key: const ValueKey('clip-pick-delete'),
+              value: _pickAndDelete,
+              child: const ListTile(
+                  leading: Icon(Icons.delete_outline_rounded),
+                  title: Text(pickDeleteLabel))),
+        ],
+      );
 
   /// '폴더' 제목 + 새 폴더 버튼 + 폴더 칸. 맨 위와 폴더 안에서 같이 쓴다.
   List<Widget> _folderGrid(BuildContext context, List<ClipFolder> folders) => [

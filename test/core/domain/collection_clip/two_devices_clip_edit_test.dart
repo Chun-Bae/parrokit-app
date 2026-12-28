@@ -226,6 +226,21 @@ void main() {
     expect(phone.meta.sent, 1);
   });
 
+  test('여러 개 옮기기로 바꾼 폴더도 태블릿에 온다', () async {
+    final id = (await phone.clip()).id;
+    await phone.repo.moveToFolders({id: '여행/제주'});
+    expect(phone.meta.sent, 1);
+    expect(await tablet.pull(), 1);
+    final got = await tablet.content();
+    expect(got.folder, '여행/제주');
+    expect(got.title, '여행 영상');
+    expect(got.lines, ['one', 'two']);
+    expect(got.tags, {'여름'});
+
+    await phone.repo.moveToFolders({id: '여행/제주'});
+    expect(phone.meta.sent, 1, reason: '같은 폴더면 보낼 것이 없다');
+  });
+
   test('새 폰에도 고친 것이 온다', () async {
     await phone.edit(title: '제주', lines: ['only']);
     final fresh = _Device(fs);

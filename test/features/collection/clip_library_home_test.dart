@@ -962,6 +962,133 @@ void main() {
     });
   });
 
+  // 전에는 하나씩만 지우고 옮길 수 있었다(12-29).
+  group('여러 개 고르기', () {
+    Future<Map<String, String?>> folderOfClips() async {
+      final folders = {
+        for (final c in await db.select(db.collections).get()) c.id: c.name
+      };
+      return {
+        for (final c in await db.select(db.clips).get())
+          c.title: folders[c.collectionId]
+      };
+    }
+
+    Future<void> menu(WidgetTester tester, String item) async {
+      await tapKey(tester, 'clip-manage');
+      await tapKey(tester, item);
+    }
+
+    Future<void> pick(WidgetTester tester, String title) async {
+      await tester.tap(find.widgetWithText(CheckboxListTile, title));
+      await tester.pump();
+    }
+
+    testWidgets('골라서 지우면 그것만 지우고, 비는 폴더를 미리 말한다', (tester) async {
+      await open(tester);
+      await menu(tester, 'clip-pick-delete');
+      expect(find.text('클립을 골라 주세요'), findsOneWidget);
+      expect(find.text('그 전'), findsNothing, reason: '클립은 넣은 날을 모른다');
+
+      await pick(tester, '오사카 성');
+      await pick(tester, '혼자 본 것');
+      await tapText(tester, '2개 지우기');
+      expect(find.text('클립 2개를 지울까요?'), findsOneWidget);
+      expect(find.textContaining("'일본' 폴더도 비어서 함께 사라져요."), findsOneWidget);
+      expect(find.textContaining('지우면 되돌릴 수 없어요.'), findsOneWidget);
+
+      // 취소하면 아무것도 안 지우고 고른 것이 그대로다.
+      await tapText(tester, '취소');
+      expect(find.text('2개 지우기'), findsOneWidget);
+      expect(await io(tester, clipTitles), hasLength(4));
+
+      await tapText(tester, '2개 지우기');
+      await tapKey(tester, 'clip-delete-ok', rounds: reloadRounds);
+      expect(await io(tester, clipTitles), ['교토 골목', '도쿄 타워']);
+      expect(shownClips(tester), ['교토 골목', '도쿄 타워']);
+      expect(provider.storageTransferMessage, '2개 클립을 모두 지웠어요');
+    });
+
+    testWidgets('골라서 폴더로 옮기고, 되돌리면 저마다 있던 곳으로 간다', (tester) async {
+      await open(tester);
+      final before = await io(tester, folderOfClips);
+      await menu(tester, 'clip-pick-move');
+      expect(find.text('0:06 · 여행'), findsNWidgets(2));
+      await pick(tester, '도쿄 타워');
+      await pick(tester, '오사카 성');
+      await pick(tester, '혼자 본 것');
+      await tapText(tester, '3개 옮길 폴더 고르기');
+
+      // 폴더를 안 고르고 닫아도 골라 둔 클립은 그대로다.
+      Navigator.of(tester.element(find.text('폴더 고르기'))).pop();
+      await settle(tester, rounds: 3);
+      expect(await io(tester, folderOfClips), before);
+
+      await tapText(tester, '3개 옮길 폴더 고르기');
+      await tapKey(tester, 'pick-folder-빈 폴더', rounds: reloadRounds);
+
+      expect(await io(tester, folderOfClips), {
+        ...before,
+        '도쿄 타워': '빈 폴더',
+        '오사카 성': '빈 폴더',
+        '혼자 본 것': '빈 폴더',
+      });
+      expect(await io(tester, folderNames), ['빈 폴더', '여행', '여행/일본'],
+          reason: '비어도 사람이 만든 폴더라 남긴다');
+      expect(find.text("클립 3개를 '빈 폴더' 폴더로 옮겼어요."), findsOneWidget);
+
+      await tapText(tester, '되돌리기');
+      await settle(tester, rounds: reloadRounds);
+      expect(await io(tester, folderOfClips), before);
+    });
+
+    testWidgets('폴더 안에서는 폴더 메뉴에 있고, 그 폴더의 클립만 고른다', (tester) async {
+      await open(tester);
+      await tapText(tester, '여행');
+      expect(find.byKey(const ValueKey('clip-manage')), findsNothing);
+      await tapKey(tester, 'folder-manage');
+      await tapKey(tester, 'folder-move-clips');
+      expect(find.byType(CheckboxListTile), findsNWidgets(2));
+      expect(find.text('0:06'), findsWidgets, reason: '다 같은 폴더라 이름을 안 적는다');
+
+      // 지금 폴더를 고르면 옮길 것이 없다.
+      await tapText(tester, '전체 선택');
+      await tapText(tester, '2개 옮길 폴더 고르기');
+      await tapKey(tester, 'pick-folder-여행', rounds: 4);
+      expect(find.text("이미 '여행' 폴더에 있어요."), findsOneWidget);
+    });
+
+    testWidgets('폴더 메뉴에서 다 지우면 폴더째 비운다', (tester) async {
+      await open(tester);
+      await tapText(tester, '여행');
+      await tapText(tester, '일본');
+      await tapKey(tester, 'folder-manage');
+      await tapKey(tester, 'folder-delete-clips');
+      await tapText(tester, '전체 선택');
+      await tapText(tester, '1개 지우기');
+      expect(find.text('클립을 지울까요?'), findsOneWidget);
+      await tapKey(tester, 'clip-delete-ok', rounds: reloadRounds);
+      expect(await io(tester, clipTitles), hasLength(3));
+      expect(await io(tester, folderNames), ['빈 폴더', '여행']);
+      expect(shownClips(tester), ['교토 골목', '도쿄 타워'], reason: '위 폴더로 간다');
+    });
+
+    testWidgets('빈 폴더의 메뉴에는 클립을 고르는 줄이 없다', (tester) async {
+      await open(tester);
+      await tapText(tester, '빈 폴더');
+      await tapKey(tester, 'folder-manage');
+      expect(find.byKey(const ValueKey('folder-move-clips')), findsNothing);
+      expect(find.byKey(const ValueKey('folder-delete-clips')), findsNothing);
+    });
+
+    testWidgets('거르는 중이면 거른 것만 고른다', (tester) async {
+      await open(tester);
+      await tapChip(tester, '#성');
+      await menu(tester, 'clip-pick-delete');
+      expect(find.byType(CheckboxListTile), findsOneWidget);
+    });
+  });
+
   group('다시 읽기', () {
     testWidgets('클립이 바뀌었다는 알림이 몰려 와도 잠깐 모았다가 한 번만 다시 읽는다', (tester) async {
       await open(tester);
