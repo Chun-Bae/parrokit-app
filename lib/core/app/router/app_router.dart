@@ -51,6 +51,7 @@ import 'package:parrokit/core/shared/widgets/second_tap_guard.dart';
 // Router 관련
 import 'app_routes.dart';
 import 'app_shell.dart';
+import 'tab_portrait_lock.dart';
 
 // Re-export for convenience
 export 'app_routes.dart';
@@ -70,9 +71,10 @@ GoRouter buildAppRouter({
   required bool seenIntro,
   required UserProvider userProvider,
 }) {
+  final pages = TopPageObserver();
   return GoRouter(
     navigatorKey: rootNavigatorKey,
-    observers: [SecondTapObserver()],
+    observers: [SecondTapObserver(), pages],
     // 배포 빌드에서는 끈다. 켜 두면 이동할 때마다 경로를 기기 로그에 찍는데,
     // 글 id·클립 id 같은 값이 그대로 섞여 나간다.
     debugLogDiagnostics: !kReleaseMode,
@@ -200,7 +202,7 @@ GoRouter buildAppRouter({
       // ─────────────────────────────────────────────────────────────────
       // ShellRoute (하단 네비바 + 자식 화면)
       // ─────────────────────────────────────────────────────────────────
-      _shellRoute,
+      _shellRoute(pages),
     ],
   );
 }
@@ -324,9 +326,9 @@ GoRoute get _authRoute => GoRoute(
 // Shell Route (Bottom Navigation)
 // ─────────────────────────────────────────────────────────────────────────────
 
-ShellRoute get _shellRoute => ShellRoute(
+ShellRoute _shellRoute(TopPageObserver pages) => ShellRoute(
       observers: [SecondTapObserver()],
-      builder: (context, state, child) => AppShell(child: child),
+      builder: (context, state, child) => AppShell(pages: pages, child: child),
       routes: [
         // Dashboard
         GoRoute(

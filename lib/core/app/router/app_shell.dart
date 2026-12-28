@@ -21,6 +21,7 @@ import 'package:parrokit/core/state/provider/clip_playback_holder.dart';
 import 'package:go_router/go_router.dart';
 import 'package:parrokit/core/app/navigation/app_bottom_navbar.dart';
 import 'package:parrokit/core/app/router/app_routes.dart';
+import 'package:parrokit/core/app/router/tab_portrait_lock.dart';
 import 'package:parrokit/core/app/router/tab_reselect.dart';
 import 'package:parrokit/core/shared/theme/system_bars_style.dart';
 import 'package:provider/provider.dart';
@@ -32,9 +33,12 @@ import 'package:parrokit/core/shared/widgets/shell_cover.dart';
 /// 바텀 네비게이션 바를 포함한 레이아웃.
 /// 특정 경로(`/clips/...`, `/recents`)에서는 네비바 숨김.
 class AppShell extends StatelessWidget {
-  const AppShell({super.key, required this.child});
+  const AppShell({super.key, required this.child, this.pages});
 
   final Widget child;
+
+  /// 셸 위로 올라온 화면을 아는 관찰자. 세로 묶음을 풀 때를 안다.
+  final TopPageObserver? pages;
 
   @override
   Widget build(BuildContext context) {
@@ -50,73 +54,77 @@ class AppShell extends StatelessWidget {
     // 안드로이드 뒤로: 홈이 아닌 탭의 첫 화면에서 누르면 앱이 바로 꺼졌다(점검 2번,
     // 12-20) — 홈 탭으로 먼저 돌아가고, 홈에서 누를 때만 끈다. 탭 안에서 연 화면은
     // 안쪽 내비게이터가 먼저 닫으므로 여기까지 오지 않는다. 아이폰엔 뒤로 단추가 없다.
-    return AppShellBackGuard(
-      backExits: appShellBackExits(location),
-      onBack: () => context.go(AppRoutes.dashboardPath),
-      child: Scaffold(
-        extendBody: true,
-        // 저장위치 이동 중 전체 화면 차단 오버레이는 app.dart에서 전역으로
-        // 그려진다 (바텀 네비게이션 바까지 함께 막기 위해 Scaffold 바깥
-        // 레벨에 위치).
-        // 탭 화면의 기본 상태 줄 색. 앱 바가 없는 탭(보관함 등)은 스스로 정하지
-        // 않아 앞 화면 것이 남았다 — 쇼츠(검은 바탕, 흰 아이콘)에서 넘어오면 흰
-        // 바탕에 흰 아이콘이 됐다(안드로이드 점검 45번, 12-21). 앱 바·쇼츠처럼
-        // 안쪽에서 정한 것이 먼저다. 아래 내비게이션 줄도 테마에 맞춘다 — 비워
-        // 두면 앞 화면 값이 남아 세 단추 줄이 탭마다 희거나 검었다(81번).
-        body: AnnotatedRegion<SystemUiOverlayStyle>(
-          value: appSystemBarsStyle(
-            Theme.of(context).brightness,
-            navigationBarColor: Theme.of(context).scaffoldBackgroundColor,
-          ),
-          child: ShellCover(
-            covered: !(ModalRoute.isCurrentOf(context) ?? true),
-            // 자판으로 옮긴 초점이 아래 막대 뒤에 가리지 않게 한다. 막대 바로 위에
-            // 떠 있는 단추(보관함 '오늘 다시 볼 문장' 카드 94dp, 커뮤니티 '글쓰기'
-            // 72dp)도 넘긴다 — 막대 위에 딱 붙여 올리면 줄 오른쪽 끝의 '지우기'가
-            // 그 카드 뒤에 가렸다(손님 눈 목록 14 '리', 12-24 에뮬레이터).
-            child: KeyboardFocusAboveBar(
-              clearance: keyboardFocusFloatingClearance,
-              // 다른 앱에서 공유로 받은 글이 있으면 문장 추가 창을 연다.
-              child: SharedTextOpener(child: child),
+    return TabPortraitLock(
+      portrait: tabStaysPortrait(location),
+      pages: pages,
+      child: AppShellBackGuard(
+        backExits: appShellBackExits(location),
+        onBack: () => context.go(AppRoutes.dashboardPath),
+        child: Scaffold(
+          extendBody: true,
+          // 저장위치 이동 중 전체 화면 차단 오버레이는 app.dart에서 전역으로
+          // 그려진다 (바텀 네비게이션 바까지 함께 막기 위해 Scaffold 바깥
+          // 레벨에 위치).
+          // 탭 화면의 기본 상태 줄 색. 앱 바가 없는 탭(보관함 등)은 스스로 정하지
+          // 않아 앞 화면 것이 남았다 — 쇼츠(검은 바탕, 흰 아이콘)에서 넘어오면 흰
+          // 바탕에 흰 아이콘이 됐다(안드로이드 점검 45번, 12-21). 앱 바·쇼츠처럼
+          // 안쪽에서 정한 것이 먼저다. 아래 내비게이션 줄도 테마에 맞춘다 — 비워
+          // 두면 앞 화면 값이 남아 세 단추 줄이 탭마다 희거나 검었다(81번).
+          body: AnnotatedRegion<SystemUiOverlayStyle>(
+            value: appSystemBarsStyle(
+              Theme.of(context).brightness,
+              navigationBarColor: Theme.of(context).scaffoldBackgroundColor,
+            ),
+            child: ShellCover(
+              covered: !(ModalRoute.isCurrentOf(context) ?? true),
+              // 자판으로 옮긴 초점이 아래 막대 뒤에 가리지 않게 한다. 막대 바로 위에
+              // 떠 있는 단추(보관함 '오늘 다시 볼 문장' 카드 94dp, 커뮤니티 '글쓰기'
+              // 72dp)도 넘긴다 — 막대 위에 딱 붙여 올리면 줄 오른쪽 끝의 '지우기'가
+              // 그 카드 뒤에 가렸다(손님 눈 목록 14 '리', 12-24 에뮬레이터).
+              child: KeyboardFocusAboveBar(
+                clearance: keyboardFocusFloatingClearance,
+                // 다른 앱에서 공유로 받은 글이 있으면 문장 추가 창을 연다.
+                child: SharedTextOpener(child: child),
+              ),
             ),
           ),
+          // 모달 시트는 useRootNavigator로 띄워서 이 네비바 위를 덮는다.
+          // 탭을 숨긴 화면(클립·제작)에서도 아래 시스템 줄(세 단추 48dp·홈 막대
+          // 34pt) 자리를 남긴다. Scaffold는 bottomNavigationBar가 있으면 본문의
+          // 아래 여백을 지우고 그 높이만 돌려주는데(extendBody), 듣는 중이 아닐 때
+          // 그 높이가 0이라 이 화면들과 여기서 연 시트의 SafeArea가 아래를 못
+          // 비웠다 — 제작 화면 아래 단추·고르기 시트 끝 줄이 시스템 줄 밑에
+          // 깔렸다(안드로이드 점검 174). 탭 바는 스스로 SafeArea를 두른다.
+          bottomNavigationBar: hideNav
+              ? SafeArea(
+                  top: false,
+                  child: _listeningBar(context, onPlayer: onPlayer),
+                )
+              // 시트가 떠 있는 동안에는 숨긴다. 네이티브 탭 바가 자기 프레임
+              // 위로 드리우는 그림자가 시트 위에 가로 띠로 비쳤다(5차).
+              // 자리는 그대로 두어(maintainSize) 본문이 움찔거리지 않는다.
+              : Column(mainAxisSize: MainAxisSize.min, children: [
+                  // 플레이어를 나와도 듣고 있으면 무엇이 울리는지 알린다(5차).
+                  _listeningBar(context, onPlayer: onPlayer),
+                  ValueListenableBuilder<int>(
+                    valueListenable: openAppSheetCount,
+                    builder: (context, sheets, child) => Visibility(
+                      visible: sheets == 0,
+                      maintainState: true,
+                      maintainAnimation: true,
+                      maintainSize: true,
+                      maintainInteractivity: false,
+                      child: child!,
+                    ),
+                    child: AppBottomNavBar(
+                      currentIndex: currentIndex,
+                      onTap: (i) => _onTabTap(context, i,
+                          currentIndex: currentIndex,
+                          currentPath: GoRouterState.of(context).uri.path),
+                    ),
+                  ),
+                ]),
         ),
-        // 모달 시트는 useRootNavigator로 띄워서 이 네비바 위를 덮는다.
-        // 탭을 숨긴 화면(클립·제작)에서도 아래 시스템 줄(세 단추 48dp·홈 막대
-        // 34pt) 자리를 남긴다. Scaffold는 bottomNavigationBar가 있으면 본문의
-        // 아래 여백을 지우고 그 높이만 돌려주는데(extendBody), 듣는 중이 아닐 때
-        // 그 높이가 0이라 이 화면들과 여기서 연 시트의 SafeArea가 아래를 못
-        // 비웠다 — 제작 화면 아래 단추·고르기 시트 끝 줄이 시스템 줄 밑에
-        // 깔렸다(안드로이드 점검 174). 탭 바는 스스로 SafeArea를 두른다.
-        bottomNavigationBar: hideNav
-            ? SafeArea(
-                top: false,
-                child: _listeningBar(context, onPlayer: onPlayer),
-              )
-            // 시트가 떠 있는 동안에는 숨긴다. 네이티브 탭 바가 자기 프레임
-            // 위로 드리우는 그림자가 시트 위에 가로 띠로 비쳤다(5차).
-            // 자리는 그대로 두어(maintainSize) 본문이 움찔거리지 않는다.
-            : Column(mainAxisSize: MainAxisSize.min, children: [
-                // 플레이어를 나와도 듣고 있으면 무엇이 울리는지 알린다(5차).
-                _listeningBar(context, onPlayer: onPlayer),
-                ValueListenableBuilder<int>(
-                  valueListenable: openAppSheetCount,
-                  builder: (context, sheets, child) => Visibility(
-                    visible: sheets == 0,
-                    maintainState: true,
-                    maintainAnimation: true,
-                    maintainSize: true,
-                    maintainInteractivity: false,
-                    child: child!,
-                  ),
-                  child: AppBottomNavBar(
-                    currentIndex: currentIndex,
-                    onTap: (i) => _onTabTap(context, i,
-                        currentIndex: currentIndex,
-                        currentPath: GoRouterState.of(context).uri.path),
-                  ),
-                ),
-              ]),
       ),
     );
   }
