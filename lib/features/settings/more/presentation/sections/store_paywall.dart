@@ -25,8 +25,14 @@ const String parrotStoreNotReadyToast = '지금은 패롯을 충전할 수 없�
 /// 가게 화면을 못 띄운 까닭을 말한다. 인터넷이 끊겼으면 [message] 대신 그렇게
 /// 말한다. 전에는 지하철에서 '충전'을 누르면 '지금은 패롯을 충전할 수 없어요',
 /// '구독'을 누르면 '아직 구독 상품이 없어요'라고 했다(손님 눈 목록 28 '포2').
-Future<void> toastStoreFailure(String message) async =>
-    showToast(await hasInternet() ? message : offlineMessage);
+///
+/// [say]는 말하는 길이다. 아래에서 올라온 창 안에서 열 때는 창에 적는 것을
+/// 넘긴다 - 알림은 창 뒤에 깔려 안 보인다(12-29).
+Future<void> toastStoreFailure(
+  String message, {
+  void Function(String message) say = showToast,
+}) async =>
+    say(await hasInternet() ? message : offlineMessage);
 
 /// [offeringId]에 붙은 화면을 띄운다. 그 offering이 없으면 엉뚱한 화면을
 /// 띄우지 않고 까닭을 말한다.
@@ -34,17 +40,18 @@ Future<void> showOfferingPaywall(
   BuildContext context, {
   required String offeringId,
   required String notReadyToast,
+  void Function(String message) say = showToast,
 }) async {
   try {
     final offerings = await Purchases.getOfferings().timeout(shortCallTimeout);
     final offering = offerings.all[offeringId];
     if (offering == null) {
-      await toastStoreFailure(notReadyToast);
+      await toastStoreFailure(notReadyToast, say: say);
       return;
     }
     await RevenueCatUI.presentPaywall(offering: offering);
   } catch (_) {
-    await toastStoreFailure(notReadyToast);
+    await toastStoreFailure(notReadyToast, say: say);
   }
 }
 
@@ -56,9 +63,13 @@ Future<void> showAdsRemovalPaywall(BuildContext context) => showOfferingPaywall(
     );
 
 /// 패롯 충전 화면.
-Future<void> showParrotStorePaywall(BuildContext context) =>
+Future<void> showParrotStorePaywall(
+  BuildContext context, {
+  void Function(String message) say = showToast,
+}) =>
     showOfferingPaywall(
       context,
       offeringId: parrotStoreOfferingId,
       notReadyToast: parrotStoreNotReadyToast,
+      say: say,
     );

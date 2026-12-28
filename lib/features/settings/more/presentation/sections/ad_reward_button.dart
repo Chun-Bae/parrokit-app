@@ -51,7 +51,12 @@ String splitLabelInTwo(String label) {
 ///
 /// 광고 로드·시청·보상·쿨다운을 스스로 처리한다.
 class AdRewardButton extends StatefulWidget {
-  const AdRewardButton({super.key, required this.style, this.twoLines = false});
+  const AdRewardButton({
+    super.key,
+    required this.style,
+    this.twoLines = false,
+    this.say = showToast,
+  });
 
   /// 지갑 카드의 다른 버튼과 모양을 맞추려고 밖에서 받는다.
   final ButtonStyle style;
@@ -59,6 +64,10 @@ class AdRewardButton extends StatefulWidget {
   /// 좁은 칸(지갑 카드의 세 단추)에서는 글을 두 줄로 나눈다. 한 줄로 줄이면
   /// 360dp 폭 안드로이드에서 글자가 4dp쯤까지 작아져 못 읽었다(점검 4번, 12-20).
   final bool twoLines;
+
+  /// 못 틀었거나 늦을 때 말하는 길. 아래에서 올라온 창 안에 둘 때는 창에 적는
+  /// 것을 넘긴다 - 알림은 창 뒤에 깔려 안 보인다(12-29).
+  final void Function(String message) say;
 
   @override
   State<AdRewardButton> createState() => _AdRewardButtonState();
@@ -120,7 +129,7 @@ class _AdRewardButtonState extends State<AdRewardButton> {
     if (_starting) return;
     _starting = true;
     try {
-      if (!await canShowRewardedAd()) return;
+      if (!await canShowRewardedAd(toast: widget.say)) return;
     } finally {
       _starting = false;
     }
@@ -129,6 +138,7 @@ class _AdRewardButtonState extends State<AdRewardButton> {
     // 광고는 전체 화면으로 30초쯤 돈다. 그 사이에 이 섹션이 사라질 수 있으니
     // Provider는 미리 잡아 둔다.
     final userProvider = context.read<UserProvider>();
+    final say = widget.say;
 
     // 광고를 트는 동안 보상 서버를 미리 깨운다(5차, 사용자 요청). 30초면
     // 넉넉하다. 기다리지 않는다 - 못 깨워도 광고는 그대로 튼다.
@@ -137,7 +147,7 @@ class _AdRewardButtonState extends State<AdRewardButton> {
     AdService().showRewardedAd(
       onRewarded: (coins) async {
         if (coins == null) {
-          showToast('광고가 아직 준비 중이에요. 잠시 뒤 다시 시도해 주세요.');
+          say('광고가 아직 준비 중이에요. 잠시 뒤 다시 시도해 주세요.');
           return;
         }
 
@@ -167,7 +177,7 @@ class _AdRewardButtonState extends State<AdRewardButton> {
           if (!arrived) {
             // 못 기다렸다. 지급 자체는 서버에서 그대로 간다. 거짓으로
             // 축하하느니 늦게 말한다.
-            showToast('패롯 $coins개를 곧 받아요!');
+            say('패롯 $coins개를 곧 받아요!');
           } else if (mounted) {
             await showRewardCelebration(
               context,
@@ -182,7 +192,7 @@ class _AdRewardButtonState extends State<AdRewardButton> {
             await userProvider.addCoins(coins);
           } catch (e) {
             AppLogger.e('[AdReward] 광고 보상 지급 실패 coins=$coins', error: e);
-            showToast('광고 보상 지급에 실패했어요. 잠시 뒤 다시 시도해 주세요.');
+            say('광고 보상 지급에 실패했어요. 잠시 뒤 다시 시도해 주세요.');
             return;
           }
           // 단어 복습을 마쳤을 때와 같은 덮개로 띄운다(5차 568, 사용자 요청).

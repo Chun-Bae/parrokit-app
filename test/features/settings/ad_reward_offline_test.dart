@@ -35,7 +35,7 @@ void main() {
     final src = File(
             'lib/features/settings/more/presentation/sections/ad_reward_button.dart')
         .readAsStringSync();
-    final check = src.indexOf('await canShowRewardedAd()');
+    final check = src.indexOf('await canShowRewardedAd(toast: widget.say)');
     final show = src.indexOf('AdService().showRewardedAd(');
     expect(check, greaterThan(0));
     expect(show, greaterThan(check));
