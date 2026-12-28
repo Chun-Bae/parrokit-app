@@ -325,8 +325,11 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
     );
   }
 
-  Future<void> _showSearchSheet(BuildContext context) async {
+  Future<void> _showSearchSheet(BuildContext context,
+      {LibrarySearchMemory? memory}) async {
     final accountId = context.read<UserProvider?>()?.currentUser?.id ?? 'guest';
+    // 클립을 보고 돌아오면 같은 낱말·종류로 다시 띄운다.
+    final kept = memory ?? LibrarySearchMemory();
     // 예전엔 입력칸만 있고 아무것도 찾지 않았다. 이제 내 문장·단어와 클립
     // 제목·자막에서 찾는다(5차).
     await showAppSheet<void>(
@@ -355,8 +358,16 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
                   ),
             ),
             accountId: accountId,
-            onOpenClip: (clipId, {segment}) => context
-                .push(AppRoutes.clipsPlayPathOf(clipId, segment: segment)),
+            memory: kept,
+            // 검색 창은 닫힌 뒤다(플레이어가 창 밑에 깔려서 닫고 연다). 클립을
+            // 보고 뒤로 누르면 찾던 결과로 돌아오게 다시 띄운다. 전에는 검색이
+            // 사라져 다시 열고 낱말을 다시 적어야 했다(12-28).
+            onOpenClip: (clipId, {segment}) async {
+              await context
+                  .push(AppRoutes.clipsPlayPathOf(clipId, segment: segment));
+              if (!mounted || !context.mounted) return;
+              unawaited(_showSearchSheet(context, memory: kept));
+            },
           ),
         ),
       ),

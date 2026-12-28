@@ -315,6 +315,17 @@ bool kindHasMore(LibrarySearchResults results, LibrarySearchKind kind) =>
 String kindCountText(LibrarySearchResults results, LibrarySearchKind kind) =>
     '${kindCount(results, kind)}${kindHasMore(results, kind) ? '+' : ''}';
 
+/// 검색 창이 닫혔다 다시 뜰 때 이어 갈 것(적은 낱말, 고른 종류).
+///
+/// 클립은 검색 창을 닫고 연다(플레이어가 창 밑에 깔리기 때문이다). 전에는 클립
+/// 하나를 보고 뒤로 누르면 검색이 사라져, 다른 클립을 보려면 검색을 다시 열고
+/// 낱말을 다시 적어야 했다(12-28). 부르는 쪽이 이것을 들고 있다가 클립에서
+/// 돌아오면 같은 내용으로 다시 띄운다.
+class LibrarySearchMemory {
+  String query = '';
+  LibrarySearchKind kind = LibrarySearchKind.all;
+}
+
 class LibrarySearchSheet extends StatefulWidget {
   const LibrarySearchSheet({
     super.key,
@@ -322,7 +333,11 @@ class LibrarySearchSheet extends StatefulWidget {
     required this.onOpenClip,
     this.head,
     this.load,
+    this.memory,
   });
+
+  /// 있으면 여기 적힌 낱말·종류로 시작하고, 바뀔 때마다 여기에 적는다.
+  final LibrarySearchMemory? memory;
 
   final String accountId;
 
@@ -340,14 +355,22 @@ class LibrarySearchSheet extends StatefulWidget {
 }
 
 class _LibrarySearchSheetState extends State<LibrarySearchSheet> {
-  final _controller = TextEditingController();
+  late final _controller =
+      TextEditingController(text: widget.memory?.query ?? '');
   LibrarySearchData? _data;
   bool _failed = false;
-  LibrarySearchKind _kind = LibrarySearchKind.all;
+  late LibrarySearchKind _kind = widget.memory?.kind ?? LibrarySearchKind.all;
+
+  void _remember() {
+    widget.memory
+      ?..query = _controller.text
+      ..kind = _kind;
+  }
 
   @override
   void initState() {
     super.initState();
+    _controller.addListener(_remember);
     SentenceActivityStore.activityRevision.addListener(_reloadMemos);
     _reload();
   }
@@ -577,7 +600,8 @@ class _LibrarySearchSheetState extends State<LibrarySearchSheet> {
           TextField(
             key: const ValueKey('library-search-field'),
             controller: _controller,
-            autofocus: true,
+            // 클립에서 돌아와 찾던 결과를 다시 볼 때는 자판을 올리지 않는다.
+            autofocus: (widget.memory?.query ?? '').isEmpty,
             textInputAction: TextInputAction.search,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
@@ -615,7 +639,10 @@ class _LibrarySearchSheetState extends State<LibrarySearchSheet> {
                         label:
                             Text('${kind.label} ${kindCountText(full, kind)}개'),
                         selected: _kind == kind,
-                        onSelected: (_) => setState(() => _kind = kind),
+                        onSelected: (_) => setState(() {
+                          _kind = kind;
+                          _remember();
+                        }),
                       ),
                     ),
                 ],

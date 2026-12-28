@@ -379,6 +379,64 @@ void main() {
       expect(find.byType(LibrarySearchSheet), findsNothing);
     });
 
+    // 클립은 검색 창을 닫고 연다. 전에는 클립 하나를 보고 뒤로 누르면 검색이
+    // 사라져 다시 열고 낱말을 다시 적어야 했다(에뮬레이터, 12-28). 부르는 쪽이
+    // 적은 낱말과 고른 종류를 들고 있다가 같은 내용으로 다시 띄운다.
+    group('다시 띄울 때 이어 가기', () {
+      Future<void> openWith(
+          WidgetTester tester, LibrarySearchMemory memory) async {
+        await tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              height: 500,
+              child: LibrarySearchSheet(
+                accountId: 'guest',
+                onOpenClip: (_, {segment}) {},
+                load: () async => _data,
+                memory: memory,
+              ),
+            ),
+          ),
+        ));
+        await tester.pumpAndSettle();
+      }
+
+      TextField field(WidgetTester tester) => tester.widget<TextField>(
+          find.byKey(const ValueKey('library-search-field')));
+
+      testWidgets('적은 낱말과 고른 종류를 적어 둔다', (tester) async {
+        final memory = LibrarySearchMemory();
+        await openWith(tester, memory);
+        expect(field(tester).autofocus, isTrue, reason: '처음 열 때는 바로 적게 한다');
+
+        await tester.enterText(
+            find.byKey(const ValueKey('library-search-field')), '역이');
+        await tester.pump();
+        expect(memory.query, '역이');
+        expect(memory.kind, LibrarySearchKind.all);
+
+        await tester.tap(find.widgetWithText(ChoiceChip, '클립 1개'));
+        await tester.pump();
+        expect(memory.kind, LibrarySearchKind.clips);
+      });
+
+      testWidgets('적어 둔 낱말과 종류로 시작하고, 자판은 올리지 않는다', (tester) async {
+        final memory = LibrarySearchMemory()
+          ..query = '역이'
+          ..kind = LibrarySearchKind.clips;
+        await openWith(tester, memory);
+
+        expect(field(tester).controller!.text, '역이');
+        expect(field(tester).autofocus, isFalse);
+        expect(find.text('여행 영어'), findsOneWidget);
+        expect(
+            tester
+                .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '클립 1개'))
+                .selected,
+            isTrue);
+      });
+    });
+
     testWidgets('종류를 고르면 그 종류만 보여 준다', (tester) async {
       await open(tester);
       await tester.enterText(
