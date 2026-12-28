@@ -71,19 +71,6 @@ void main() {
     expect(code, contains('notificationErrorText('));
   });
 
-  test('알림 메뉴 단추는 알림이 없어도 열린다', () {
-    // 못 불러왔을 때 '새로 고침'으로 갈 길이 그 메뉴뿐이다.
-    final code = File(
-            'lib/features/community/notification/presentation/community_notification_screen.dart')
-        .readAsStringSync()
-        .replaceAll(RegExp(r'\s+'), ' ');
-    expect(code, contains("ValueKey('open-notification-actions')"));
-    expect(
-        code.contains('onPressed: provider.hasNotifications ? () => '
-            '_showNotificationActionsSheet'),
-        isFalse);
-  });
-
   testWidgets('알림이 없어도 당겨서 새로 고칠 수 있다', (tester) async {
     final provider = _EmptyProvider();
     await tester.pumpWidget(MaterialApp(

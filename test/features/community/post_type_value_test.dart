@@ -145,7 +145,6 @@ void main() {
       final pattern = RegExp(r"'(board|vote|question)'");
       for (final path in [
         'lib/features/community/notification/presentation/widgets/community_notification_tile.dart',
-        'lib/features/community/notification/presentation/widgets/community_notification_chip.dart',
         'lib/features/community/notification/presentation/utils/notification_text.dart',
         'lib/features/community/notification/data/models/community_notification_model.dart',
       ]) {

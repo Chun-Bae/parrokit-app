@@ -2,7 +2,6 @@ import 'package:parrokit/features/community/shell/presentation/utils/community_p
 import 'package:flutter/material.dart';
 import 'package:parrokit/features/community/notification/domain/entities/community_notification_item.dart';
 import 'package:parrokit/features/community/notification/presentation/utils/notification_text.dart';
-import 'community_notification_chip.dart';
 import 'package:parrokit/data/models/post.dart';
 
 class CommunityNotificationTile extends StatelessWidget {
@@ -74,19 +73,14 @@ class CommunityNotificationTile extends StatelessWidget {
                             height: 1.4,
                           ),
                         ),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            CommunityNotificationChip(
-                                boardType: item.boardType),
-                            const Spacer(),
-                            Text(
-                              _formatRelativeTime(item.createdAt),
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
+                        const SizedBox(height: 6),
+                        // 여기 있던 '게시판'·'질문'·'투표' 칩은 왼쪽 그림과 같은
+                        // 말이라 뺐다(12-29).
+                        Text(
+                          _formatRelativeTime(item.createdAt),
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
                         ),
                       ],
                     ),
@@ -121,9 +115,19 @@ class CommunityNotificationTile extends StatelessWidget {
         color: backgroundColor,
         shape: BoxShape.circle,
       ),
-      child: Icon(iconData, size: 20, color: foregroundColor),
+      child: Icon(iconData,
+          size: 20,
+          color: foregroundColor,
+          semanticLabel: _boardName(item.boardType)),
     );
   }
+
+  /// 화면 읽기에 그림 대신 들려주는 게시판 이름. 커뮤니티 탭 이름과 같다.
+  String _boardName(String boardType) => switch (boardType) {
+        questionPostType => '질문',
+        votePostType => '투표',
+        _ => '게시판',
+      };
 
   IconData _iconForBoardType(String boardType) {
     switch (boardType) {

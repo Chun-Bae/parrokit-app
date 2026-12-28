@@ -8,7 +8,6 @@ import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/features/community/notification/presentation/providers/community_notification_provider.dart';
 import 'package:parrokit/features/community/notification/presentation/sections/community_notification_list_section.dart';
 import 'package:parrokit/features/community/notification/presentation/utils/notification_text.dart';
-import 'package:parrokit/features/community/shared/presentation/widgets/community_options_sheet.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 
 class CommunityNotificationScreen extends StatefulWidget {
@@ -78,16 +77,17 @@ class _CommunityNotificationScreenState
                 icon: Icon(Icons.settings_outlined,
                     size: 24, color: context.tokens.textPrimary),
               ),
-              // 알림이 없어도 연다. 전에는 흐리게 꺼져 있어서, 목록을 못
-              // 불러왔을 때 '새로 고침'에 갈 길이 아예 없었다(5차).
-              IconButton(
-                key: const ValueKey('open-notification-actions'),
-                tooltip: '알림 메뉴',
-                onPressed: () =>
-                    _showNotificationActionsSheet(context, provider),
-                icon: Icon(Icons.more_vert_rounded,
-                    size: 24, color: context.tokens.textPrimary),
-              ),
+              // 전에는 '알림 메뉴'(모두 읽음·모두 지우기·새로 고침)를 거쳤다.
+              // 모두 읽음은 읽지 않은 수 옆으로 옮겼고, 목록은 새 알림이 오면
+              // 저절로 바뀌어 새로 고침은 뺐다(12-29). 당겨도 새로 읽는다.
+              if (provider.hasNotifications)
+                IconButton(
+                  key: const ValueKey('delete-all-notifications'),
+                  tooltip: '알림 모두 지우기',
+                  onPressed: () => _confirmDeleteAll(context, provider),
+                  icon: Icon(Icons.delete_sweep_outlined,
+                      size: 24, color: context.tokens.textPrimary),
+                ),
               const SizedBox(width: 4),
             ],
             bottom: PreferredSize(
@@ -97,11 +97,10 @@ class _CommunityNotificationScreenState
           ),
           body: Column(
             children: [
-              // 못 불러왔으면 '0개'도, 같은 말을 하는 빨간 띠도 두지 않는다.
-              // 알림이 하나도 없을 때도 그리지 않는다 - '읽지 않은 알림 0개 ·
-              // 전체 0개' 바로 밑에서 '알림이 없어요.'가 같은 말을 했다(12-28).
-              if (!provider.loadFailed && provider.notifications.isNotEmpty)
-                _NotificationSummaryBar(provider: provider),
+              // 못 불러왔으면 같은 말을 하는 빨간 띠를 두지 않는다. 다 읽었으면
+              // '읽지 않은 알림 0개 · 전체 7개'를 적지 않는다(12-29).
+              if (!provider.loadFailed && provider.unreadCount > 0)
+                _UnreadBar(provider: provider),
               if (provider.errorMessage != null && !provider.loadFailed)
                 Container(
                   width: double.infinity,
@@ -128,8 +127,8 @@ class _CommunityNotificationScreenState
 
   /// 알림을 모두 지우기 전에 한 번 묻는다.
   ///
-  /// 전에는 메뉴에서 '모두 지우기'를 누르는 순간 전부 사라졌다. 되돌릴 수
-  /// 없는데 확인이 없었다. 글·댓글 지우기와 같은 말과 모양으로 묻는다(5차).
+  /// 전에는 '모두 지우기'를 누르는 순간 전부 사라졌다. 되돌릴 수 없는데 확인이
+  /// 없었다. 글·댓글 지우기와 같은 말과 모양으로 묻는다(5차).
   Future<void> _confirmDeleteAll(
     BuildContext context,
     CommunityNotificationProvider provider,
@@ -166,78 +165,37 @@ class _CommunityNotificationScreenState
     if (!context.mounted || !deleted) return;
     showToast('알림을 모두 지웠어요.');
   }
-
-  Future<void> _showNotificationActionsSheet(
-    BuildContext context,
-    CommunityNotificationProvider provider,
-  ) async {
-    await showCommunityOptionsSheet(
-      context: context,
-      title: '알림 메뉴',
-      actions: [
-        CommunityOptionAction(
-          label: '모두 읽음',
-          // 다 읽었으면 할 일이 없다. 전에는 눌러도 조용히 닫히기만 했다(5차).
-          enabled: provider.unreadCount > 0,
-          disabledReason: '읽지 않은 알림이 없어요.',
-          onTap:
-              provider.unreadCount == 0 ? () async {} : provider.markAllAsRead,
-        ),
-        CommunityOptionAction(
-          label: '모두 지우기',
-          isDestructive: true,
-          enabled: provider.hasNotifications,
-          disabledReason: '지울 알림이 없어요.',
-          onTap: provider.hasNotifications
-              ? () => _confirmDeleteAll(context, provider)
-              : () async {},
-        ),
-        CommunityOptionAction(
-          label: '새로 고침',
-          onTap: provider.refresh,
-        ),
-      ],
-    );
-  }
 }
 
-class _NotificationSummaryBar extends StatelessWidget {
-  const _NotificationSummaryBar({
-    required this.provider,
-  });
+/// 읽지 않은 알림이 있을 때만 나오는 줄. 여기서 한 번에 읽음으로 바꾼다.
+class _UnreadBar extends StatelessWidget {
+  const _UnreadBar({required this.provider});
 
   final CommunityNotificationProvider provider;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.fromLTRB(16, 2, 4, 2),
       decoration: BoxDecoration(
-        color: colorScheme.surface,
-        border: Border(
-          bottom: BorderSide(color: context.tokens.disabled, width: 1),
-        ),
+        border: Border(bottom: BorderSide(color: context.tokens.disabled)),
       ),
       child: Row(
         children: [
-          Text(
-            unreadNotificationsLabel(provider.unreadCount),
-            style: theme.textTheme.labelLarge?.copyWith(
-              color: colorScheme.onSurface,
-              fontWeight: FontWeight.w700,
+          Expanded(
+            child: Text(
+              unreadNotificationsLabel(provider.unreadCount),
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: theme.colorScheme.onSurface,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
-          const SizedBox(width: 12),
-          Text(
-            '전체 ${provider.notifications.length}개',
-            style: theme.textTheme.labelLarge?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w600,
-            ),
+          TextButton(
+            onPressed: provider.markAllAsRead,
+            child: const Text('모두 읽음'),
           ),
         ],
       ),
