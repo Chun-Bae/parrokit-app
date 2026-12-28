@@ -32,7 +32,7 @@ class TtsElevenLabsVoiceSelectionSheet extends StatefulWidget {
 
 class _TtsElevenLabsVoiceSelectionSheetState
     extends State<TtsElevenLabsVoiceSelectionSheet> {
-  /// null이면 전체보기.
+  /// null이면 모든 억양.
   String? _selectedAccent;
 
   /// 목소리 목록을 읽는 일. build에서 만들면 억양을 고를 때마다 새로
@@ -88,16 +88,11 @@ class _TtsElevenLabsVoiceSelectionSheetState
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
               child: Text(
-                'ElevenLabs 목소리 고르기',
+                '목소리 고르기',
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w800,
                 ),
               ),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-              child: _AccentNoticeBanner(isDark: isDark),
             ),
             if (_sample.failed)
               const Padding(
@@ -227,31 +222,20 @@ class _TtsElevenLabsVoiceSelectionSheetState
                                             : null,
                                       ),
                                     ),
-                                    subtitle: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text(
-                                          voice.friendlyDescription,
-                                          style: theme.textTheme.labelSmall
-                                              ?.copyWith(
-                                            color: context.tokens.textSecondary,
-                                          ),
-                                        ),
-                                        if (voice.originLabel != null) ...[
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            _originTagText(voice.originFlag,
-                                                voice.originLabel!),
-                                            style: theme.textTheme.labelSmall
-                                                ?.copyWith(
-                                              color:
-                                                  context.tokens.textSecondary,
-                                            ),
-                                          ),
-                                        ],
-                                      ],
+                                    subtitle: Text(
+                                      [
+                                        if (voice.originLabel
+                                            case final origin?)
+                                          _originTagText(
+                                              voice.originFlag, origin),
+                                        if (voice.personLabel
+                                            case final person?)
+                                          person,
+                                      ].join(' · '),
+                                      style:
+                                          theme.textTheme.labelSmall?.copyWith(
+                                        color: context.tokens.textSecondary,
+                                      ),
                                     ),
                                     trailing: isSelected
                                         ? const Icon(Icons.check_circle_rounded,
@@ -277,52 +261,6 @@ class _TtsElevenLabsVoiceSelectionSheetState
             const SizedBox(height: AppSpacing.xl),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _AccentNoticeBanner extends StatelessWidget {
-  const _AccentNoticeBanner({required this.isDark});
-
-  final bool isDark;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: context.tokens.warningSoft,
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        border: Border.all(
-          color: context.tokens.warning,
-        ),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            Icons.warning_amber_rounded,
-            size: 18,
-            color: context.tokens.warning,
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Text(
-              '억양이 표시된 목소리는 다른 언어로 생성해도 그 억양이 남을 수 있어요. '
-              '다만 실제로는 큰 차이가 느껴지지 않는 경우도 많으니 참고만 해 주세요. '
-              '학습 언어의 정확한 발음이 중요하면 Gemini 사용을 권장해요.',
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: theme.colorScheme.onSurface,
-                fontWeight: FontWeight.w600,
-                height: 1.4,
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -367,7 +305,7 @@ class _AccentFilterDropdown extends StatelessWidget {
           items: [
             const DropdownMenuItem<String?>(
               value: null,
-              child: Text('전체보기'),
+              child: Text('모든 억양'),
             ),
             ...options.map(
               (origin) => DropdownMenuItem<String?>(

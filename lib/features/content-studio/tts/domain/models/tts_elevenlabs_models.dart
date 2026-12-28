@@ -1,7 +1,6 @@
 class TtsElevenLabsVoice {
   final String id;
   final String name;
-  final String category;
 
   /// ElevenLabs voice의 `labels` 메타데이터.
   ///
@@ -13,8 +12,6 @@ class TtsElevenLabsVoice {
   final String? gender;
   final String? age;
   final String? accent;
-  final String? tone;
-  final String? useCase;
 
   /// ElevenLabs가 올려 둔 샘플 소리의 주소. 만들지 않고 들을 수 있다.
   final String? previewUrl;
@@ -22,13 +19,10 @@ class TtsElevenLabsVoice {
   const TtsElevenLabsVoice({
     required this.id,
     required this.name,
-    required this.category,
     this.language,
     this.gender,
     this.age,
     this.accent,
-    this.tone,
-    this.useCase,
     this.previewUrl,
   });
 
@@ -38,13 +32,10 @@ class TtsElevenLabsVoice {
     return TtsElevenLabsVoice(
       id: (json['voice_id'] ?? json['voiceId']) as String? ?? '',
       name: json['name'] as String? ?? '',
-      category: json['category'] as String? ?? '',
       language: labels['language'] as String?,
       gender: labels['gender'] as String?,
       age: labels['age'] as String?,
       accent: labels['accent'] as String?,
-      tone: labels['description'] as String?,
-      useCase: labels['use_case'] as String?,
       previewUrl: (json['preview_url'] ?? json['previewUrl']) as String?,
     );
   }
@@ -52,23 +43,13 @@ class TtsElevenLabsVoice {
   /// 'Roger - Laid-Back, Casual, Resonant'에서 이름만.
   String get shortName => name.split(' - ').first.trim();
 
-  /// 성별/연령/톤/용도를 자연스러운 한 줄 설명으로 조합합니다. 언어/억양은 별도로
-  /// [originLabel]에서 다루므로 여기엔 포함하지 않습니다.
-  String get friendlyDescription {
-    final parts = <String>[];
-
-    final genderKo = _translateGender(gender);
-    final ageKo = _translateAge(age);
-    if (genderKo != null || ageKo != null) {
-      parts.add([ageKo, genderKo].whereType<String>().join(' '));
-    }
-
-    if (tone != null && tone!.isNotEmpty) parts.add('$tone 톤');
-
-    final useCaseKo = _translateUseCase(useCase);
-    if (useCaseKo != null) parts.add('$useCaseKo에 적합');
-
-    return parts.isEmpty ? category : parts.join(' · ');
+  /// '중년 남성'처럼 나이와 성별. 둘 다 모르면 null.
+  ///
+  /// 톤과 용도('소셜미디어 콘텐츠에 적합')는 적지 않는다. 톤은 이름 뒤에 이미
+  /// 있고, 용도는 듣고 배우는 사람이 고를 때 쓸 데가 없다.
+  String? get personLabel {
+    final parts = [_translateAge(age), _translateGender(gender)].nonNulls;
+    return parts.isEmpty ? null : parts.join(' ');
   }
 
   /// 학습된 언어(한국어 표기). 라벨이 없거나 인식하지 못하면 null.
@@ -186,18 +167,6 @@ String? _flagForLanguageCode(String? value) => switch (value) {
       'pl' => '🇵🇱',
       'vi' => '🇻🇳',
       'id' => '🇮🇩',
-      _ => null,
-    };
-
-String? _translateUseCase(String? value) => switch (value) {
-      'narration' => '내레이션',
-      'conversational' => '일상 대화',
-      'characters_animation' || 'characters' => '캐릭터 연기',
-      'social_media' => '소셜미디어 콘텐츠',
-      'entertainment_tv' => '방송/엔터테인먼트',
-      'informative_educational' => '교육 콘텐츠',
-      'advertisement' => '광고',
-      'news' => '뉴스',
       _ => null,
     };
 

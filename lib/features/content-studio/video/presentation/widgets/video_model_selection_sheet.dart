@@ -17,6 +17,5 @@ class VideoModelSelectionSheet extends StatelessWidget {
         isSelected: (model, _) => provider.model == model.id,
         accent: Theme.of(context).colorScheme.primary,
         onPick: (model) => provider.updateModel(model.id),
-        fitContent: true,
       );
 }

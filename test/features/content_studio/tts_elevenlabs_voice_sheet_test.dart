@@ -25,7 +25,6 @@ const _voiceJson = <Map<String, dynamic>>[
   {
     'voice_id': 'rachel',
     'name': 'Rachel',
-    'category': 'premade',
     'labels': {
       'accent': 'american',
       'gender': 'female',
@@ -37,30 +36,26 @@ const _voiceJson = <Map<String, dynamic>>[
   {
     'voice_id': 'george',
     'name': 'George',
-    'category': 'premade',
     'previewUrl': 'https://example.com/george.mp3',
     'labels': {'accent': 'british', 'gender': 'male'},
   },
   {
     'voice_id': 'kenji',
     'name': 'Kenji',
-    'category': 'premade',
     'labels': {'language': 'ja'},
   },
   {
     'voice_id': 'aria',
     'name': 'Aria',
-    'category': 'premade',
     'labels': {'accent': 'american'},
   },
   // 억양 이름순으로는 맨 앞('독일식')인데 목록에서는 뒤에 있다.
   {
     'voice_id': 'hans',
     'name': 'Hans',
-    'category': 'premade',
     'labels': {'language': 'de'},
   },
-  {'voice_id': 'plain', 'name': 'Plain', 'category': 'cloned'},
+  {'voice_id': 'plain', 'name': 'Plain'},
 ];
 
 class _Remote extends TtsRemoteDataSource {
@@ -88,7 +83,7 @@ class _Tts extends ChangeNotifier implements TtsProvider {
 }
 
 void main() {
-  const title = 'ElevenLabs 목소리 고르기';
+  const title = '목소리 고르기';
   final voices = [for (final j in _voiceJson) TtsElevenLabsVoice.fromJson(j)];
   TtsElevenLabsVoice voice(String id) => voices.firstWhere((v) => v.id == id);
   String tag(TtsElevenLabsVoice v) => v.originFlag != null
@@ -182,21 +177,22 @@ void main() {
         shown(tester), ['Rachel', 'George', 'Kenji', 'Aria', 'Hans', 'Plain']);
   });
 
-  testWidgets('제목·안내와 목소리마다 이름·설명·억양이 보인다', (tester) async {
+  testWidgets('목소리마다 이름과 억양·나이·성별 한 줄이 보인다', (tester) async {
     await open(tester);
 
     expect(find.text(title), findsOneWidget);
-    expect(find.textContaining('억양이 표시된 목소리는 다른 언어로 생성해도'), findsOneWidget);
     expect(shown(tester), [for (final v in voices) v.name]);
 
     final rachel = voice('rachel');
     final rachelTile = find.widgetWithText(ListTile, 'Rachel');
     expect(
         find.descendant(
-            of: rachelTile, matching: find.text(rachel.friendlyDescription)),
+            of: rachelTile,
+            matching: find.text('${tag(rachel)} · ${rachel.personLabel}')),
         findsOneWidget);
-    expect(find.descendant(of: rachelTile, matching: find.text(tag(rachel))),
-        findsOneWidget);
+    // 톤과 용도는 안 적는다.
+    expect(find.textContaining('적합'), findsNothing);
+    expect(find.textContaining('calm'), findsNothing);
     // 언어만 아는 목소리는 그 언어로 적는다.
     expect(
         find.descendant(
@@ -242,8 +238,8 @@ void main() {
   });
 
   test('이름은 설명을 뗀 앞부분이다', () {
-    const voice = TtsElevenLabsVoice(
-        id: 'r', name: 'Roger - Laid-Back, Casual', category: 'premade');
+    const voice =
+        TtsElevenLabsVoice(id: 'r', name: 'Roger - Laid-Back, Casual');
     expect(voice.shortName, 'Roger');
     expect(voices.first.shortName, 'Rachel');
   });
@@ -258,7 +254,7 @@ void main() {
   });
 
   group('억양으로 거르기', () {
-    testWidgets('거르개에는 전체보기와 목소리에 있는 억양만, 이름순으로 나온다', (tester) async {
+    testWidgets('거르개에는 모든 억양과 목소리에 있는 억양만, 이름순으로 나온다', (tester) async {
       await open(tester);
       await tester.tap(find.byType(DropdownButton<String?>));
       await tester.pumpAndSettle();
@@ -278,17 +274,17 @@ void main() {
           .toList();
       // 닫힌 단추가 지금 값도 한 번 그린다. 펼친 목록은 그 뒤다.
       expect(items.sublist(items.length - 5),
-          ['전체보기', for (final label in sorted) labels[label]]);
+          ['모든 억양', for (final label in sorted) labels[label]]);
     });
 
-    testWidgets('억양을 고르면 그 억양의 목소리만 보이고, 전체보기로 돌아온다', (tester) async {
+    testWidgets('억양을 고르면 그 억양의 목소리만 보이고, 모든 억양으로 돌아온다', (tester) async {
       await open(tester, chosen: 'aria');
       await filterBy(tester, tag(voice('rachel')));
 
       expect(shown(tester), ['Rachel', 'Aria']);
       expect(checked(tester), ['Aria']);
 
-      await filterBy(tester, '전체보기');
+      await filterBy(tester, '모든 억양');
       expect(shown(tester), hasLength(6));
     });
 

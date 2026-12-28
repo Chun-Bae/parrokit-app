@@ -83,7 +83,7 @@ class _Sheet {
 final _sheets = <_Sheet>[
   _Sheet(
     what: 'Gemini 모델',
-    title: 'Gemini 음성 모델 고르기',
+    title: '모델 고르기',
     build: (p) => TtsGeminiModelSelectionSheet(provider: p),
     items: [
       for (final m in geminiModels)
@@ -96,7 +96,7 @@ final _sheets = <_Sheet>[
   ),
   _Sheet(
     what: 'ElevenLabs 모델',
-    title: 'ElevenLabs 음성 모델 고르기',
+    title: '모델 고르기',
     build: (p) => TtsElevenLabsModelSelectionSheet(provider: p),
     items: [
       for (final m in elevenLabsModels)
@@ -109,7 +109,7 @@ final _sheets = <_Sheet>[
   ),
   _Sheet(
     what: 'Gemini 목소리',
-    title: 'Gemini 목소리 고르기',
+    title: '목소리 고르기',
     build: (p) => TtsGeminiVoiceSelectionSheet(provider: p),
     items: [
       for (final v in geminiVoices)
@@ -174,7 +174,7 @@ void main() {
       final first = sheet.items.first;
       final second = sheet.items[1];
 
-      testWidgets('제목과 줄마다 이름·설명이 보이고, 화면의 85%까지 찬다', (tester) async {
+      testWidgets('제목과 줄마다 이름·설명이 보이고, 창은 줄 수만큼만 크다', (tester) async {
         await open(tester, sheet);
 
         expect(find.text(sheet.title), findsOneWidget);
@@ -182,9 +182,14 @@ void main() {
           expect(find.widgetWithText(ListTile, item.name), findsOneWidget);
           expect(find.text(item.description), findsWidgets);
         }
-        expect(
-            tester.getSize(find.byType(sheet.build(_Tts()).runtimeType)).height,
-            screen.height * 0.85);
+        final rows = [
+          for (final item in sheet.items)
+            tester.getSize(find.widgetWithText(ListTile, item.name)).height,
+        ].reduce((a, b) => a + b);
+        final height =
+            tester.getSize(find.byType(sheet.build(_Tts()).runtimeType)).height;
+        expect(height, greaterThan(rows));
+        expect(height, lessThan(rows + 160));
       });
 
       testWidgets('고른 줄에만 체크가 붙고 굵게, 제 색으로 보인다', (tester) async {
@@ -262,7 +267,6 @@ void main() {
       // 아직 손으로 그리는 것(꼴이 조금씩 다르다 — 다음 조각).
       'tts_elevenlabs_voice_selection_sheet.dart',
       'tts_language_selection_sheet.dart',
-      'tts_voice_selection_sheet.dart',
     ]);
   });
 }

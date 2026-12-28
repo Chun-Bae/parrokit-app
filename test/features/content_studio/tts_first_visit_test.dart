@@ -97,15 +97,17 @@ void main() {
   });
 
   group('기본 목소리', () {
-    test('서버가 모르는 언어는 목록의 첫 Standard를 보낸다', () async {
+    test('안 골랐으면 목록의 자연스러운 목소리를 보낸다', () async {
       tts
         ..updateText('你好')
         ..updateLanguage('cmn-CN');
       await tts.fetchAvailableVoices();
       await tts.generateTts();
       expect(server.sent.single,
-          (language: 'cmn-CN', voiceId: 'cmn-CN-Standard-A'));
-      expect(tts.voiceId, isEmpty, reason: '화면에는 그대로 기본 목소리다');
+          (language: 'cmn-CN', voiceId: 'cmn-CN-Wavenet-A'));
+      expect(tts.voiceId, isEmpty, reason: '고른 것으로 남기지는 않는다');
+      expect(tts.googleVoiceInUse, 'cmn-CN-Wavenet-A',
+          reason: '화면이 적는 목소리와 보낸 목소리가 같다');
     });
 
     test('목록을 아직 안 받았으면 받아서 고른다', () async {
@@ -117,7 +119,16 @@ void main() {
       expect(server.sent.single.voiceId, 'fr-FR-Standard-F');
     });
 
-    test('서버가 아는 언어는 비워 보내고 목록도 새로 묻지 않는다', () async {
+    test('영어도 목록을 받았으면 자연스러운 목소리를 보낸다', () async {
+      tts
+        ..updateText('Hello')
+        ..updateLanguage('en-US');
+      await tts.fetchAvailableVoices();
+      await tts.generateTts();
+      expect(server.sent.single.voiceId, 'en-US-Wavenet-A');
+    });
+
+    test('목록이 없어도 서버가 아는 언어는 비워 보내고 새로 묻지 않는다', () async {
       tts
         ..updateText('Hello')
         ..updateLanguage('en-US');

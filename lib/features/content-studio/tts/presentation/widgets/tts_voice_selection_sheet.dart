@@ -8,19 +8,13 @@ import 'package:parrokit/features/content-studio/tts/domain/models/tts_google_mo
 import 'package:parrokit/features/content-studio/tts/presentation/providers/tts_provider.dart';
 import 'package:parrokit/features/content-studio/tts/presentation/voice_sample.dart';
 
-/// 커스텀 큐레이션 대상 등급(Standard/WaveNet)에 속하는 구글 보이스 1개.
-class _GoogleVoiceEntry {
-  const _GoogleVoiceEntry({
-    required this.voiceId,
-    required this.tier,
-    required this.gender,
-  });
+typedef _Voice = ({String id, String tier, String gender});
 
-  final String voiceId;
-  final String tier;
-  final String gender;
-}
-
+/// 구글 목소리 고르기.
+///
+/// 전에는 '목소리 종류 → 성별 → 목소리'를 차례로 골랐다. 두 종류의 값이 같아서
+/// 먼저 고를 까닭이 없고, 다른 종류의 목소리는 되돌아가야 보였다. 이제 한 목록에
+/// 다 있고 성별만 거른다.
 class TtsVoiceSelectionSheet extends StatefulWidget {
   const TtsVoiceSelectionSheet({super.key, required this.provider});
 
@@ -31,117 +25,45 @@ class TtsVoiceSelectionSheet extends StatefulWidget {
 }
 
 class _TtsVoiceSelectionSheetState extends State<TtsVoiceSelectionSheet> {
-  List<_GoogleVoiceEntry> _entries = [];
-  String? _selectedTier;
-  String? _selectedGender;
+  /// 눌러서 고른 성별. 안 눌렀으면 지금 목소리의 성별이다.
+  String? _pickedGender;
 
   final _sample = VoiceSample();
 
   @override
   void initState() {
     super.initState();
-    _parseVoices();
-    _initSelection();
     // 시트는 provider를 보기만 하고 듣지는 않았다. 목록을 다 읽어도,
     // '다시 시도'로 다시 읽어도 시트가 그대로였다(5차 395).
-    widget.provider.addListener(_onProviderChanged);
-    _sample.addListener(_onSampleChanged);
+    widget.provider.addListener(_redraw);
+    _sample.addListener(_redraw);
   }
 
-  void _onSampleChanged() => setState(() {});
-
-  /// 목록이 들어오면 다시 그리고 고른 값을 맞춘다.
-  void _onProviderChanged() {
-    if (!mounted) return;
-    setState(() {
-      _parseVoices();
-      _initSelection();
-    });
-  }
-
-  @override
-  void didUpdateWidget(covariant TtsVoiceSelectionSheet oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.provider.availableVoices != oldWidget.provider.availableVoices) {
-      _parseVoices();
-      _initSelection();
-    }
+  void _redraw() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
-    widget.provider.removeListener(_onProviderChanged);
+    widget.provider.removeListener(_redraw);
     _sample.dispose();
     super.dispose();
   }
 
-  void _parseVoices() {
-    final curatedTierIds = googleModels.map((m) => m.id).toSet();
-    _entries = widget.provider.availableVoices
-        .map((v) {
-          final name = (v['name'] ?? '').toString();
-          final parts = name.split('-');
-          if (parts.length < 2) return null;
-          final tier = parts[parts.length - 2];
-          if (!curatedTierIds.contains(tier)) return null;
-          return _GoogleVoiceEntry(
-            voiceId: name,
-            tier: tier,
-            gender: (v['ssmlGender'] ?? '').toString(),
-          );
-        })
-        .whereType<_GoogleVoiceEntry>()
-        .toList()
-      ..sort((a, b) => a.voiceId.compareTo(b.voiceId));
-  }
-
-  List<String> _tiersInOrder() {
-    final available = _entries.map((e) => e.tier).toSet();
-    return googleModels.map((m) => m.id).where(available.contains).toList();
-  }
-
-  List<String> _gendersFor(String tier) {
-    final genders = _entries
-        .where((e) => e.tier == tier)
-        .map((e) => e.gender)
-        .toSet()
-        .toList();
-    genders.sort();
-    return genders;
-  }
-
-  List<_GoogleVoiceEntry> _candidatesFor(String tier, String gender) {
-    return _entries.where((e) => e.tier == tier && e.gender == gender).toList();
-  }
-
-  void _initSelection() {
-    final tiers = _tiersInOrder();
-    if (tiers.isEmpty) {
-      _selectedTier = null;
-      _selectedGender = null;
-      return;
-    }
-
-    final currentVoice = widget.provider.voiceId;
-    final currentEntry =
-        _entries.where((e) => e.voiceId == currentVoice).firstOrNull;
-
-    _selectedTier = currentEntry?.tier ?? tiers.first;
-    final genders = _gendersFor(_selectedTier!);
-    _selectedGender =
-        currentEntry?.gender ?? (genders.isNotEmpty ? genders.first : null);
-  }
-
-  void _selectTier(String tier) {
-    setState(() {
-      _selectedTier = tier;
-      final genders = _gendersFor(tier);
-      _selectedGender = genders.isNotEmpty ? genders.first : null;
-    });
-  }
-
-  void _selectGender(String gender) {
-    setState(() => _selectedGender = gender);
+  /// 고를 수 있는 목소리. 자연스러운 것부터, 그 안에서는 이름 차례다.
+  List<_Voice> _voices() {
+    final all = [
+      for (final voice in widget.provider.availableVoices)
+        (
+          id: '${voice['name'] ?? ''}',
+          tier: googleVoiceTier('${voice['name'] ?? ''}'),
+          gender: '${voice['ssmlGender'] ?? ''}',
+        ),
+    ]..sort((a, b) => a.id.compareTo(b.id));
+    return [
+      for (final tier in googleVoiceTiers.keys)
+        ...all.where((voice) => voice.tier == tier),
+    ];
   }
 
   @override
@@ -149,12 +71,15 @@ class _TtsVoiceSelectionSheetState extends State<TtsVoiceSelectionSheet> {
     final theme = Theme.of(context);
     final mutedText = context.tokens.textSecondary;
 
-    final tiers = _tiersInOrder();
-    final genders =
-        _selectedTier == null ? <String>[] : _gendersFor(_selectedTier!);
-    final candidates = (_selectedTier == null || _selectedGender == null)
-        ? <_GoogleVoiceEntry>[]
-        : _candidatesFor(_selectedTier!, _selectedGender!);
+    final voices = _voices();
+    final genders = {for (final voice in voices) voice.gender}.toList()..sort();
+    final inUse = widget.provider.googleVoiceInUse;
+    final gender = genders.contains(_pickedGender)
+        ? _pickedGender
+        : voices.where((voice) => voice.id == inUse).firstOrNull?.gender ??
+            genders.firstOrNull;
+    final shown = voices.where((voice) => voice.gender == gender).toList();
+    final tiers = {for (final voice in shown) voice.tier};
 
     return Container(
       constraints: BoxConstraints(
@@ -213,7 +138,7 @@ class _TtsVoiceSelectionSheetState extends State<TtsVoiceSelectionSheet> {
                   ),
                 ),
               )
-            else if (tiers.isEmpty)
+            else if (voices.isEmpty)
               Expanded(
                 child: Center(
                   child: Text(
@@ -224,113 +149,49 @@ class _TtsVoiceSelectionSheetState extends State<TtsVoiceSelectionSheet> {
                 ),
               )
             else ...[
-              // 영어 이름을 괄호로 덧붙이지 않는다(5차 412).
-              _SectionLabel(text: '목소리 종류', mutedColor: mutedText),
-              const SizedBox(height: AppSpacing.sm),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: tiers.map((tier) {
-                    final model = googleModels.firstWhere((m) => m.id == tier);
-                    final isSelected = _selectedTier == tier;
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                      child: _ModelChoiceTile(
-                        name: model.name,
-                        description: model.description,
-                        isSelected: isSelected,
-                        onTap: () => _selectTier(tier),
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              _SectionLabel(text: '성별', mutedColor: mutedText),
-              const SizedBox(height: AppSpacing.sm),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-                child: Wrap(
-                  spacing: AppSpacing.sm,
-                  children: genders.map((gender) {
-                    final isSelected = _selectedGender == gender;
-                    return ChoiceChip(
-                      label: Text(googleGenderLabel(gender)),
-                      selected: isSelected,
-                      onSelected: (_) => _selectGender(gender),
-                      selectedColor:
-                          theme.colorScheme.primary.withValues(alpha: 0.15),
-                      labelStyle: theme.textTheme.bodyMedium?.copyWith(
-                        fontWeight:
-                            isSelected ? FontWeight.bold : FontWeight.normal,
-                        color: isSelected
-                            ? context.tokens.primary
-                            : context.tokens.textPrimary,
-                      ),
-                      side: isSelected
-                          ? BorderSide(color: theme.colorScheme.primary)
-                          : null,
-                    );
-                  }).toList(),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              _SectionLabel(text: '목소리', mutedColor: mutedText),
-              const SizedBox(height: AppSpacing.sm),
-              Expanded(
-                child: candidates.isEmpty
-                    ? Center(
-                        child: Text(
-                          '그 조합의 목소리가 없어요.',
-                          style: theme.textTheme.bodyMedium
-                              ?.copyWith(color: mutedText),
+              if (genders.length > 1)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.sm),
+                  child: Wrap(
+                    spacing: AppSpacing.sm,
+                    children: [
+                      for (final each in genders)
+                        ChoiceChip(
+                          label: Text(googleGenderLabel(each)),
+                          selected: each == gender,
+                          // 체크가 붙었다 떨어지면 옆 칩이 밀린다.
+                          showCheckmark: false,
+                          onSelected: (_) =>
+                              setState(() => _pickedGender = each),
                         ),
-                      )
-                    : ListView.builder(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.md),
-                        itemCount: candidates.length,
-                        itemBuilder: (context, index) {
-                          final entry = candidates[index];
-                          final isSelected =
-                              widget.provider.voiceId == entry.voiceId;
-
-                          return ListTile(
-                            title: Text(
-                              // '목소리 1, 2, 3…'은 무엇인지 말해 주지
-                              // 않는다. 성별과 끝 글자로 부른다(5차 412).
-                              googleVoiceLabel(entry.voiceId,
-                                  ssmlGender: entry.gender),
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                fontWeight: isSelected
-                                    ? FontWeight.bold
-                                    : FontWeight.normal,
-                                color:
-                                    isSelected ? context.tokens.primary : null,
-                              ),
+                    ],
+                  ),
+                ),
+              Expanded(
+                child: ListView(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                  children: [
+                    for (final tier in tiers) ...[
+                      if (tiers.length > 1)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(AppSpacing.md,
+                              AppSpacing.md, AppSpacing.md, AppSpacing.xs),
+                          child: Text(
+                            googleVoiceTiers[tier]!,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: mutedText,
                             ),
-                            leading: VoiceSampleButton(
-                              sample: _sample,
-                              voiceId: entry.voiceId,
-                              source: () => widget.provider
-                                  .previewGoogleVoice(entry.voiceId),
-                              color: theme.colorScheme.primary,
-                            ),
-                            trailing: isSelected
-                                ? Icon(Icons.check_circle_rounded,
-                                    color: theme.colorScheme.primary)
-                                : null,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(AppRadius.sm),
-                            ),
-                            onTap: () {
-                              widget.provider.updateVoiceId(entry.voiceId);
-                              Navigator.pop(context);
-                            },
-                          );
-                        },
-                      ),
+                          ),
+                        ),
+                      for (final voice in shown)
+                        if (voice.tier == tier)
+                          _row(context, voice, selected: voice.id == inUse),
+                    ],
+                  ],
+                ),
               ),
             ],
             const SizedBox(height: AppSpacing.xl),
@@ -339,101 +200,35 @@ class _TtsVoiceSelectionSheetState extends State<TtsVoiceSelectionSheet> {
       ),
     );
   }
-}
 
-class _SectionLabel extends StatelessWidget {
-  const _SectionLabel({required this.text, required this.mutedColor});
-
-  final String text;
-  final Color mutedColor;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-      child: Text(
-        text,
-        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w700,
-              color: mutedColor,
-            ),
+  Widget _row(BuildContext context, _Voice voice, {required bool selected}) {
+    final theme = Theme.of(context);
+    return ListTile(
+      title: Text(
+        // '목소리 1, 2, 3…'은 무엇인지 말해 주지 않는다. 성별과 끝 글자로
+        // 부른다(5차 412).
+        googleVoiceLabel(voice.id, ssmlGender: voice.gender),
+        style: theme.textTheme.bodyMedium?.copyWith(
+          fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+          color: selected ? context.tokens.primary : null,
+        ),
       ),
+      leading: VoiceSampleButton(
+        sample: _sample,
+        voiceId: voice.id,
+        source: () => widget.provider.previewGoogleVoice(voice.id),
+        color: theme.colorScheme.primary,
+      ),
+      trailing: selected
+          ? Icon(Icons.check_circle_rounded, color: theme.colorScheme.primary)
+          : null,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+      ),
+      onTap: () {
+        widget.provider.updateVoiceId(voice.id);
+        Navigator.pop(context);
+      },
     );
   }
-}
-
-class _ModelChoiceTile extends StatelessWidget {
-  const _ModelChoiceTile({
-    required this.name,
-    required this.description,
-    required this.isSelected,
-    required this.onTap,
-  });
-
-  final String name;
-  final String description;
-  final bool isSelected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    return Semantics(
-        button: true,
-        selected: isSelected,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(AppRadius.sm),
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(AppSpacing.md),
-            decoration: BoxDecoration(
-              color: isSelected
-                  ? theme.colorScheme.primary.withValues(alpha: 0.1)
-                  : (isDark
-                      ? context.tokens.surfaceContainerHigh
-                      : context.tokens.surfaceContainer),
-              borderRadius: BorderRadius.circular(AppRadius.sm),
-              border: Border.all(
-                color:
-                    isSelected ? theme.colorScheme.primary : Colors.transparent,
-              ),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        name,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          color: isSelected ? context.tokens.primary : null,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        description,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: context.tokens.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (isSelected)
-                  Icon(Icons.check_circle_rounded,
-                      color: theme.colorScheme.primary, size: 20),
-              ],
-            ),
-          ),
-        ));
-  }
-}
-
-extension _FirstOrNull<T> on Iterable<T> {
-  T? get firstOrNull => isEmpty ? null : first;
 }

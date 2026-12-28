@@ -353,7 +353,10 @@ void main() {
         {'name': 'en-US-Wavenet-B', 'ssmlGender': 'MALE'},
       ];
       await open(tester);
-      expect(find.text('기본 목소리'), findsOneWidget);
+      // 안 골랐어도 실제로 읽을 목소리를 적는다.
+      expect(tts.voiceId, isEmpty);
+      expect(find.text('여성 A'), findsOneWidget);
+      expect(find.text('기본 목소리'), findsNothing);
 
       tts.updateVoiceId('en-US-Wavenet-B');
       await tester.pumpAndSettle();
@@ -380,12 +383,12 @@ void main() {
       await tapText(tester, 'Gemini');
 
       await tapText(tester, '모델');
-      expect(find.text('Gemini 음성 모델 고르기'), findsOneWidget);
+      expect(find.text('모델 고르기'), findsOneWidget);
       await tester.tapAt(const Offset(20, 20));
       await tester.pumpAndSettle();
 
       await tapText(tester, '목소리');
-      expect(find.text('Gemini 목소리 고르기'), findsOneWidget);
+      expect(find.text('목소리 고르기'), findsOneWidget);
     });
 
     testWidgets('ElevenLabs의 모델 줄은 제 고르기 창을 띄운다', (tester) async {
@@ -393,7 +396,7 @@ void main() {
       await tapText(tester, 'ElevenLabs');
       await tapText(tester, '모델');
 
-      expect(find.text('ElevenLabs 음성 모델 고르기'), findsOneWidget);
+      expect(find.text('모델 고르기'), findsOneWidget);
     });
 
     testWidgets('목소리 목록을 못 읽으면 그렇게 적고, 그래도 만들 수 있다고 알린다', (tester) async {

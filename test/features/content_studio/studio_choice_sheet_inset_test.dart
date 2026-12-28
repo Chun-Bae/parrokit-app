@@ -14,8 +14,7 @@ void main() {
   const screen = Size(400, 800);
   const navBar = 48.0;
 
-  Future<void> pumpSheet(WidgetTester tester,
-      {required bool fitContent}) async {
+  Future<void> pumpSheet(WidgetTester tester, {required int rows}) async {
     tester.view.physicalSize = screen;
     tester.view.devicePixelRatio = 1;
     tester.view.padding = const FakeViewPadding(bottom: navBar);
@@ -28,13 +27,12 @@ void main() {
           alignment: Alignment.bottomCenter,
           child: StudioChoiceSheet<int>(
             title: '고르기',
-            items: List.generate(fitContent ? 3 : 30, (i) => i),
+            items: List.generate(rows, (i) => i),
             nameOf: (i) => '항목 $i',
             descriptionOf: (i) => '설명 $i',
             isSelected: (_, i) => i == 0,
             accent: Colors.blue,
             onPick: (_) {},
-            fitContent: fitContent,
           ),
         ),
       ),
@@ -47,12 +45,15 @@ void main() {
       .bottom;
 
   testWidgets('줄이 몇 안 되는 창의 마지막 줄이 아래 시스템 줄 위에 있다', (tester) async {
-    await pumpSheet(tester, fitContent: true);
+    await pumpSheet(tester, rows: 3);
     expect(bottomOf(tester, '항목 2'), lessThanOrEqualTo(screen.height - navBar));
   });
 
   testWidgets('긴 목록을 끝까지 내려도 마지막 줄이 아래 시스템 줄 위에 있다', (tester) async {
-    await pumpSheet(tester, fitContent: false);
+    await pumpSheet(tester, rows: 30);
+    // 줄이 많아도 화면의 85%까지만 크고 그 안에서 구른다.
+    expect(tester.getSize(find.byType(StudioChoiceSheet<int>)).height,
+        screen.height * 0.85);
     await tester.scrollUntilVisible(find.text('항목 29'), 200);
     await tester.pumpAndSettle();
     await tester.drag(find.byType(ListView), const Offset(0, -2000));

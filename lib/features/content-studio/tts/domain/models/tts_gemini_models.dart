@@ -50,26 +50,26 @@ const List<TtsGeminiVoice> geminiVoices = [
   TtsGeminiVoice(
     id: 'Aoede',
     name: 'Aoede',
-    description: '차분하고 명확한 음성',
+    description: '여성 · 차분하고 또렷해요',
   ),
   TtsGeminiVoice(
     id: 'Puck',
     name: 'Puck',
-    description: '에너지 넘치는 친근한 음성',
+    description: '남성 · 밝고 친근해요',
   ),
   TtsGeminiVoice(
     id: 'Charon',
     name: 'Charon',
-    description: '진중하고 신뢰감 있는 음성',
+    description: '남성 · 진중하고 믿음직해요',
   ),
   TtsGeminiVoice(
     id: 'Kore',
     name: 'Kore',
-    description: '부드럽고 따뜻한 음성',
+    description: '여성 · 부드럽고 따뜻해요',
   ),
   TtsGeminiVoice(
     id: 'Fenrir',
     name: 'Fenrir',
-    description: '강력하고 묵직한 음성',
+    description: '남성 · 힘 있고 묵직해요',
   ),
 ];

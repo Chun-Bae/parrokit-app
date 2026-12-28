@@ -11,7 +11,7 @@ class TtsGeminiVoiceSelectionSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => StudioChoiceSheet<TtsGeminiVoice>(
-        title: 'Gemini 목소리 고르기',
+        title: '목소리 고르기',
         items: geminiVoices,
         nameOf: (voice) => voice.name,
         descriptionOf: (voice) => voice.description,

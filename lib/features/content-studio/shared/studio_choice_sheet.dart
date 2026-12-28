@@ -19,7 +19,6 @@ class StudioChoiceSheet<T> extends StatelessWidget {
     required this.isSelected,
     required this.accent,
     required this.onPick,
-    this.fitContent = false,
   });
 
   final String title;
@@ -37,16 +36,14 @@ class StudioChoiceSheet<T> extends StatelessWidget {
   /// 줄을 눌렀을 때. 창은 여기서 닫는다.
   final ValueChanged<T> onPick;
 
-  /// 창을 줄 수만큼만 키운다(영상 모델처럼 줄이 몇 안 될 때). 아니면 늘
-  /// 화면의 85%까지 차고 목록이 그 안에서 구른다.
-  final bool fitContent;
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
     final list = ListView.builder(
-      shrinkWrap: fitContent,
+      // 창은 줄 수만큼만 크고, 화면의 85%를 넘으면 그 안에서 구른다. 전에는
+      // 두세 줄짜리도 늘 85%까지 차서, 줄은 손에서 먼 위쪽에 몰렸다.
+      shrinkWrap: true,
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
       itemCount: items.length,
       itemBuilder: (context, index) {
@@ -97,7 +94,7 @@ class StudioChoiceSheet<T> extends StatelessWidget {
         top: false,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: fitContent ? MainAxisSize.min : MainAxisSize.max,
+          mainAxisSize: MainAxisSize.min,
           children: [
             // 손잡이는 앱 테마(showDragHandle)가 그린다. 직접 하나 더 그려 둘이
             // 보였다(아이폰 시뮬레이터, 안드로이드 점검 176).
@@ -111,7 +108,7 @@ class StudioChoiceSheet<T> extends StatelessWidget {
               ),
             ),
             const SizedBox(height: AppSpacing.md),
-            if (fitContent) list else Expanded(child: list),
+            Flexible(child: list),
             const SizedBox(height: AppSpacing.xl),
           ],
         ),

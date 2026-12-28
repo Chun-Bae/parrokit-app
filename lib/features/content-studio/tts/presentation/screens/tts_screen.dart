@@ -323,19 +323,17 @@ class _TtsScreenContentState extends State<_TtsScreenContent> {
                                     // 목록이 없는 것인지 못 가져온 것인지
                                     // 알 수 없었다(5차).
                                     ? '목록을 불러오지 못했어요'
-                                    : (provider.voiceId.isEmpty
-                                        ? '기본 목소리'
-                                        // 전에는 'en-US-Wavenet-A'가 그대로
-                                        // 떴다(5차 412).
-                                        : googleVoiceLabel(
-                                            provider.voiceId,
-                                            ssmlGender: provider.availableVoices
-                                                .where((v) =>
-                                                    v['name'] ==
-                                                    provider.voiceId)
-                                                .firstOrNull?['ssmlGender']
-                                                ?.toString(),
-                                          )),
+                                    // 안 골랐어도 실제로 읽을 목소리를
+                                    // 적는다. 고르기 창의 체크와 같다.
+                                    : googleVoiceLabel(
+                                        provider.googleVoiceInUse,
+                                        ssmlGender: provider.availableVoices
+                                            .where((v) =>
+                                                v['name'] ==
+                                                provider.googleVoiceInUse)
+                                            .firstOrNull?['ssmlGender']
+                                            ?.toString(),
+                                      ),
                             accentColor: theme.colorScheme.primary,
                             onTap: () =>
                                 _showVoiceSelectionSheet(context, provider),

@@ -45,6 +45,12 @@ class TtsProvider extends ChangeNotifier {
         TtsProviderType.gemini => _gemini.voiceId,
       };
 
+  /// 실제로 읽을 구글 목소리. 안 골랐으면 기본으로 쓰는 것이고, 목록을 아직 못
+  /// 받아 무엇일지 모르면 빈 글이다.
+  String get googleVoiceInUse => _google.voiceId.isNotEmpty
+      ? _google.voiceId
+      : defaultGoogleVoice(_language, _availableVoices) ?? '';
+
   // 배우는 말로 시작한다(5차 360). 전에는 한국어로 열려서, 영어 문장을
   // 그대로 만들면 한국어 목소리가 영어를 읽었다.
   String _language = defaultTtsLanguageCode;

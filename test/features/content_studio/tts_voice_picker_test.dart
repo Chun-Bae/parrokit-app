@@ -1,10 +1,8 @@
-// 구글 목소리 고르기 창의 '등급 → 성별 → 목소리'(정리 잡 반복 426).
+// 구글 목소리 고르기 창(정리 잡 반복 426, 한 목록으로 합침 12-29).
 //
 // 서버가 준 목소리 목록을 이름(`<언어>-<등급>-<글자>`)으로 갈라, 우리가 파는
-// 등급(Standard·WaveNet)만 남기고, 지금 목소리의 등급·성별로 연다. 목록이
-// 들어오는 것과 실패·다시 시도는 `tts_voice_load_test`가 보지만, 이 고르는
-// 길은 테스트에 안 닿았다(36%). 깨지면 엉뚱한 등급(값이 다른 목소리)을 고르게
-// 되거나, 고른 목소리가 아닌 것으로 만든다.
+// 두 등급만 한 목록에 자연스러운 것부터 보이고 성별로만 거른다. 깨지면 우리가
+// 팔지 않는 비싼 목소리가 섞이거나, 체크된 것과 다른 목소리로 만든다.
 //
 // 실행: flutter test test/features/content_studio/tts_voice_picker_test.dart
 import 'dart:async';
@@ -106,22 +104,73 @@ void main() {
           (tile.title as Text).data!,
       ];
 
-  testWidgets('파는 등급만 차례대로 보이고, 모르는 목소리는 첫 등급·첫 성별로 연다', (tester) async {
-    await open(tester, current: 'nobody');
-    expect(find.text('Standard'), findsOneWidget);
-    expect(find.text('WaveNet'), findsOneWidget);
-    expect(find.textContaining('HD'), findsNothing);
-    expect(tester.getTopLeft(find.text('Standard')).dy,
-        lessThan(tester.getTopLeft(find.text('WaveNet')).dy));
-    // 성별은 이름 차례(FEMALE이 앞). 목록은 여성 A·C.
-    expect(voiceRows(tester), ['여성 A', '여성 C']);
+  /// 체크가 붙은 줄의 이름들.
+  List<String> checked(WidgetTester tester) => [
+        for (final tile in tester.widgetList<ListTile>(find.byType(ListTile)))
+          if (tile.trailing != null) (tile.title as Text).data!,
+      ];
+
+  bool chipOn(WidgetTester tester, String label) => tester
+      .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, label))
+      .selected;
+
+  double topOf(WidgetTester tester, String text) =>
+      tester.getTopLeft(find.text(text)).dy;
+
+  testWidgets('두 등급이 한 목록에, 자연스러운 것부터 보인다', (tester) async {
+    await open(tester, current: 'en-US-Wavenet-F');
+    expect(voiceRows(tester), ['여성 F', '여성 A', '여성 C']);
+    expect(topOf(tester, '자연스러운 목소리'), lessThan(topOf(tester, '여성 F')));
+    expect(topOf(tester, '여성 F'), lessThan(topOf(tester, '또렷한 목소리')));
+    expect(topOf(tester, '또렷한 목소리'), lessThan(topOf(tester, '여성 A')));
+    // 등급의 영어 이름과 팔지 않는 등급은 안 보인다.
+    for (final word in ['Standard', 'WaveNet', 'HD', '딥러닝']) {
+      expect(find.textContaining(word), findsNothing, reason: word);
+    }
   });
 
-  // 성별 칸이 없는 목소리(정리 잡 반복 860). 다른 테스트는 성별을 늘 적어서,
-  // 빈 칸의 `?? ''`을 `?? 'x'`로 바꿔도 통과했다. 빈 성별은 '중립'으로 보이고
-  // 이름 차례로 맨 앞이라 처음 열 때 그 칩이 켜진다 - 'x'면 맨 뒤로 밀려
-  // 남성 목소리가 먼저 켜진다.
-  testWidgets('성별 칸이 없는 목소리는 중립으로 맨 앞에 서고 처음 켜진다', (tester) async {
+  testWidgets('한 등급만 있으면 묶음 이름을 안 붙인다', (tester) async {
+    await open(tester, voices: [
+      _v('en-US-Standard-A', 'FEMALE'),
+      _v('en-US-Standard-C', 'FEMALE'),
+    ]);
+    expect(voiceRows(tester), ['여성 A', '여성 C']);
+    expect(find.text('또렷한 목소리'), findsNothing);
+    // 성별도 하나뿐이면 고를 것이 없다.
+    expect(find.byType(ChoiceChip), findsNothing);
+  });
+
+  testWidgets('안 골랐으면 실제로 읽을 목소리에 체크하고 그 성별로 연다', (tester) async {
+    final vm = await open(tester);
+    expect(vm.voiceId, isEmpty);
+    expect(vm.googleVoiceInUse, 'en-US-Wavenet-B');
+    expect(chipOn(tester, '남성'), isTrue);
+    expect(chipOn(tester, '여성'), isFalse);
+    expect(voiceRows(tester), ['남성 B', '남성 D', '남성 B']);
+    expect(checked(tester), ['남성 B']);
+    expect(
+        topOf(tester, '또렷한 목소리'),
+        greaterThan(
+            tester.getTopLeft(find.byIcon(Icons.check_circle_rounded)).dy),
+        reason: '같은 이름이 두 등급에 있다. 체크는 자연스러운 쪽이다');
+  });
+
+  testWidgets('지금 목소리의 성별로 열고 그 줄에만 체크한다', (tester) async {
+    await open(tester, current: 'en-US-Standard-C');
+    expect(chipOn(tester, '여성'), isTrue);
+    expect(voiceRows(tester), ['여성 F', '여성 A', '여성 C']);
+    expect(checked(tester), ['여성 C']);
+  });
+
+  testWidgets('목록에 없는 목소리를 쓰고 있으면 첫 성별로 열고 체크가 없다', (tester) async {
+    await open(tester, current: 'en-US-Chirp3-HD-A');
+    expect(voiceRows(tester), ['여성 F', '여성 A', '여성 C']);
+    expect(checked(tester), isEmpty);
+  });
+
+  // 성별 칸이 없는 목소리(정리 잡 반복 860). 빈 성별은 '중립'으로 보이고 이름
+  // 차례로 맨 앞이다.
+  testWidgets('성별 칸이 없는 목소리는 중립으로 맨 앞에 선다', (tester) async {
     await open(tester, current: 'nobody', voices: [
       {'name': 'en-US-Standard-A'},
       _v('en-US-Standard-B', 'MALE'),
@@ -133,44 +182,34 @@ void main() {
     expect(voiceRows(tester), ['A']);
   });
 
-  testWidgets('지금 목소리가 안 파는 등급이면 그 목소리들을 띄우지 않는다', (tester) async {
-    await open(tester, current: 'en-US-Chirp3-HD-A');
-    expect(voiceRows(tester), ['여성 A', '여성 C']);
-    // 목소리 줄에는 고른 표시가 없다(등급 칸의 표시는 따로다).
-    expect(
-        tester
-            .widgetList<ListTile>(find.byType(ListTile))
-            .where((t) => t.trailing != null),
-        isEmpty);
-  });
-
-  testWidgets('지금 목소리의 등급·성별로 열고 그 줄에 표시한다', (tester) async {
-    await open(tester, current: 'en-US-Wavenet-D');
-    expect(voiceRows(tester), ['남성 B', '남성 D']);
-    final checked = find.ancestor(
-        of: find.byIcon(Icons.check_circle_rounded),
-        matching: find.byType(ListTile));
-    expect((tester.widget<ListTile>(checked).title as Text).data, '남성 D');
-  });
-
-  testWidgets('등급을 바꾸면 그 등급의 첫 성별로 바뀐다', (tester) async {
-    await open(tester, current: 'en-US-Standard-B');
-    expect(voiceRows(tester), ['남성 B']);
-    await tester.tap(find.text('WaveNet'));
+  testWidgets('성별을 누르면 그 성별만 보이고, 목록을 새로 받아도 그대로다', (tester) async {
+    final vm = await open(tester);
+    final before = tester.getRect(find.widgetWithText(ChoiceChip, '남성'));
+    await tester.tap(find.widgetWithText(ChoiceChip, '여성'));
     await tester.pumpAndSettle();
-    expect(voiceRows(tester), ['여성 F']);
+    expect(voiceRows(tester), ['여성 F', '여성 A', '여성 C']);
+    expect(checked(tester), isEmpty);
+    expect(tester.getRect(find.widgetWithText(ChoiceChip, '남성')), before,
+        reason: '칩이 밀리지 않는다');
 
-    await tester.tap(find.widgetWithText(ChoiceChip, '남성'));
+    await tester.runAsync(vm.fetchAvailableVoices);
     await tester.pumpAndSettle();
-    expect(voiceRows(tester), ['남성 B', '남성 D']);
+    expect(chipOn(tester, '여성'), isTrue);
   });
 
   testWidgets('목소리를 누르면 그 목소리로 바꾸고 창을 닫는다', (tester) async {
     final vm = await open(tester, current: 'en-US-Wavenet-D');
-    await tester.tap(find.text('남성 B'));
+    await tester.tap(find.text('남성 B').first);
     await tester.pumpAndSettle();
     expect(vm.voiceId, 'en-US-Wavenet-B');
     expect(find.byType(TtsVoiceSelectionSheet), findsNothing);
+  });
+
+  testWidgets('아래 묶음의 같은 이름을 누르면 그 등급의 것으로 바뀐다', (tester) async {
+    final vm = await open(tester, current: 'en-US-Wavenet-D');
+    await tester.tap(find.text('남성 B').last);
+    await tester.pumpAndSettle();
+    expect(vm.voiceId, 'en-US-Standard-B');
   });
 
   testWidgets('파는 등급의 목소리가 하나도 없으면 그렇게 알린다', (tester) async {
@@ -185,7 +224,7 @@ void main() {
   group('미리 듣기', () {
     Finder previewOf(String label) => find.ancestor(
         of: find.descendant(
-            of: find.widgetWithText(ListTile, label),
+            of: find.widgetWithText(ListTile, label).first,
             matching: find.byTooltip('목소리 미리 듣기')),
         matching: find.byType(IconButton));
 
@@ -227,40 +266,6 @@ void main() {
       repo.previews['en-US-Wavenet-D']!.completeError(StateError('실패'));
       await settle(tester);
       expect(find.text(voicePreviewFailed), findsOneWidget);
-    });
-  });
-
-  // 반복 710: 아래 셋은 `==`↔`!=`를 바꿔도 통과했다. 고른 등급·성별 표시와,
-  // 성별 칩을 그 등급의 목소리에서만 모으는 자리다.
-  group('고른 표시와 등급별 성별', () {
-    Finder tierCheck(String tier) => find.descendant(
-        of: find
-            .ancestor(of: find.text(tier), matching: find.byType(InkWell))
-            .first,
-        matching: find.byIcon(Icons.check_circle_rounded));
-
-    testWidgets('지금 등급 칸에만 체크가 붙는다', (tester) async {
-      await open(tester, current: 'en-US-Wavenet-D');
-      expect(tierCheck('WaveNet'), findsOneWidget);
-      expect(tierCheck('Standard'), findsNothing);
-    });
-
-    testWidgets('지금 성별 칩만 켜진다', (tester) async {
-      await open(tester, current: 'en-US-Wavenet-D');
-      bool on(String label) => tester
-          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, label))
-          .selected;
-      expect(on('남성'), isTrue);
-      expect(on('여성'), isFalse);
-    });
-
-    testWidgets('성별 칩은 고른 등급에 있는 성별만 모은다', (tester) async {
-      await open(tester, current: 'en-US-Standard-A', voices: [
-        _v('en-US-Standard-A', 'FEMALE'),
-        _v('en-US-Wavenet-B', 'MALE'),
-      ]);
-      expect(find.widgetWithText(ChoiceChip, '여성'), findsOneWidget);
-      expect(find.widgetWithText(ChoiceChip, '남성'), findsNothing);
     });
   });
 }

@@ -11,7 +11,7 @@ class TtsElevenLabsModelSelectionSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => StudioChoiceSheet<TtsElevenLabsModel>(
-        title: 'ElevenLabs 음성 모델 고르기',
+        title: '모델 고르기',
         items: elevenLabsModels,
         nameOf: (model) => model.name,
         descriptionOf: (model) => model.description,

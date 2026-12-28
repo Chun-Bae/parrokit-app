@@ -1,8 +1,7 @@
 // 영상 만들 모델을 고르는 창(정리 잡 반복 382).
 //
-// 음성 쪽 고르기 창 셋과 같은 아흔 줄인데 두 군데만 달랐다: 창이 내용만큼만
-// 크고, 기본 줄이 없다. 모델에 따라 패롯이 크게 다르게 드는 자리라
-// `StudioChoiceSheet`로 옮기면서 그 두 가지가 그대로인지 본다.
+// 음성 쪽 고르기 창 셋과 같은 `StudioChoiceSheet`인데 기본 줄이 없다. 모델에
+// 따라 패롯이 크게 다르게 드는 자리라 누른 것과 고른 것이 같은지 본다.
 //
 // 실행: flutter test test/features/content_studio/video_model_sheet_test.dart
 import 'package:flutter/material.dart';
@@ -86,7 +85,6 @@ void main() {
       expect(find.text(model.description), findsOneWidget);
     }
     final height = tester.getSize(find.byType(VideoModelSelectionSheet)).height;
-    // 음성 쪽 창은 늘 화면의 85%까지 찬다. 여기는 줄 수만큼만.
     expect(height, lessThan(screen.height * 0.85));
     // 제목·손잡이·여백에 줄 높이를 더한 만큼이다.
     final rows = veo31Models
