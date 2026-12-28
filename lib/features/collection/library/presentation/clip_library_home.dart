@@ -34,6 +34,7 @@ import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/core/state/provider/clip_activity_provider.dart';
 import 'package:parrokit/core/state/provider/clip_provider.dart';
+import 'package:parrokit/data/local/app_database.dart' show Collection;
 import 'package:parrokit/data/models/clip_item.dart';
 import 'folder_picker_sheet.dart';
 import 'folder_tree.dart';
@@ -397,11 +398,11 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
                 style: folder.totalCount == 0
                     ? TextStyle(color: Theme.of(sheetContext).colorScheme.error)
                     : null),
-            subtitle: Text(folder.totalCount > 0
-                ? '클립 ${folder.totalCount}개를 먼저 옮기거나 지워야 해요'
-                : inside == 0
-                    ? '빈 폴더예요'
-                    : '안의 빈 폴더 $inside개도 함께 지워져요'),
+            subtitle: folder.totalCount > 0
+                ? Text('클립 ${folder.totalCount}개를 먼저 옮기거나 지워야 해요')
+                : inside > 0
+                    ? Text('안의 빈 폴더 $inside개도 함께 지워져요')
+                    : null,
             enabled: folder.totalCount == 0,
             onTap: () => Navigator.pop(sheetContext, 'delete'),
           ),
@@ -435,38 +436,23 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
       }
       await _load();
       if (!mounted) return;
+      // 바뀐 이름은 폴더 머리에 바로 보인다. 따로 말하지 않는다.
       setState(() {
         _openFolder = _byPath[newPath];
         openClipFolderPath.value = _openFolder?.path;
       });
-      messenger
-          .showSnackBar(SnackBar(content: Text("${euro("'$name'")} 바꿨어요.")));
     } else if (action == 'delete') {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: Text("'${folder.name}' 폴더를 지울까요?"),
-          // 안의 폴더까지 지우면서 '빈 폴더'라고만 했다(12-26 에뮬레이터).
-          content: Text(inside == 0
-              ? '빈 폴더라 클립은 지워지지 않아요.'
-              : '안의 빈 폴더 $inside개도 함께 지워져요. 클립은 지워지지 않아요.'),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(dialogContext, false),
-                child: const Text('취소')),
-            FilledButton(
-                key: const ValueKey('folder-delete-confirm'),
-                onPressed: () => Navigator.pop(dialogContext, true),
-                child: const Text('지우기')),
-          ],
-        ),
-      );
-      if (ok != true || !mounted) return;
-      final deleted = await provider.deleteEmptyFolderPath(folder.path);
+      // 빈 폴더라 잃을 것이 이름뿐이다. 묻는 대신 지우고 되돌릴 수 있게 한다.
+      final List<Collection>? deleted;
+      try {
+        deleted = await provider.deleteEmptyFolderPath(folder.path);
+      } catch (_) {
+        showToast('폴더를 지우지 못했어요. 다시 시도해 주세요.');
+        return;
+      }
       if (!mounted) return;
-      if (!deleted) {
-        messenger.showSnackBar(
-            const SnackBar(content: Text('폴더에 클립이 있어 지우지 않았어요.')));
+      if (deleted == null) {
+        showToast('폴더에 클립이 있어 지우지 않았어요.');
         return;
       }
       setState(() {
@@ -474,8 +460,9 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
         openClipFolderPath.value = _openFolder?.path;
       });
       await _load();
-      messenger
-          .showSnackBar(SnackBar(content: Text("'${folder.name}' 폴더를 지웠어요.")));
+      final gone = deleted;
+      showUndoToast(messenger, "'${folder.name}' 폴더를 지웠어요.",
+          onUndo: () => provider.restoreFolders(gone));
     }
   }
 
@@ -584,6 +571,10 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
         onUndo: () => provider.moveClipsToFolders(before));
   }
 
+  /// 방금 만든 폴더의 칸.
+  final _madeKey = GlobalKey();
+  String? _madePath;
+
   /// 지금 폴더 안(맨 위면 맨 위)에 새 폴더를 만든다. 예전엔 이름을 받은 뒤
   /// 클립 만들기로 넘어가 첫 클립을 저장해야 폴더가 생겼다(5차, 사용자 요청으로
   /// 폴더만 만든다). 폴더는 기기(로컬)에 만들고, 다른 위치의 클립도 같은 이름이면
@@ -611,9 +602,19 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
           const SnackBar(content: Text('폴더를 만들지 못했어요. 다시 시도해 주세요.')));
       return;
     }
+    _madePath = path;
     await _load();
     if (!mounted) return;
-    messenger.showSnackBar(SnackBar(content: Text("'$name' 폴더를 만들었어요.")));
+    await WidgetsBinding.instance.endOfFrame;
+    // 새 폴더가 눈앞에 뜨면 따로 말하지 않는다. 조금 가려졌으면 끌어올리고,
+    // 폴더가 많아 멀리 있을 때만 말로 알린다.
+    final tile = _madeKey.currentContext;
+    if (tile != null && tile.mounted) {
+      await Scrollable.ensureVisible(tile,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+    } else {
+      messenger.showSnackBar(SnackBar(content: Text("'$name' 폴더를 만들었어요.")));
+    }
   }
 
   @override
@@ -934,6 +935,7 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
   Widget _folderTile(BuildContext context, ClipFolder folder) {
     final cs = Theme.of(context).colorScheme;
     return Material(
+      key: folder.path == _madePath ? _madeKey : null,
       color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
       borderRadius: BorderRadius.circular(AppRadius.lg),
       child: InkWell(

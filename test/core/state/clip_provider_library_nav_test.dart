@@ -124,10 +124,15 @@ void main() {
       await folder('빈');
       var notified = 0;
       provider.addListener(() => notified++);
-      expect(await provider.deleteEmptyFolderPath('찬'), isFalse);
+      expect(await provider.deleteEmptyFolderPath('찬'), isNull);
       expect(notified, 0);
-      expect(await provider.deleteEmptyFolderPath('빈'), isTrue);
+      final gone = await provider.deleteEmptyFolderPath('빈');
+      expect([for (final c in gone!) c.name], ['빈']);
       expect(notified, 1);
+      await provider.restoreFolders(gone);
+      expect(notified, 2);
+      expect([for (final c in await db.collectionsDao.fetchAll()) c.name],
+          ['찬', '빈']);
     });
 
     test('콜렉션 이름 바꾸기 뒤 보던 그룹의 목록을 다시 읽는다', () async {

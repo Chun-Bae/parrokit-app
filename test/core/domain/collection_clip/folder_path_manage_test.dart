@@ -67,15 +67,30 @@ void main() {
     final keep = await coordinator.createCollection('찬/둘', 'local');
     await clipIn(keep.id);
 
-    expect(await coordinator.deleteEmptyFolderPath('찬'), isFalse);
+    expect(await coordinator.deleteEmptyFolderPath('찬'), isNull);
     expect(await names(), contains('찬/둘'));
 
-    expect(await coordinator.deleteEmptyFolderPath('빈'), isTrue);
+    final gone = await coordinator.deleteEmptyFolderPath('빈');
+    expect(gone, hasLength(2));
     expect(await names(), {'찬/둘'});
     final docs = await firestore
         .collection('users/u1/namespaces/library/collections')
         .get();
     expect(docs.docs, isEmpty, reason: '서버 폴더 문서도 지운다');
+
+    // 되돌리면 이름과 저장 위치가 그대로 돌아온다.
+    await coordinator.restoreFolders(gone!);
+    expect({
+      for (final c in await db.collectionsDao.fetchAll()) c.name: c.storageMode
+    }, {
+      '찬/둘': 'local',
+      '빈/하나': 'local',
+      '빈': 'server',
+    });
+    final back = await firestore
+        .collection('users/u1/namespaces/library/collections')
+        .get();
+    expect([for (final d in back.docs) d.data()['name']], ['빈']);
   });
 
   // 클립이 둘이어도 안 지운다(정리 잡 반복 937). '클립이 있나'를 `..limit(1)` 뒤
@@ -85,7 +100,7 @@ void main() {
     final c = await coordinator.createCollection('둘 있음', 'local');
     await clipIn(c.id);
     await clipIn(c.id);
-    expect(await coordinator.deleteEmptyFolderPath('둘 있음'), isFalse);
+    expect(await coordinator.deleteEmptyFolderPath('둘 있음'), isNull);
     expect(await names(), contains('둘 있음'));
   });
 
@@ -107,7 +122,7 @@ void main() {
       await link(group.id, c.id);
     }
 
-    expect(await coordinator.deleteEmptyFolderPath('빈'), isTrue);
+    expect(await coordinator.deleteEmptyFolderPath('빈'), isNotNull);
     expect(
         [for (final gc in await db.select(db.groupCollections).get()) gc.collectionId],
         [keep.id]);

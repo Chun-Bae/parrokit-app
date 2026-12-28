@@ -766,8 +766,9 @@ void main() {
           () async => (await db.select(db.collections).get())
               .singleWhere((c) => c.name == '드라마'));
       expect(made.storageMode, ClipStorageConstants.storageModeLocal);
-      expect(find.text("'드라마' 폴더를 만들었어요."), findsOneWidget);
-      expect(find.text('드라마'), findsOneWidget);
+      expect(find.text('드라마').hitTestable(), findsOneWidget);
+      // 눈앞에 떴으니 따로 말하지 않는다.
+      expect(find.byType(SnackBar), findsNothing);
       expect(await io(tester, clipTitles), hasLength(4));
     });
 
@@ -834,22 +835,20 @@ void main() {
       expect(await io(tester, folderNames), ['빈 폴더', '여행', '여행/일본']);
     });
 
-    testWidgets('빈 폴더는 물어보고, 취소하면 지우지 않는다', (tester) async {
+    // 빈 폴더라 잃을 것이 이름뿐인데 묻는 창을 한 번 더 거쳤다(12-29).
+    testWidgets('빈 폴더는 묻지 않고 지우고, 되돌리면 다시 생긴다', (tester) async {
       await open(tester);
       await tapText(tester, '빈 폴더');
       await manage(tester);
-      expect(find.text('빈 폴더예요'), findsOneWidget);
+      await tapKey(tester, 'folder-delete', rounds: reloadRounds);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(await io(tester, folderNames), ['여행', '여행/일본']);
+      expect(find.text('빈 폴더'), findsNothing);
 
-      await tapKey(tester, 'folder-delete');
-      expect(find.text("'빈 폴더' 폴더를 지울까요?"), findsOneWidget);
-      expect(find.text('빈 폴더라 클립은 지워지지 않아요.'), findsOneWidget);
-      // 물을 때는 아직 그대로다.
+      await tapText(tester, '되돌리기');
+      await settle(tester, rounds: reloadRounds);
       expect(await io(tester, folderNames), ['빈 폴더', '여행', '여행/일본']);
-
-      await tapText(tester, '취소');
-      await settle(tester, rounds: 4);
-      expect(await io(tester, folderNames), ['빈 폴더', '여행', '여행/일본']);
-      expect(find.byKey(const ValueKey('folder-manage')), findsOneWidget);
+      expect(find.text('빈 폴더'), findsOneWidget);
     });
 
     // 안의 폴더까지 지우면서 창은 '빈 폴더'라고만 했다(손님 눈 목록 39 '나3').
@@ -865,10 +864,12 @@ void main() {
       await manage(tester);
       expect(find.text('안의 빈 폴더 2개도 함께 지워져요'), findsOneWidget);
 
-      await tapKey(tester, 'folder-delete');
-      expect(find.text('안의 빈 폴더 2개도 함께 지워져요. 클립은 지워지지 않아요.'), findsOneWidget);
-      await tapKey(tester, 'folder-delete-confirm', rounds: reloadRounds);
+      await tapKey(tester, 'folder-delete', rounds: reloadRounds);
       expect(await io(tester, folderNames), ['여행', '여행/일본']);
+      await tapText(tester, '되돌리기');
+      await settle(tester, rounds: reloadRounds);
+      expect(await io(tester, folderNames),
+          ['빈 폴더', '빈 폴더/봄', '빈 폴더/봄/오월', '여행', '여행/일본']);
     });
 
     testWidgets('클립이 안의 폴더에만 있으면 클립이 없다고 하지 않는다', (tester) async {
@@ -888,8 +889,7 @@ void main() {
       await open(tester);
       await tapText(tester, '빈 폴더');
       await manage(tester);
-      await tapKey(tester, 'folder-delete');
-      await tapKey(tester, 'folder-delete-confirm', rounds: reloadRounds);
+      await tapKey(tester, 'folder-delete', rounds: reloadRounds);
 
       expect(await io(tester, folderNames), ['여행', '여행/일본']);
       expect(await io(tester, clipTitles), hasLength(4));
@@ -915,7 +915,7 @@ void main() {
       await typeFolderName(tester, '출장');
 
       expect(await io(tester, folderNames), ['빈 폴더', '출장', '출장/일본']);
-      expect(find.text("'출장'으로 바꿨어요."), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
       // 바뀐 이름의 폴더가 열려 있고 클립은 그대로다.
       expect(find.text('출장'), findsOneWidget);
       expect(find.text('이 폴더의 클립'), findsOneWidget);

@@ -127,7 +127,7 @@ void main() {
     final theirs = await folder('여행', _server, ['mom']);
     await folder('여행/일본', _server, ['mom']);
 
-    expect(await provider.deleteEmptyFolderPath('여행'), isTrue);
+    expect(await provider.deleteEmptyFolderPath('여행'), hasLength(1));
 
     final left = {
       for (final c in await db.collectionsDao.fetchAll()) c.id: c.name

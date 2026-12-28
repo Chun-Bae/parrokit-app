@@ -1225,11 +1225,19 @@ class ClipProvider extends ChangeNotifier with ClipTagMixin, ClipActionMixin {
     notifyListeners();
   }
 
-  /// 새 보관함의 빈 폴더 지우기. 클립이 남아 있으면 false.
-  Future<bool> deleteEmptyFolderPath(String path) async {
-    final ok = await _libraryEntitySyncCoordinator.deleteEmptyFolderPath(path);
-    if (ok) notifyListeners();
-    return ok;
+  /// 새 보관함의 빈 폴더 지우기. 클립이 남아 있으면 null, 지웠으면 지운
+  /// 폴더들(안의 폴더까지).
+  Future<List<Collection>?> deleteEmptyFolderPath(String path) async {
+    final deleted =
+        await _libraryEntitySyncCoordinator.deleteEmptyFolderPath(path);
+    if (deleted != null) notifyListeners();
+    return deleted;
+  }
+
+  /// 방금 지운 빈 폴더 되살리기.
+  Future<void> restoreFolders(List<Collection> folders) async {
+    await _libraryEntitySyncCoordinator.restoreFolders(folders);
+    notifyListeners();
   }
 
   Future<void> renameCollection(int id, String name) async {

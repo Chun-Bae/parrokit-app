@@ -173,8 +173,9 @@ class LibraryEntitySyncCoordinator {
   }
 
   /// [path] 폴더와 그 아래 폴더가 모두 비어 있으면(클립 0개) 지운다. 하나라도
-  /// 클립이 있으면 아무것도 지우지 않고 false. 원격 문서도 함께 지운다(5차).
-  Future<bool> deleteEmptyFolderPath(String path) async {
+  /// 클립이 있으면 아무것도 지우지 않고 null. 원격 문서도 함께 지운다(5차).
+  /// 지운 폴더들을 돌려준다. [restoreFolders]에 주면 되살아난다.
+  Future<List<Collection>?> deleteEmptyFolderPath(String path) async {
     final target = _normPath(path);
     final matches = [
       for (final c in await _shownCollections())
@@ -187,7 +188,7 @@ class LibraryEntitySyncCoordinator {
             ..where((clip) => clip.collectionId.equals(c.id))
             ..limit(1))
           .getSingleOrNull();
-      if (hasClip != null) return false;
+      if (hasClip != null) return null;
     }
     for (final c in matches) {
       await deleteCollection(c.id);
@@ -197,7 +198,14 @@ class LibraryEntitySyncCoordinator {
       await (db.delete(db.collections)..where((row) => row.id.equals(c.id)))
           .go();
     }
-    return true;
+    return matches;
+  }
+
+  /// 지운 빈 폴더를 같은 이름, 같은 저장 위치로 다시 만든다.
+  Future<void> restoreFolders(List<Collection> folders) async {
+    for (final folder in folders) {
+      await createCollection(folder.name, folder.storageMode);
+    }
   }
 
   static String _normPath(String v) =>
