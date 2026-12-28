@@ -108,6 +108,53 @@ class ClipSourceRefDatasource {
       ..sort((a, b) => b.id.compareTo(a.id));
   }
 
+  /// 지금 계정에 안 보여야 하는 폴더(콜렉션)의 id.
+  ///
+  /// - 클립이 들어 있는데 지금 계정에 보이는 것은 하나도 없는 폴더. 이 폰을 같이
+  ///   쓰는 다른 계정의 것이다.
+  /// - 로그아웃했을 때의 서버 폴더. 빈 것도 가린다.
+  ///
+  /// 로그인한 채로는 빈 폴더를 가리지 않는다. 갓 만든 폴더도 보여야 하고, 다른
+  /// 계정이 남긴 빈 서버 폴더는 당겨 온 뒤 정리된다(`reconcileServerAfterClips`).
+  Future<Set<int>> hiddenCollectionIds() async {
+    final c = db.clips;
+    final owners = await (db.selectOnly(c, distinct: true)
+          ..addColumns([c.collectionId, c.ownerScope, c.ownerKey])
+          ..where(c.collectionId.isNotNull()))
+        .get();
+    final servers = await (db.select(db.collections)
+          ..where((row) =>
+              row.storageMode.equals(ClipStorageConstants.storageModeServer)))
+        .get();
+    bool any(String scope) => owners.any((r) => r.read(c.ownerScope) == scope);
+
+    // 계정은 쓸 때만 읽는다 - 드라이브 계정 조회(`signInSilently`)는 느리다.
+    final appAccountId =
+        servers.isNotEmpty || any(ClipStorageConstants.ownerScopeAppAccount)
+            ? _currentAccountId
+            : null;
+    final googleAccountKey = any(ClipStorageConstants.ownerScopeCloudAccount)
+        ? await googleDriveStorageService.currentAccountKey()
+        : null;
+
+    final hidden = <int>{
+      if (appAccountId == null)
+        for (final row in servers) row.id,
+    };
+    final mine = <int>{};
+    for (final row in owners) {
+      final id = row.read(c.collectionId)!;
+      final visible = isOwnedByCurrentAccount(
+        ownerScope: row.read(c.ownerScope)!,
+        ownerKey: row.read(c.ownerKey),
+        appAccountId: appAccountId,
+        googleAccountKey: googleAccountKey,
+      );
+      (visible ? mine : hidden).add(id);
+    }
+    return hidden.difference(mine);
+  }
+
   Future<List<Clip>> visibleRemoteClips() async {
     final clips = await visibleClips();
     return clips

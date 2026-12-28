@@ -12,7 +12,7 @@
 // 실행: flutter test test/features/content_studio/captioning_save_test.dart
 import 'dart:io';
 
-import 'package:drift/drift.dart' show OrderingTerm;
+import 'package:drift/drift.dart' show OrderingTerm, Value;
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -51,7 +51,6 @@ class _Vm extends CaptioningProvider {
   _Vm({
     required super.clipProvider,
     required super.userProvider,
-    required super.collectionsDao,
     super.clipId,
     super.initialSegment,
   });
@@ -84,7 +83,6 @@ void main() {
       // 로그인 안 한 사람으로. 안 주면 Firebase 인증을 읽어 테스트에서 넘어진다.
       clipProvider: ClipProvider(db, currentUid: () => null),
       userProvider: _Wallet(),
-      collectionsDao: db.collectionsDao,
     );
   });
 
@@ -245,7 +243,6 @@ void main() {
     final again = _Vm(
       clipProvider: ClipProvider(db, currentUid: () => null),
       userProvider: _Wallet(),
-      collectionsDao: db.collectionsDao,
       clipId: id,
       initialSegment: 57,
     );
@@ -282,7 +279,6 @@ void main() {
     final again = _Vm(
       clipProvider: ClipProvider(db, currentUid: () => null),
       userProvider: _Wallet(),
-      collectionsDao: db.collectionsDao,
       clipId: id,
     );
     addTearDown(again.dispose);
@@ -328,6 +324,25 @@ void main() {
     expect(vm.picked?.path, '${root.path}/media/old.mp4');
     expect(vm.picked?.name, 'old.mp4');
     expect(vm.isVideoLoading, isFalse);
+  });
+
+  // 이 폰을 같이 쓰는 다른 계정의 폴더 이름이 고르기 창에 떴다(12-29).
+  test('폴더 고르기에는 보관함에 보이는 폴더만 온다', () async {
+    await pumpEventQueue();
+    await db.collectionsDao.findOrCreate('여행', 'local');
+    final theirs = await db.collectionsDao.findOrCreate('엄마 여행', 'server');
+    await db.into(db.clips).insert(ClipsCompanion.insert(
+        title: 'c',
+        filePath: '',
+        durationMs: 1000,
+        collectionId: Value(theirs.id),
+        storageMode: const Value('server'),
+        ownerScope: const Value('app_account'),
+        ownerKey: const Value('mom')));
+
+    await vm.loadCollectionNames();
+
+    expect(vm.allCollectionNames, ['여행']);
   });
 
   // 폴더 목록을 못 읽어도 새 폴더는 만들 수 있다고 알린다. 이 알림도 이제

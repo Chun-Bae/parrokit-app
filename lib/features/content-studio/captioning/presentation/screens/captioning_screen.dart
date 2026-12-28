@@ -16,7 +16,6 @@ import 'package:provider/provider.dart';
 
 import 'package:parrokit/core/state/provider/clip_provider.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
-import 'package:parrokit/data/local/app_database.dart' as db;
 
 import '../../data/adapters/asr_engine.dart';
 import '../../data/usecases/generate_draft_usecase.dart';
@@ -58,7 +57,6 @@ class CaptioningScreen extends StatelessWidget {
       create: (context) => CaptioningProvider(
         clipProvider: context.read<ClipProvider>(),
         userProvider: context.read<UserProvider>(),
-        collectionsDao: context.read<db.AppDatabase>().collectionsDao,
         clipId: clipId,
         initialCollectionName: initialCollectionName,
         initialSegment: initialSegment,

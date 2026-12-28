@@ -105,7 +105,6 @@ void main() {
     final vm = CaptioningProvider(
       clipProvider: clips,
       userProvider: _User(),
-      collectionsDao: db.collectionsDao,
       clipId: clipId,
     );
     var notified = 0;
@@ -131,7 +130,6 @@ void main() {
     final vm = CaptioningProvider(
       clipProvider: clips,
       userProvider: _User(),
-      collectionsDao: db.collectionsDao,
       clipId: clipId,
     );
     addTearDown(vm.dispose);
@@ -170,7 +168,6 @@ void main() {
     final vm = CaptioningProvider(
       clipProvider: clips,
       userProvider: _User(),
-      collectionsDao: db.collectionsDao,
       clipId: clipId,
     );
     addTearDown(vm.dispose);
@@ -202,7 +199,6 @@ void main() {
         ],
       }),
       userProvider: _User(),
-      collectionsDao: db.collectionsDao,
     );
     addTearDown(vm.dispose);
     for (var i = 0; i < 100 && vm.usedTagNames.isEmpty; i++) {

@@ -24,7 +24,6 @@ import 'package:flutter/material.dart';
 
 import 'package:parrokit/core/state/provider/clip_provider.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
-import 'package:parrokit/data/local/dao/collections_dao.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart' as utils;
 import 'package:parrokit/features/collection/clip/player/presentation/clip_time_format.dart';
 import 'package:parrokit/features/settings/subscription/presentation/not_enough_parrots_sheet.dart';
@@ -63,7 +62,6 @@ class CaptioningProvider extends ChangeNotifier
   CaptioningProvider({
     required this.clipProvider,
     required this.userProvider,
-    required this.collectionsDao,
     this.clipId,
     this.initialCollectionName,
     this.restoreKept = true,
@@ -90,8 +88,6 @@ class CaptioningProvider extends ChangeNotifier
   // ─────────────────────────────────────────────────────────────────
   final ClipProvider clipProvider;
   final UserProvider userProvider;
-  @override
-  final CollectionsDao collectionsDao;
   final int? clipId;
 
   @override
@@ -635,6 +631,11 @@ class CaptioningProvider extends ChangeNotifier
     another.value++;
     notifyListeners();
   }
+
+  @override
+  Future<Iterable<String>> folderNamesIn(String storageMode) async =>
+      (await clipProvider.fetchVisibleCollectionsFor(storageMode))
+          .map((c) => c.name);
 
   /// 다른 클립에 붙여 둔 태그. 많이 붙인 것부터. 태그 칸에서 눌러 붙인다.
   List<String> usedTagNames = const [];

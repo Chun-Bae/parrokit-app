@@ -150,21 +150,6 @@ void main() {
     });
   });
 
-  // 자막 만들기의 폴더 이름 자동 완성이 쓴다(반복 435). 다른 저장 방식의 폴더
-  // 이름이 섞여 나오면 고른 곳에 없는 폴더를 고르게 된다.
-  group('CollectionsDao.fetchAllNames', () {
-    test('그 저장 방식의 폴더 이름만 돌려준다', () async {
-      await db.collectionsDao.findOrCreate('여행', 'local');
-      await db.collectionsDao.findOrCreate('가사', 'local');
-      await db.collectionsDao.findOrCreate('서버 폴더', 'server');
-
-      expect((await db.collectionsDao.fetchAllNames('local')).toSet(),
-          {'여행', '가사'});
-      expect(await db.collectionsDao.fetchAllNames('server'), ['서버 폴더']);
-      expect(await db.collectionsDao.fetchAllNames('gdrive'), isEmpty);
-    });
-  });
-
   // 같은 것이 둘이어도 하나를 돌려준다(정리 잡 반복 937). 찾기 둘이 `..limit(1)` 뒤
   // `getSingleOrNull()`인데, 테스트는 다 하나씩이라 `limit`을 빼도 통과했다. 이름·저장
   // 방식이 같은 줄은 실제로 둘 생긴다(서버 id가 다른 같은 이름은 정리가 따로 만든다) -

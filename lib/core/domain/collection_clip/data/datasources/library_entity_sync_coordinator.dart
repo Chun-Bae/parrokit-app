@@ -34,8 +34,22 @@ class LibraryEntitySyncCoordinator {
     this.remoteSyncDatasource,
     this.remoteDocIdResolver, {
     String? Function()? currentUid,
+    this.hiddenCollectionIds,
   }) : _currentUid =
             currentUid ?? (() => fb.FirebaseAuth.instance.currentUser?.uid);
+
+  /// 지금 계정에 안 보이는 콜렉션 id. 이름이 같은 폴더를 한꺼번에 바꾸거나 지울 때
+  /// 다른 계정의 것은 건드리지 않는다.
+  final Future<Set<int>> Function()? hiddenCollectionIds;
+
+  Future<List<Collection>> _shownCollections() async {
+    final rows = await db.collectionsDao.fetchAll();
+    final hidden = await hiddenCollectionIds?.call() ?? const <int>{};
+    return [
+      for (final row in rows)
+        if (!hidden.contains(row.id)) row
+    ];
+  }
 
   /// 지금 로그인한 계정 uid. 테스트에서 FirebaseAuth 없이 서버 경로를 돌리려고
   /// 바꿔 끼울 수 있다(5차 9번). 앱에서는 기본값(FirebaseAuth)을 쓴다.
@@ -127,7 +141,7 @@ class LibraryEntitySyncCoordinator {
     final collection = await db.collectionsDao.findById(id);
     if (collection == null) return;
     final children = <(int, String)>[];
-    for (final other in await db.collectionsDao.fetchAll()) {
+    for (final other in await _shownCollections()) {
       if (other.id == id || other.storageMode != collection.storageMode) {
         continue;
       }
@@ -147,7 +161,7 @@ class LibraryEntitySyncCoordinator {
   /// 바뀐다. 원격 동기화는 폴더마다 원래 경로를 탄다. 바꾼 개수를 돌려준다.
   Future<int> renameFolderPath(String oldPath, String newPath) async {
     var count = 0;
-    for (final collection in await db.collectionsDao.fetchAll()) {
+    for (final collection in await _shownCollections()) {
       final renamed = _normPath(collection.name) == _normPath(oldPath)
           ? _normPath(newPath)
           : renamedFolderPath(collection.name, oldPath, newPath);
@@ -163,7 +177,7 @@ class LibraryEntitySyncCoordinator {
   Future<bool> deleteEmptyFolderPath(String path) async {
     final target = _normPath(path);
     final matches = [
-      for (final c in await db.collectionsDao.fetchAll())
+      for (final c in await _shownCollections())
         if (_normPath(c.name) == target ||
             _normPath(c.name).startsWith('$target/'))
           c,

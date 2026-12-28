@@ -183,6 +183,7 @@ class ClipProvider extends ChangeNotifier with ClipTagMixin, ClipActionMixin {
       libraryEntityRemoteSyncDatasource,
       remoteDocIdResolver,
       currentUid: currentUid,
+      hiddenCollectionIds: sourceRefDatasource.hiddenCollectionIds,
     );
     final collectionGroupMirrorDatasource = CollectionGroupMirrorDatasource(
       db,
@@ -222,7 +223,8 @@ class ClipProvider extends ChangeNotifier with ClipTagMixin, ClipActionMixin {
           currentUid: currentUid,
         );
     _groupRepository = GroupRepositoryImpl(db);
-    _collectionRepository = CollectionRepositoryImpl(db);
+    _collectionRepository = CollectionRepositoryImpl(db,
+        hiddenIds: sourceRefDatasource.hiddenCollectionIds);
   }
 
   @override

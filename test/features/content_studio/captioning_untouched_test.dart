@@ -44,7 +44,6 @@ class _Vm extends CaptioningProvider {
   _Vm({
     required super.clipProvider,
     required super.userProvider,
-    required super.collectionsDao,
     super.clipId,
     super.initialCollectionName,
   });
@@ -87,7 +86,6 @@ void main() {
     final vm = _Vm(
       clipProvider: ClipProvider(db, currentUid: () => null),
       userProvider: _Wallet(),
-      collectionsDao: db.collectionsDao,
       clipId: clipId,
       initialCollectionName: initialCollectionName,
     );

@@ -85,14 +85,6 @@ class CollectionsDao extends DatabaseAccessor<AppDatabase>
       (update(collections)..where((c) => c.id.equals(id)))
           .write(CollectionsCompanion(remoteId: Value(remoteId)));
 
-  // Collection names for a given storageMode (for autocomplete)
-  Future<List<String>> fetchAllNames(String storageMode) async {
-    final rows = await (select(collections)
-          ..where((c) => c.storageMode.equals(storageMode)))
-        .get();
-    return rows.map((c) => c.name).toList();
-  }
-
   // Delete collection if it has no clips
   Future<void> pruneIfEmpty(int collectionId) async {
     final clips = await (select(db.clips)

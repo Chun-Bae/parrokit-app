@@ -13,15 +13,20 @@ import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/domain/collection_clip/data/constants/clip_storage_constants.dart';
+import 'package:parrokit/core/domain/collection_clip/data/repositories/collection_repository_impl.dart';
+import 'package:parrokit/core/domain/collection_clip/domain/repositories/collection_repository.dart';
 import 'package:parrokit/data/local/app_database.dart';
-import 'package:parrokit/data/local/dao/collections_dao.dart';
 import 'package:parrokit/features/content-studio/captioning/presentation/providers/mixins/edit_autocomplete_mixin.dart';
 
 class _Host extends ChangeNotifier with EditAutocompleteMixin {
-  _Host(this.collectionsDao);
+  _Host(this.repository);
+
+  final CollectionRepository repository;
 
   @override
-  final CollectionsDao collectionsDao;
+  Future<Iterable<String>> folderNamesIn(String storageMode) async =>
+      (await repository.getAllVisibleCollections(storageMode))
+          .map((c) => c.name);
 
   /// 알림은 provider 쪽 showToast로 낸다(반복 489). 받은 것을 적는다.
   final toasts = <String>[];
@@ -29,12 +34,12 @@ class _Host extends ChangeNotifier with EditAutocompleteMixin {
   void showToast(String msg) => toasts.add(msg);
 }
 
-/// 이름을 읽다가 터지는 DAO.
-class _BrokenDao extends CollectionsDao {
-  _BrokenDao(super.db);
+/// 이름을 읽다가 터지는 저장소.
+class _BrokenRepository extends CollectionRepositoryImpl {
+  _BrokenRepository(super.db);
 
   @override
-  Future<List<String>> fetchAllNames(String storageMode) async =>
+  Future<List<Collection>> getAllVisibleCollections(String storageMode) async =>
       throw StateError('DB를 못 읽었다');
 }
 
@@ -66,7 +71,7 @@ void main() {
       await db.collectionsDao.findOrCreate('여행', 'server');
       await db.collectionsDao.findOrCreate('공부', 'server');
       await db.collectionsDao.findOrCreate('드라이브만', 'gdrive');
-      final host = _Host(db.collectionsDao);
+      final host = _Host(CollectionRepositoryImpl(db));
       var notified = 0;
       host.addListener(() => notified++);
 
@@ -80,7 +85,7 @@ void main() {
     for (final mode in ClipStorageConstants.allStorageModes) {
       test('$mode에만 있는 폴더도 뜬다', () async {
         await db.collectionsDao.findOrCreate('$mode 폴더', mode);
-        final host = _Host(db.collectionsDao);
+        final host = _Host(CollectionRepositoryImpl(db));
 
         await host.loadCollectionNames();
 
@@ -91,7 +96,7 @@ void main() {
     // 모르는 자리의 폴더는 보관함에도 안 보인다. 고르기 창에도 안 띄운다.
     test('모르는 자리의 폴더는 모으지 않는다', () async {
       await db.collectionsDao.findOrCreate('옛 자리', 'icloud');
-      final host = _Host(db.collectionsDao);
+      final host = _Host(CollectionRepositoryImpl(db));
 
       await host.loadCollectionNames();
 
@@ -100,7 +105,7 @@ void main() {
 
     // 폴더 목록은 고르기 창을 채울 뿐이라, 못 읽어도 새 폴더는 만들 수 있다.
     test('못 읽으면 있던 목록을 두고 조용히 돌아온다', () async {
-      final host = _Host(_BrokenDao(db))..allCollectionNames = ['있던 것'];
+      final host = _Host(_BrokenRepository(db))..allCollectionNames = ['있던 것'];
       var notified = 0;
       host.addListener(() => notified++);
 

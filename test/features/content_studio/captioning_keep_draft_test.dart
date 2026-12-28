@@ -79,7 +79,6 @@ void main() {
     final vm = CaptioningProvider(
       clipProvider: ClipProvider(db),
       userProvider: _User(),
-      collectionsDao: db.collectionsDao,
       clipId: clipId,
       restoreKept: restore,
     );

@@ -122,7 +122,6 @@ class _Vm extends CaptioningProvider {
   _Vm({
     required super.clipProvider,
     required super.userProvider,
-    required super.collectionsDao,
   });
   final toasts = <String>[];
   @override
@@ -189,7 +188,6 @@ void main() {
     final vm = _Vm(
       clipProvider: ClipProvider(db, currentUid: () => null),
       userProvider: _Wallet(),
-      collectionsDao: db.collectionsDao,
     );
     final asked = <int>[];
     VideoPart? next = const VideoPart(60000, 90000);
@@ -250,7 +248,6 @@ void main() {
     final vm = _Vm(
       clipProvider: ClipProvider(db, currentUid: () => null),
       userProvider: _Wallet(),
-      collectionsDao: db.collectionsDao,
     );
     VideoPart? next = const VideoPart(60000, 90000);
     vm.choosePart = (source, fromMs) async => next;
@@ -309,7 +306,6 @@ void main() {
       vm = _Vm(
         clipProvider: ClipProvider(db, currentUid: () => null),
         userProvider: _Wallet(),
-        collectionsDao: db.collectionsDao,
       );
       next = const VideoPart(600000, 630000);
       vm.choosePart = (source, fromMs) async => next;

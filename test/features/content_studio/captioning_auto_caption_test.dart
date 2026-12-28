@@ -79,7 +79,6 @@ class _Vm extends CaptioningProvider {
   _Vm({
     required super.clipProvider,
     required super.userProvider,
-    required super.collectionsDao,
     super.generateDraftByEngine,
   });
   final toasts = <String>[];
@@ -128,7 +127,6 @@ void main() {
     vm = _Vm(
       clipProvider: ClipProvider(db),
       userProvider: wallet,
-      collectionsDao: db.collectionsDao,
       generateDraftByEngine: {
         AsrEngine.whisper: GenerateDraftUseCase(service: draft),
       },
