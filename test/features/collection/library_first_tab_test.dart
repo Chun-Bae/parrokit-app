@@ -287,6 +287,16 @@ void main() {
       expect(list(tester), before);
     });
 
+    testWidgets('머리줄을 다 접고 떠났다 와도 탭 줄은 보인다', (tester) async {
+      await openLibrary(tester);
+      await scrollDown(tester);
+      expect(find.text('단어').hitTestable(), findsNothing);
+      await leave(tester);
+      await comeBack(tester);
+      expect(list(tester), greaterThan(300));
+      expect(find.text('단어').hitTestable(), findsOneWidget);
+    });
+
     testWidgets('다른 데서 그 탭을 열어 달라고 하면 맨 위부터다', (tester) async {
       await openLibrary(tester);
       await scrollDown(tester);

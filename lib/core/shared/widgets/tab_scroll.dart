@@ -33,6 +33,7 @@ class TabScroll extends StatefulWidget {
     required this.child,
     this.place,
     this.view,
+    this.onReturned,
   });
 
   /// 이 목록이 [tabs]의 몇 번째 탭인지. 보이는지를 위젯 값으로 받지 않는다 -
@@ -46,6 +47,9 @@ class TabScroll extends StatefulWidget {
 
   /// 지금 보는 목록의 이름([TabPlace.view]).
   final String Function()? view;
+
+  /// 보던 자리로 돌아온 뒤에 부른다.
+  final VoidCallback? onReturned;
 
   @override
   State<TabScroll> createState() => _TabScrollState();
@@ -135,10 +139,12 @@ class _TabScrollState extends State<TabScroll> {
     if (to < _list) return;
     _stopWaiting();
     final header = _nested?.outerController;
-    if (header == null || !header.hasClients) return;
-    // 목록을 내리면 머리줄은 다 접힌다. 목록은 두고 머리줄만 다시 편다.
-    final open = _header - header.offset;
-    if (open < 0) position.pointerScroll(open);
+    if (header != null && header.hasClients) {
+      // 목록을 내리면 머리줄은 다 접힌다. 목록은 두고 머리줄만 다시 편다.
+      final open = _header - header.offset;
+      if (open < 0) position.pointerScroll(open);
+    }
+    widget.onReturned?.call();
   }
 
   @override

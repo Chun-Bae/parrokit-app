@@ -188,6 +188,16 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
 
   late int _shownTab = _tabController.index;
 
+  /// 탭을 옮겼거나 다른 아래 탭에서 돌아왔을 때 탭 줄이 보이게 한다. 머리줄을 다
+  /// 접고 떠났다 오면 어느 탭인지도 안 보이고 옮길 길도 없다.
+  void _showTabRow() {
+    final scroll = _scrollKey.currentState;
+    if (!mounted || scroll == null) return;
+    final grow = textGrowth(MediaQuery.textScalerOf(context));
+    keepTabRowVisible(scroll,
+        above: _titleHeight + grow, row: _tabRowHeight + grow);
+  }
+
   void _handleTabChanged() {
     if (!mounted) return;
     // 머리줄(언어·주제 같은 탭별 줄)은 **누른 즉시** 바꾼다(5차 466).
@@ -198,13 +208,7 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
     setState(() {});
     if (_shownTab != _tabController.index) {
       _shownTab = _tabController.index;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        final scroll = _scrollKey.currentState;
-        if (!mounted || scroll == null) return;
-        final grow = textGrowth(MediaQuery.textScalerOf(context));
-        keepTabRowVisible(scroll,
-            above: _titleHeight + grow, row: _tabRowHeight + grow);
-      });
+      WidgetsBinding.instance.addPostFrameCallback((_) => _showTabRow());
     }
     // 아래는 자리가 완전히 바뀐 뒤에만 한다.
     if (_tabController.indexIsChanging) return;
@@ -318,6 +322,7 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
           index: index,
           place: _places[index],
           view: () => _viewOf(index),
+          onReturned: _showTabRow,
           child: child,
         ),
       );
