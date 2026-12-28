@@ -189,7 +189,16 @@ void main() {
       await open(tester);
       expect(
           tester.widget<FilledButton>(key('pick-delete-go')).onPressed, isNull);
-      expect(find.text('그 전 · 1개'), findsOneWidget);
+      // 하나뿐인 날은 날짜만 적는다. 체크가 바로 아래 줄과 같은 일이다(12-29).
+      expect(find.text('그 전'), findsOneWidget);
+      expect(find.byType(CheckboxListTile), findsNWidgets(6 + 2));
+    });
+
+    testWidgets('다 같은 날 넣었으면 그날 체크가 없다', (tester) async {
+      await open(tester, list: items().take(3).toList());
+      final day = calendarDateLabel(today, today);
+      expect(find.text('$day · 3개'), findsOneWidget);
+      expect(find.byType(CheckboxListTile), findsNWidgets(3));
     });
 
     testWidgets('넣은 날을 누르면 그날 것만 모두 골라진다', (tester) async {

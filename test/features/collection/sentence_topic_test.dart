@@ -322,6 +322,7 @@ void main() {
       await tester.tap(key('pick-delete-all'));
       await tester.pump();
       expect(go().onPressed, isNull, reason: '주제를 아직 안 골랐다');
+      expect(find.text('주제를 골라 주세요'), findsOneWidget);
       final travel = find.descendant(
           of: find.byType(BottomSheet), matching: key('topic-여행'));
       await tester.tap(travel);
@@ -329,7 +330,7 @@ void main() {
       // 고른 것을 또 눌러도 '없음'으로 바뀌지 않는다.
       await tester.tap(travel);
       await tester.pump();
-      await tester.tap(find.text('2개 바꾸기'));
+      await tester.tap(find.text("2개 '여행' 주제로 바꾸기"));
       await tester.pumpAndSettle();
       expect(await topics('guest'), {'One': '여행', 'Two': '여행'});
       expect(find.text("문장 2개를 '여행' 주제로 옮겼어요."), findsOneWidget);

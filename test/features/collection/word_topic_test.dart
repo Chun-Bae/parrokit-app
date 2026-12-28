@@ -183,9 +183,30 @@ void main() {
       await tap(tester, key('word-pick-topic'));
       await tap(tester, key('pick-delete-all'));
       await tap(tester, key('topic-없음'));
+      expect(find.text('1개 주제 떼기'), findsOneWidget);
       await tap(tester, key('pick-topic-go'));
       expect(await topics(), {'desk': myOwnWordTopic});
       expect(find.text('단어 1개의 주제를 뗐어요.'), findsOneWidget);
+    });
+
+    // 전에는 '1개 바꾸기'가 까닭 없이 꺼져 있었다(12-29).
+    testWidgets('무엇을 더 골라야 하는지 단추가 말하고, 뗄 주제가 없으면 없음이 없다', (tester) async {
+      await seed('ticket');
+      await open(tester);
+      await tap(tester, key('word-manage'));
+      await tap(tester, key('word-pick-topic'));
+      FilledButton go() => tester.widget<FilledButton>(key('pick-topic-go'));
+      expect(key('topic-없음'), findsNothing);
+      expect(find.text('단어를 골라 주세요'), findsOneWidget);
+      await tap(tester, key('pick-delete-all'));
+      expect(find.text('주제를 골라 주세요'), findsOneWidget);
+      expect(go().onPressed, isNull);
+      await tap(tester, key('topic-여행'));
+      expect(find.text("1개 '여행' 주제로 바꾸기"), findsOneWidget);
+      // 고른 칩을 다시 누르면 고르기 전이다. 뗄 것이 없는데 '떼기'가 되지 않는다.
+      await tap(tester, key('topic-여행'));
+      expect(find.text('주제를 골라 주세요'), findsOneWidget);
+      expect(go().onPressed, isNull);
     });
 
     testWidgets('보던 주제로 추가 창이 열리고, 다른 주제로 담으면 전체로 돌아온다', (tester) async {

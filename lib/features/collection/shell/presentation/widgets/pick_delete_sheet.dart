@@ -3,6 +3,7 @@ import 'package:parrokit/core/content/sentence_topic_label.dart';
 import 'package:parrokit/core/shared/widgets/sentence_topic_chips.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/core/shared/utils/calendar_date_label.dart';
+import 'package:parrokit/core/shared/utils/korean_josa.dart';
 import 'package:parrokit/core/shared/utils/undo_toast.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
 
@@ -86,6 +87,7 @@ Future<void> showPickTopicSheet(
     builder: (_) => _PickDeleteSheet(
       noun: noun,
       noTopic: none,
+      canClearTopic: before.values.any((topic) => topic != none),
       items: items,
       setTopic: (ids, topic) => apply({for (final id in ids) id: topic}),
     ),
@@ -113,6 +115,7 @@ class _PickDeleteSheet extends StatefulWidget {
     this.remove,
     this.setTopic,
     this.noTopic = myOwnSentenceTopic,
+    this.canClearTopic = false,
   });
 
   final String noun;
@@ -125,6 +128,9 @@ class _PickDeleteSheet extends StatefulWidget {
 
   /// 주제를 떼면 넣을 값.
   final String noTopic;
+
+  /// 주제가 붙은 것이 하나라도 있는지. 없으면 떼는 '없음' 칩을 안 보인다.
+  final bool canClearTopic;
 
   @override
   State<_PickDeleteSheet> createState() => _PickDeleteSheetState();
@@ -334,10 +340,15 @@ class _PickDeleteSheetState extends State<_PickDeleteSheet> {
           alignment: AlignmentDirectional.centerStart,
           child: SentenceTopicChips(
             topic: _topic ?? '',
-            canClear: true,
+            canClear: widget.canClearTopic,
             none: widget.noTopic,
-            onChanged:
-                _removing ? null : (next) => setState(() => _topic = next),
+            onChanged: _removing
+                ? null
+                // '없음'이 없을 때 고른 칩을 다시 누르면 고르기 전으로 돌아간다.
+                : (next) => setState(() => _topic =
+                    next == widget.noTopic && !widget.canClearTopic
+                        ? null
+                        : next),
           ),
         ),
         const SizedBox(height: 8),
@@ -345,20 +356,43 @@ class _PickDeleteSheetState extends State<_PickDeleteSheet> {
           width: double.infinity,
           child: FilledButton(
             key: const ValueKey('pick-topic-go'),
+            style: FilledButton.styleFrom(
+                disabledForegroundColor:
+                    Theme.of(context).colorScheme.onSurfaceVariant),
             onPressed: _picked.isEmpty || _topic == null || _removing
                 ? null
                 : _applyTopic,
-            child: Text(_removing
-                ? '바꾸는 중…'
-                : _picked.isEmpty
-                    ? '바꾸기'
-                    : '${_picked.length}개 바꾸기'),
+            child: Text(_topicGoLabel),
           ),
         ),
       ];
 
+  /// 누르면 될 일. 아직 못 누르면 무엇을 골라야 하는지 적는다. 전에는 단어를 고르고
+  /// 주제를 안 고르면 '1개 바꾸기'가 까닭 없이 꺼져 있었다(12-29).
+  String get _topicGoLabel {
+    if (_removing) return '바꾸는 중…';
+    if (_picked.isEmpty) return '${eulReul(widget.noun)} 골라 주세요';
+    return switch (_topic) {
+      null => '주제를 골라 주세요',
+      final topic when topic == widget.noTopic => '${_picked.length}개 주제 떼기',
+      final topic => "${_picked.length}개 '$topic' 주제로 바꾸기",
+    };
+  }
+
   Widget _dayRow(String day, ColorScheme colors) {
     final items = _days[day]!;
+    // 하나뿐인 날은 아래 줄과, 하루뿐이면 '전체 선택'과 같은 일이라 날짜만 적는다.
+    // 하나씩 모은 사람에게는 체크가 줄마다 둘씩이었다(12-29).
+    if (items.length == 1 || _days.length == 1) {
+      return Container(
+        key: ValueKey('pick-delete-day-$day'),
+        color: colors.surfaceContainerHighest,
+        padding: const EdgeInsets.fromLTRB(20, 6, 20, 6),
+        child: Text(items.length == 1 ? day : '$day · ${items.length}개',
+            style: context.texts.labelLarge
+                .copyWith(color: colors.onSurfaceVariant)),
+      );
+    }
     final picked = items.where((item) => _picked.contains(item.id)).length;
     return Material(
       color: colors.surfaceContainerHighest,
