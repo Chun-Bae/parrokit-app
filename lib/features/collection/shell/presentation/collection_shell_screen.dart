@@ -346,6 +346,10 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
           IconButton.filled(
             tooltip: '새 항목 추가',
             onPressed: () => _showAddSheet(context),
+            // 앱의 아이콘 색(어두운 글자색)이 앞서서, 이 단추만 파란 바탕에
+            // 검은 더하기였다. 다른 파란 단추처럼 흰색으로 둔다.
+            style: IconButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.onPrimary),
             icon: const Icon(Icons.add_rounded),
           ),
         ],

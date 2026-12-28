@@ -163,4 +163,14 @@ void main() {
       expect(AppConfig.libraryTab, from);
     });
   }
+
+  // 앱의 아이콘 색이 앞서서, 이 단추만 파란 바탕에 검은 더하기였다(12-29).
+  testWidgets("파란 '+'의 더하기는 다른 파란 단추처럼 흰색이다", (tester) async {
+    await open(tester, word);
+    final plus = find.descendant(
+        of: find.byTooltip('새 항목 추가'),
+        matching: find.byIcon(Icons.add_rounded));
+    expect(IconTheme.of(tester.element(plus)).color,
+        AppTheme.light.colorScheme.onPrimary);
+  });
 }
