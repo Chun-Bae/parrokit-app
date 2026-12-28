@@ -18,6 +18,7 @@ import 'package:provider/provider.dart';
 import 'package:parrokit/core/infrastructure/services/firebase/firebase_user_service.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
+import 'package:parrokit/core/shared/utils/undo_toast.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/data/models/user.dart';
 import 'package:parrokit/features/community/block/domain/entities/blocked_user.dart';
@@ -82,6 +83,10 @@ class _Blocks extends ChangeNotifier implements BlockProvider {
   @override
   Future<bool> blockUserByDisplayName(String displayName) =>
       _run('block $displayName');
+
+  @override
+  Future<bool> blockUserByUid(String blockedUserId) =>
+      _run('block uid $blockedUserId');
 
   @override
   Future<bool> unblockUser(String blockedUserId) =>
@@ -302,6 +307,34 @@ void main() {
       // 그 사람 글이 다시 보이도록 읽는다.
       expect(repo.reads, 1);
       expect(find.text(unblockedMessage), findsOneWidget);
+    });
+
+    // 풀면 이름이 사라져, 잘못 눌렀을 때 누구였는지 알 길이 없었다.
+    testWidgets('되돌리기를 누르면 그 사람을 다시 차단한다', (tester) async {
+      await open(tester);
+      await tester.tap(find.widgetWithText(TextButton, unblockLabel).at(1));
+      await settle(tester);
+      await tester.tap(find.text('되돌리기'));
+      await settle(tester);
+      await settle(tester);
+
+      expect(writes(), ['unblock u2', 'block uid u2']);
+      expect(repo.reads, 2);
+      expect(find.text(undoneMessage), findsOneWidget);
+    });
+
+    testWidgets('다시 차단하지 못하면 되돌렸다고 하지 않는다', (tester) async {
+      await open(tester);
+      await tester.tap(find.widgetWithText(TextButton, unblockLabel).at(1));
+      await settle(tester);
+      blocks.succeed = false;
+      await tester.tap(find.text('되돌리기'));
+      await settle(tester);
+      await settle(tester);
+
+      expect(find.text(undoFailedMessage), findsOneWidget);
+      expect(find.text(undoneMessage), findsNothing);
+      expect(repo.reads, 1);
     });
 
     testWidgets('못 했으면 풀었다고 하지 않고 까닭을 알린다', (tester) async {

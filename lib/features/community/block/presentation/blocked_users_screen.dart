@@ -5,6 +5,7 @@ import 'package:parrokit/core/shared/theme/app_spacing.dart';
 import 'package:parrokit/core/shared/widgets/app_empty_state.dart';
 import 'package:parrokit/core/shared/widgets/load_failed_state.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
+import 'package:parrokit/core/shared/utils/undo_toast.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/features/community/block/presentation/providers/block_provider.dart';
 import 'package:parrokit/features/community/shared/presentation/comment_input_text.dart';
@@ -79,7 +80,18 @@ class _BlockedUsersScreenState extends State<BlockedUsersScreen> {
     await context.read<CommunityProvider>().fetchPosts(refresh: true);
     if (!mounted) return;
 
-    showToast(unblockedMessage);
+    // 풀면 이름이 목록에서 사라져, 잘못 눌렀을 때 누구였는지 알 길이 없었다.
+    final communityProvider = context.read<CommunityProvider>();
+    showUndoToast(
+      ScaffoldMessenger.of(context),
+      unblockedMessage,
+      onUndo: () async {
+        if (!await blockProvider.blockUserByUid(blockedUserId)) {
+          throw StateError('block rejected');
+        }
+        await communityProvider.fetchPosts(refresh: true);
+      },
+    );
   }
 
   @override
