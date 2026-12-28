@@ -195,11 +195,10 @@ class _BackupProgressDialogState extends State<BackupProgressDialog> {
   // UI Helpers
   // ─────────────────────────────────────────────────────────────────
 
-  String get _title {
-    if (_step == 2) {
-      if (_isSuccess == true) return '다 됐어요';
-      return '안 됐어요';
-    }
+  /// 끝난 뒤에는 제목을 두지 않는다. 전에는 '다 됐어요' 아래에 '백업했어요.',
+  /// '안 됐어요' 아래에 '백업하지 못했어요.'로 같은 말을 두 번 했다(12-28).
+  String? get _title {
+    if (_step == 2) return null;
     // 더보기 카드의 칸 이름('백업' · '불러오기')과 같은 말로 둔다(5차).
     return widget.type == BackupDialogType.backup ? '데이터 백업' : '데이터 불러오기';
   }
@@ -300,12 +299,14 @@ class _BackupProgressDialogState extends State<BackupProgressDialog> {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.lg),
         ),
-        title: Text(
-          _title,
-          style: theme.textTheme.titleLarge?.copyWith(
-            fontWeight: FontWeight.bold,
-          ),
-        ),
+        title: _title == null
+            ? null
+            : Text(
+                _title!,
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,

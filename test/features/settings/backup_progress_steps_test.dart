@@ -279,7 +279,7 @@ void main() {
       await run(tester);
       job.fail(Exception('disk full'));
       await tester.pumpAndSettle();
-      expect(find.text('안 됐어요'), findsOneWidget);
+      expect(find.text('백업하지 못했어요.'), findsOneWidget);
 
       await back(tester);
       expect(find.byType(BackupProgressDialog), findsNothing);
@@ -292,7 +292,9 @@ void main() {
       job.finish();
       await tester.pumpAndSettle();
 
-      expect(find.text('다 됐어요'), findsOneWidget);
+      // 전에는 제목 '다 됐어요'가 같은 말을 한 번 더 했다(12-28).
+      expect(find.text('다 됐어요'), findsNothing);
+      expect(find.text('데이터 불러오기'), findsNothing);
       expect(find.text('다 불러왔어요.'), findsOneWidget);
       expect(find.text('백업했어요.'), findsNothing);
       // 도는 표시와 단계는 걷힌다.
@@ -305,7 +307,7 @@ void main() {
       job.fail(const FormatException('bad zip header'));
       await tester.pumpAndSettle();
 
-      expect(find.text('안 됐어요'), findsOneWidget);
+      expect(find.text('안 됐어요'), findsNothing);
       expect(find.text(loadFailedMessage), findsOneWidget);
       expect(find.text('백업 파일이 맞는지 확인하고 다시 해 보세요.'), findsOneWidget);
       expect(find.text('백업하지 못했어요.'), findsNothing);

@@ -33,15 +33,17 @@ void main() {
   });
 
   testWidgets('진짜 실패는 그대로 알린다', (tester) async {
-    await _pumpDialog(
-        tester, (_) async => throw Exception('파일을 저장하지 못했어요.'));
-    expect(find.text('안 됐어요'), findsOneWidget);
+    await _pumpDialog(tester, (_) async => throw Exception('파일을 저장하지 못했어요.'));
     expect(find.text('백업하지 못했어요.'), findsOneWidget);
     expect(find.text('파일을 저장하지 못했어요.'), findsOneWidget);
   });
 
-  testWidgets('잘 되면 다 됐어요', (tester) async {
+  // 전에는 제목 '다 됐어요' 아래에 '백업했어요.'로 같은 말을 두 번 했다(12-28).
+  testWidgets('잘 되면 백업했다고 한 번만 말한다', (tester) async {
     await _pumpDialog(tester, (_) async {});
-    expect(find.text('다 됐어요'), findsOneWidget);
+    expect(find.text('백업했어요.'), findsOneWidget);
+    expect(find.text('다 됐어요'), findsNothing);
+    expect(find.text('데이터 백업'), findsNothing);
+    expect(find.text('확인'), findsOneWidget);
   });
 }
