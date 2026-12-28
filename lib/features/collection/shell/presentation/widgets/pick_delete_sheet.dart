@@ -303,9 +303,7 @@ class _PickDeleteSheetState extends State<_PickDeleteSheet> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final all = _shown.every((item) => _picked.contains(item.id));
-    final found = _query.text.trim().isEmpty || _shown.isEmpty
-        ? '전체'
-        : '${_shown.length}개';
+    final searched = _query.text.trim().isNotEmpty && _shown.isNotEmpty;
     // 자판이 뜨면 남는 자리를 찾은 것에 준다.
     final typing =
         !isSideBySide(context) && MediaQuery.viewInsetsOf(context).bottom > 0;
@@ -330,8 +328,12 @@ class _PickDeleteSheetState extends State<_PickDeleteSheet> {
                 onPressed: _removing || _shown.isEmpty
                     ? null
                     : () => _pick(_shown, !all),
-                child:
-                    Text(all && _shown.isNotEmpty ? '$found 해제' : '$found 선택'),
+                child: Text(switch ((searched, all && _shown.isNotEmpty)) {
+                  (false, false) => '전체 선택',
+                  (false, true) => '전체 해제',
+                  (true, false) => '${_shown.length}개 선택',
+                  (true, true) => '${_shown.length}개 해제',
+                }),
               ),
             ]),
           ),
