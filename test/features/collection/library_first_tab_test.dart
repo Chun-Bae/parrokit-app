@@ -13,6 +13,8 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:parrokit/core/app/config/app_config.dart';
+import 'package:parrokit/core/app/router/tab_reselect.dart';
+import 'package:parrokit/core/content/my_sentence_store.dart';
 import 'package:parrokit/core/content/sentence_topic_label.dart';
 import 'package:parrokit/core/infrastructure/services/cloud/google_drive_storage_service.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
@@ -202,6 +204,71 @@ void main() {
       shown.value = true;
       await frames(tester);
       expect(chosen(tester), allSentenceTopics);
+    });
+  });
+
+  // 홈·커뮤니티·더보기는 아래 탭을 다시 누르면 맨 위로 올라가는데 보관함만 안
+  // 됐다. 문장이 수백 개면 맨 위의 칩과 단추로 돌아가려고 한참 밀어야
+  // 했다(에뮬레이터, 12-28).
+  group('아래 탭을 다시 누르면', () {
+    Future<void> frames(WidgetTester tester) async {
+      for (var i = 0; i < 8; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    Future<void> openWithSentences(WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({...oldApp, 'libraryTab': 0});
+      await AppConfig.loadFromPrefs();
+      for (var i = 0; i < 30; i++) {
+        await MySentenceStore.add('guest',
+            language: '영어', text: 'Sentence number $i', translation: '뜻 $i');
+      }
+      tester.view
+        ..physicalSize = const Size(440, 900)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MultiProvider(
+        providers: [
+          ChangeNotifierProvider<ClipProvider>.value(value: clips),
+          ChangeNotifierProvider<TagFilterProvider>.value(value: tags),
+          ChangeNotifierProvider<ClipActivityProvider>.value(
+              value: _Activity()),
+          ChangeNotifierProvider<UserProvider>.value(value: _User()),
+        ],
+        child: MaterialApp(
+            theme: AppTheme.light, home: const CollectionShellScreen()),
+      ));
+      await frames(tester);
+    }
+
+    NestedScrollViewState scroll(WidgetTester tester) =>
+        tester.state<NestedScrollViewState>(find.byType(NestedScrollView));
+
+    testWidgets('보관함이면 목록과 머리줄이 맨 위로 올라간다', (tester) async {
+      await openWithSentences(tester);
+      await tester.drag(find.text('Sentence number 29'), const Offset(0, -900));
+      await frames(tester);
+      expect(scroll(tester).innerController.offset, greaterThan(100));
+
+      TabReselect.instance.fire(BottomTab.collection);
+      await frames(tester);
+      expect(scroll(tester).innerController.offset, 0);
+      expect(scroll(tester).outerController.offset, 0);
+    });
+
+    testWidgets('다른 탭을 다시 누른 것은 듣지 않는다', (tester) async {
+      await openWithSentences(tester);
+      await tester.drag(find.text('Sentence number 29'), const Offset(0, -900));
+      await frames(tester);
+      final before = scroll(tester).innerController.offset;
+      expect(before, greaterThan(100));
+
+      TabReselect.instance.fire(BottomTab.home);
+      await frames(tester);
+      expect(scroll(tester).innerController.offset, before);
     });
   });
 }

@@ -137,6 +137,7 @@ class TieredHeaderScroll extends StatelessWidget {
     required this.body,
     this.controller,
     this.background,
+    this.scrollKey,
   });
 
   final List<HeaderTier> tiers;
@@ -144,9 +145,13 @@ class TieredHeaderScroll extends StatelessWidget {
   final ScrollController? controller;
   final Color? background;
 
+  /// 머리줄과 본문 목록을 함께 맨 위로 올릴 때 쓴다(아래 탭을 다시 눌렀을 때).
+  final GlobalKey<NestedScrollViewState>? scrollKey;
+
   @override
   Widget build(BuildContext context) {
     return NestedScrollView(
+      key: scrollKey,
       controller: controller,
       floatHeaderSlivers: true,
       headerSliverBuilder: (context, innerBoxIsScrolled) => [

@@ -13,6 +13,7 @@ import 'package:provider/provider.dart';
 
 import 'package:parrokit/core/app/config/app_config.dart';
 import 'package:parrokit/core/app/router/app_routes.dart';
+import 'package:parrokit/core/app/router/tab_reselect.dart';
 import 'package:parrokit/core/domain/collection_clip/data/constants/clip_storage_constants.dart';
 import 'package:parrokit/core/state/provider/clip_provider.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
@@ -103,6 +104,7 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
         }),
     };
     CollectionShellScreen.requestedTab.addListener(_handleTabRequest);
+    TabReselect.instance.addListener(_onTabReselected);
 
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
@@ -125,6 +127,28 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
     final hasClip = await context.read<ClipProvider>().hasLocalClip();
     if (!mounted || !hasClip || AppConfig.libraryTabChosen) return;
     _tabController.index = CollectionShellScreen.clipTab;
+  }
+
+  final _scrollKey = GlobalKey<NestedScrollViewState>();
+
+  /// 보관함에서 보관함 탭을 다시 누르면 목록 맨 위로 올린다. 홈·커뮤니티·더보기는
+  /// 전부터 그랬는데 보관함만 안 됐다. 문장이나 단어가 수백 개면 맨 위의 칩과
+  /// 단추로 돌아가려고 한참 밀어야 했다(12-28).
+  void _onTabReselected() {
+    if (TabReselect.instance.lastIndex != BottomTab.collection) return;
+    final scroll = _scrollKey.currentState;
+    if (scroll == null) return;
+    // 탭을 숫자로 옮기지 않는다는 규칙 테스트가 `animateTo(` 뒤의 숫자를 막는다.
+    // 여기는 탭이 아니라 스크롤 자리라 이름을 붙여 적는다.
+    const top = 0.0;
+    for (final controller in [scroll.innerController, scroll.outerController]) {
+      if (!controller.hasClients) continue;
+      controller.animateTo(
+        top,
+        duration: const Duration(milliseconds: 400),
+        curve: Curves.easeOutCubic,
+      );
+    }
   }
 
   void _handleTabRequest() {
@@ -156,6 +180,7 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
   @override
   void dispose() {
     CollectionShellScreen.requestedTab.removeListener(_handleTabRequest);
+    TabReselect.instance.removeListener(_onTabReselected);
     _tabController.removeListener(_handleTabChanged);
     _tabController.dispose();
     for (final slot in _headerSlots.values) {
@@ -178,6 +203,7 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
         // 머리줄은 커뮤니티와 같은 방식으로 접힌다(5차 332, 사용자 요청).
         // 단을 목록으로 넘기므로 나중에 언어·태그 줄을 한 단 더 얹을 수 있다.
         child: TieredHeaderScroll(
+          scrollKey: _scrollKey,
           tiers: [
             HeaderTier(
               height: 56,
