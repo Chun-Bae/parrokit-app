@@ -479,12 +479,16 @@ void main() {
       expect(hub.pendingCaptionFilePath, '/tmp/made.mp3');
     });
 
-    testWidgets('지우고 다시 만들기를 누르면 할 일 칸이 사라진다', (tester) async {
+    testWidgets("만든 뒤에도 '음성 만들기'로 바로 다시 만든다", (tester) async {
       await generate(tester, '/tmp/made.mp3');
-      await tester.tap(find.byKey(const ValueKey('tts-clear')));
+      server.hold = Completer<String>();
+      await tester.ensureVisible(find.text('음성 만들기'));
       await tester.pumpAndSettle();
-      expect(tts.generatedFilePath, isNull);
-      expect(find.text('만든 음성으로 할 일'), findsNothing);
+      await tester.tap(find.text('음성 만들기'));
+      await tester.pump();
+      server.hold!.complete('/tmp/again.mp3');
+      await tester.pumpAndSettle();
+      expect(tts.generatedFilePath, '/tmp/again.mp3');
     });
 
     testWidgets('허브에는 글을 적거나 만든 음성이 있을 때만 있다고 알린다', (tester) async {

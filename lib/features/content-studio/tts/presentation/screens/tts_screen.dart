@@ -703,18 +703,9 @@ class _TtsScreenContentState extends State<_TtsScreenContent> {
                         label: const Text('mp3 파일로 내려받기'),
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.sm),
-                    SizedBox(
-                      width: double.infinity,
-                      child: TextButton.icon(
-                        key: const ValueKey('tts-clear'),
-                        onPressed: () => provider.clearGeneratedAudio(),
-                        icon: const Icon(Icons.refresh_rounded),
-                        // '지우기'는 무엇이 지워지는지 몰랐다. 다시 만들려고
-                        // 누르는 자리다.
-                        label: const Text('지우고 다시 만들기'),
-                      ),
-                    ),
+                    // 여기 있던 '지우고 다시 만들기'는 뺐다(12-29). 새로
+                    // 만들지는 않고 패롯을 치른 소리만 묻지 않고 없앴다.
+                    // 다시 만들려면 위의 '음성 만들기'를 누르면 된다.
                   ],
                 ),
               ),

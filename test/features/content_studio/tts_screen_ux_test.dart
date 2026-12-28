@@ -45,7 +45,8 @@ void main() {
         'screens/tts_screen.dart');
     expect(screen, contains('자막 넣어 클립 만들기'));
     expect(screen, contains('mp3 파일로 내려받기'));
-    expect(screen, contains('지우고 다시 만들기'));
+    // 새로 만들지는 않고 치른 소리만 없애던 단추(12-29에 뺌).
+    expect(screen, isNot(contains('지우고 다시 만들기')));
     // 예전 이름들.
     expect(screen, isNot(contains("Text('자막 생성')")));
     expect(screen, isNot(contains("Text('저장')")));

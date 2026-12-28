@@ -359,6 +359,9 @@ class TtsProvider extends ChangeNotifier {
 
     AppLogger.i(
         '[TTS][Provider] Starting generateTts provider=${_providerType.name} text_length=${_text.length}');
+    // 못 만들면 앞서 만든 소리를 그대로 둔다. 전에는 다시 만들다 인터넷이
+    // 끊기면 이미 패롯을 치른 소리까지 사라졌다(12-29).
+    final before = _generatedFilePath;
     _isGenerating = true;
     _errorMessage = null;
     _generatedFilePath = null;
@@ -398,6 +401,7 @@ class TtsProvider extends ChangeNotifier {
           '[TTS][Provider] generateTts failed provider=${_providerType.name}',
           error: e);
       _errorMessage = ttsErrorText(e);
+      _generatedFilePath = before;
     } finally {
       _isGenerating = false;
       notifyListeners();
@@ -447,11 +451,6 @@ class TtsProvider extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     super.dispose();
-  }
-
-  void clearGeneratedAudio() {
-    _generatedFilePath = null;
-    notifyListeners();
   }
 
   /// 보이스 선택 화면에서 짧은 예문으로 미리듣기 오디오를 생성합니다.

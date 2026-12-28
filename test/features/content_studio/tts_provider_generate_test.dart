@@ -290,10 +290,14 @@ void main() {
     });
   });
 
-  test('만든 음성 지우기', () async {
+  // 전에는 다시 만들다 인터넷이 끊기면 이미 패롯을 치른 소리까지 사라졌다(12-29).
+  test('다시 만들다 못 만들면 앞서 만든 음성이 남는다', () async {
     vm.updateText('안녕');
     await vm.generateTts();
-    vm.clearGeneratedAudio();
-    expect(vm.generatedFilePath, isNull);
+    vm.updateText('안녕하세요');
+    repo.failWith = StateError('끊김');
+    await vm.generateTts();
+    expect(vm.errorMessage, isNotNull);
+    expect(vm.generatedFilePath, '/tmp/out.mp3');
   });
 }

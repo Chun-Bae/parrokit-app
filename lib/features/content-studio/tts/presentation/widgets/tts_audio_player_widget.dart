@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:parrokit/core/shared/utils/app_audio_session.dart';
+import 'package:parrokit/core/shared/utils/app_logger.dart';
 import 'package:parrokit/core/shared/utils/audio_focus.dart';
 import 'package:parrokit/core/shared/utils/earphone_buttons.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
@@ -53,18 +56,35 @@ class _TtsAudioPlayerWidgetState extends State<TtsAudioPlayerWidget> {
     _player.durationStream.listen((duration) {
       if (mounted) setState(() => _duration = duration ?? Duration.zero);
     });
+    // 쓰던 글과 함께 돌아온 음성은 이 칸이 생길 때 이미 있다.
+    _follow();
   }
 
   @override
   void didUpdateWidget(covariant TtsAudioPlayerWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _follow();
+  }
+
+  /// 만드는 중이면 멈추고, 새로 만든 음성이 있으면 그것을 건다.
+  void _follow() {
     if (widget.provider.isGenerating) {
       _player.stop();
       _currentFilePath = null;
     } else if (widget.provider.generatedFilePath != null &&
         widget.provider.generatedFilePath != _currentFilePath) {
       _currentFilePath = widget.provider.generatedFilePath;
-      _player.setFilePath(_currentFilePath!);
+      unawaited(_load(_currentFilePath!));
+    }
+  }
+
+  Future<void> _load(String path) async {
+    try {
+      await _player.setFilePath(path);
+    } on PlayerInterruptedException {
+      // 다 걸리기 전에 '음성 만들기'를 또 눌렀다. 새 음성을 건다.
+    } catch (e) {
+      AppLogger.w('[TTS][Player] load failed', error: e);
     }
   }
 
