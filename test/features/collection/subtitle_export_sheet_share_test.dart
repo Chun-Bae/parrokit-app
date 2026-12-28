@@ -169,6 +169,10 @@ void main() {
     testWidgets('안드로이드면 저장 단추가 있고 만든 파일을 저장 창에 넘긴다', (tester) async {
       final asked = await pumpWith(tester, canSave: true);
       expect(find.text(subtitleExportDoneTextAndroid), findsOneWidget);
+      // 바로 아래 두 단추와 같은 말은 적지 않는다(12-28).
+      expect(find.textContaining('저장할 수 있어요'), findsNothing);
+      expect(find.text(subtitleExportShareLabel), findsOneWidget);
+      expect(find.text(subtitleExportSaveLabel), findsOneWidget);
       await tapKey(tester, 'subtitle-export-save');
       await tester.pump();
       expect(asked, ['/tmp/out.mp4']);

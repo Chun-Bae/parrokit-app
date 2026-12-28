@@ -31,7 +31,11 @@ const String subtitleExportDoneText = '다 됐어요. 공유하거나 사진 앱
 /// 안드로이드 공유 창에는 기기에 저장하는 칸이 없다(드라이브·메시지·Photos
 /// 올리기 등뿐). 그래서 안드로이드엔 저장 단추를 따로 두고 말도 바꾼다
 /// (안드로이드 점검 46번, 12-21).
-const String subtitleExportDoneTextAndroid = '다 됐어요. 공유하거나 기기에 저장할 수 있어요.';
+///
+/// 전에는 '공유하거나 기기에 저장할 수 있어요.'가 붙어 있었다. 바로 아래의
+/// '공유하기'·'기기에 저장' 두 단추와 같은 말이다(12-28). 아이폰은 저장이
+/// 공유 창 안에 있어 그 말을 둔다.
+const String subtitleExportDoneTextAndroid = '다 됐어요.';
 const String subtitleExportSaveLabel = '기기에 저장';
 const String subtitleExportSavedText = '영상을 저장했어요.';
 const String subtitleExportFailedText = '만들지 못했어요.';
