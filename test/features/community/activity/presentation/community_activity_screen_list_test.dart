@@ -47,6 +47,9 @@ class _Repo implements ActivityRepository {
   List<List<ActivityItem>> pages = [[]];
   final asked = <String>[];
 
+  /// 여기 적은 게시판은 [pages] 대신 이 한 쪽을 준다.
+  final only = <String, List<ActivityItem>>{};
+
   /// 다음 읽기가 던질 것. 한 번 던지고 비운다.
   Object? failOnce;
 
@@ -68,6 +71,9 @@ class _Repo implements ActivityRepository {
     if (error != null) {
       failOnce = null;
       throw error;
+    }
+    if (only.isNotEmpty) {
+      return ActivityPage(items: only[boardType] ?? const [], hasMore: false);
     }
     final index = startAfter == null ? 0 : ++_reads;
     if (startAfter == null) _reads = 0;
@@ -179,7 +185,7 @@ void main() {
     testWidgets('지금 동작: 로그인하지 않았으면 빈 사용자 id로 묻는다', (tester) async {
       user.user = null;
       await open(tester);
-      expect(repo.asked, [' board written null']);
+      expect(repo.asked.first, ' board written null');
     });
 
     testWidgets('목록이 있으면 카드로 보여 준다', (tester) async {
@@ -203,6 +209,7 @@ void main() {
     testWidgets('질문·투표를 누르면 그 게시판의 같은 활동을 읽는다', (tester) async {
       await open(tester);
       expect(find.widgetWithText(AppBar, '작성한 글'), findsOneWidget);
+      repo.asked.clear();
 
       await tester.tap(find.text('질문'));
       await tester.pumpAndSettle();
@@ -215,7 +222,6 @@ void main() {
       // 화면 이름은 메뉴에서 누른 줄 그대로다.
       expect(find.widgetWithText(AppBar, '작성한 글'), findsOneWidget);
       expect(repo.asked, [
-        'me board written null',
         'me question written null',
         'me vote written_posted null',
       ]);
@@ -223,7 +229,69 @@ void main() {
       // 이미 고른 칸은 다시 읽지 않는다.
       await tester.tap(find.text('투표'));
       await tester.pumpAndSettle();
+      expect(repo.asked, hasLength(2));
+    });
+
+    // 늘 '게시판'으로 열려서, 질문만 쓴 사람은 '아직 작성한 글이 없어요.'를 먼저
+    // 봤다(12-29 아이폰).
+    testWidgets('게시판에 없으면 활동이 있는 칸이 열린다', (tester) async {
+      repo.only['question'] = [_item('q', boardType: 'question')];
+      await open(tester);
+
+      expect(find.text('활동 q'), findsOneWidget);
+      expect(
+          tester
+              .widget<AppSegmentedTabs>(find.byType(AppSegmentedTabs))
+              .selectedIndex,
+          1);
+      expect(repo.asked, ['me board written null', 'me question written null']);
+
+      // 손으로 고른 칸은 비어 있어도 그대로다.
+      await tester.tap(find.text('게시판'));
+      await tester.pumpAndSettle();
+      expect(find.text('아직 작성한 글이 없어요.'), findsOneWidget);
       expect(repo.asked, hasLength(3));
+    });
+
+    testWidgets('셋 다 없으면 게시판으로 돌아와 없다고 한다', (tester) async {
+      await open(tester, activityType: 'commented');
+      expect(repo.asked, [
+        'me board commented null',
+        'me question commented null',
+        'me vote commented null',
+      ]);
+      expect(find.text('아직 작성한 댓글이 없어요.'), findsOneWidget);
+      expect(
+          tester
+              .widget<AppSegmentedTabs>(find.byType(AppSegmentedTabs))
+              .selectedIndex,
+          0);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+    });
+
+    testWidgets('못 읽었으면 다음 칸으로 넘어가지 않는다', (tester) async {
+      repo
+        ..failOnce = Exception('unavailable')
+        ..only['vote'] = [_item('v', boardType: 'vote')];
+      await open(tester);
+      expect(find.text(loadFailedMessage), findsOneWidget);
+      expect(repo.asked, hasLength(1));
+
+      await tester.tap(find.text('다시 불러오기'));
+      await tester.pumpAndSettle();
+      expect(find.text('활동 v'), findsOneWidget);
+    });
+
+    testWidgets('빈 화면에서 쓰고 돌아오면 다시 읽는다', (tester) async {
+      await open(tester);
+      await tester.tap(find.text('글쓰기'));
+      await tester.pumpAndSettle();
+      expect(find.text('게시판 글쓰기 화면'), findsOneWidget);
+
+      repo.only['board'] = [_item('new')];
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('활동 new'), findsOneWidget);
     });
 
     testWidgets('댓글·공감·스크랩은 게시판만 바꿔 읽는다', (tester) async {
@@ -243,7 +311,7 @@ void main() {
 
     testWidgets('모르는 게시판으로 열면 게시판부터 본다', (tester) async {
       await open(tester, boardType: 'unknown');
-      expect(repo.asked, ['me board written null']);
+      expect(repo.asked.first, 'me board written null');
     });
   });
 

@@ -50,6 +50,10 @@ class _CommunityActivityScreenState extends State<CommunityActivityScreen> {
       ? widget.boardType
       : boardPostType;
 
+  /// 활동이 있는 게시판을 찾는 중인지. 전에는 늘 '게시판'으로 열려서, 질문만 쓴
+  /// 사람은 '아직 작성한 글이 없어요.'를 보고 옆 칸을 눌러 봐야 했다(12-29).
+  late bool _looking = !_votedOnly && _boardType == boardPostType;
+
   /// '참여한 투표'로 들어왔는지. 저장소는 투표의 `written`을 그 뜻으로 읽는다.
   bool get _votedOnly =>
       widget.boardType == votePostType &&
@@ -104,6 +108,19 @@ class _CommunityActivityScreenState extends State<CommunityActivityScreen> {
         boardType: _boardType,
         activityType: _activityType,
       );
+
+  /// [from]이 비었으니 다음 게시판을 읽는다. 셋 다 비었으면 처음 칸으로 돌아간다.
+  void _lookNext(ActivityProvider provider, String from) {
+    // 같은 칸을 두 번 그렸으면 한 번만 넘어간다. 그새 손으로 골랐으면 그만둔다.
+    if (!mounted || !_looking || _boardType != from) return;
+    final boards = activityBoardNames.keys.toList();
+    final next = boards.indexOf(from) + 1;
+    setState(() {
+      _looking = next < boards.length;
+      _boardType = boards[_looking ? next : 0];
+    });
+    if (_looking) _fetch(provider);
+  }
 
   String? _resolveDetailPath(String boardType, String postId) {
     if (postId.isEmpty) return null;
@@ -169,6 +186,7 @@ class _CommunityActivityScreenState extends State<CommunityActivityScreen> {
                         activityBoardNames.keys.toList().indexOf(_boardType),
                     onChanged: (index) {
                       final board = activityBoardNames.keys.elementAt(index);
+                      _looking = false;
                       if (board == _boardType) return;
                       setState(() => _boardType = board);
                       _fetch(provider);
@@ -198,6 +216,12 @@ class _CommunityActivityScreenState extends State<CommunityActivityScreen> {
       if (provider.isLoading || provider.hasMore) {
         return Center(child: _loadingMore(provider));
       }
+      if (_looking) {
+        final from = _boardType;
+        WidgetsBinding.instance
+            .addPostFrameCallback((_) => _lookNext(provider, from));
+        return const Center(child: CircularProgressIndicator(strokeWidth: 2));
+      }
       // 앱의 다른 빈 화면과 같은 모양으로(AppEmptyState). 무엇이
       // 없는지 말하고, 쓰기 활동이면 바로 쓰러 갈 길을 둔다(5차).
       // 전에는 글자 한 줄뿐이라 여기서 할 수 있는 일이 없었다.
@@ -206,9 +230,16 @@ class _CommunityActivityScreenState extends State<CommunityActivityScreen> {
         icon: Icons.inbox_rounded,
         title: _emptyText(),
         actionLabel: writePath == null ? null : _writeLabel(),
-        onAction: writePath == null ? null : () => context.push(writePath),
+        onAction: writePath == null
+            ? null
+            : () async {
+                await context.push(writePath);
+                // 쓰고 돌아왔는데 '없어요'가 그대로 남아 있었다(12-29).
+                if (mounted) _fetch(provider);
+              },
       );
     }
+    _looking = false;
 
     // 위에 있던 '총 글 N개'는 뺐다(12-28). 받은 만큼만 세어, 더 있으면 스무 개로
     // 보이다가 밀 때마다 늘었다.
