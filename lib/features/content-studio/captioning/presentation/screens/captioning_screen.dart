@@ -151,10 +151,22 @@ class _CaptioningBodyState extends State<_CaptioningBody> {
       });
     }
 
+    // 만들기 화면(허브) 안에 든 때는 뒤로를 허브가 받는다. 전에는 여기서도
+    // 받아, 이 탭을 한 번이라도 본 뒤 뒤로를 누르면 두 번 나갔다 - 보관함에서
+    // 들어온 사람이 홈까지 나갔고, 다른 탭에 적던 것이 있어 뜬 '나갈까요?' 창은
+    // 뜨자마자 닫혔다(12-28). 자막을 만드는 중에 진행 창을 다시 보여 주는 일만
+    // 허브에 맡겨 둔다.
+    final insideHub = hubProvider != null;
+    hubProvider?.setBackHandler('caption', () async {
+      if (!mounted || !vm.isSttProcessing) return false;
+      await showSttConfirmDialog(context, vm: vm);
+      return true;
+    });
+
     return PopScope(
-      canPop: false,
+      canPop: insideHub,
       onPopInvokedWithResult: (didPop, result) async {
-        if (didPop) return;
+        if (didPop || insideHub) return;
         await _showExitConfirmation(context, vm);
       },
       child: Scaffold(

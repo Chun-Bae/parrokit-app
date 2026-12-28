@@ -55,6 +55,29 @@ class StudioHubProvider extends ChangeNotifier {
         }
       });
 
+  /// 뒤로를 탭이 먼저 받아야 할 때(자막을 만드는 중처럼) 부를 것. 받았으면
+  /// true를 돌려준다.
+  ///
+  /// 탭 화면이 뒤로를 따로 받으면 허브와 함께 두 번 나갔다. 뒤로는 허브만 받고,
+  /// 탭이 할 일은 여기에 맡긴다(12-28).
+  final Map<String, Future<bool> Function()> _backHandlers = {};
+
+  void setBackHandler(String tab, Future<bool> Function() handler) {
+    _backHandlers[tab] = handler;
+  }
+
+  /// 뒤로를 탭이 받았으면 true. 허브는 그러면 나가지 않는다.
+  Future<bool> handleBack() async {
+    for (final handler in _backHandlers.values.toList()) {
+      try {
+        if (await handler()) return true;
+      } catch (_) {
+        // 탭이 못 받으면 허브가 하던 대로 한다.
+      }
+    }
+    return false;
+  }
+
   void clearRequestedTabIndex() {
     if (_requestedTabIndex != null) {
       _requestedTabIndex = null;

@@ -248,6 +248,49 @@ void main() {
     expect(find.byType(ChatBotFab), findsOneWidget);
   });
 
+  // '새 클립' 탭도 뒤로를 따로 받아서, 그 탭을 한 번이라도 본 뒤 뒤로를 누르면
+  // 두 번 나갔다. 보관함에서 들어온 사람이 홈까지 나갔다(에뮬레이터, 12-28).
+  group('새 클립 탭을 본 뒤', () {
+    Future<void> seeClipTab(WidgetTester tester) async {
+      await tester.drag(find.byType(PageView), const Offset(400, 0));
+      await frames(tester);
+      // 앱바 제목이 '새 클립'으로 바뀐다(아래 바꾸기 줄에도 같은 이름이 있다).
+      expect(
+          find.descendant(
+              of: find.byType(AppBar), matching: find.text(studioClipTabName)),
+          findsOneWidget);
+    }
+
+    testWidgets('뒤로를 누르면 한 번만 나가 들어온 화면으로 돌아간다', (tester) async {
+      await open(tester);
+      await seeClipTab(tester);
+
+      await tester.binding.handlePopRoute();
+      await frames(tester);
+      expect(tester.takeException(), isNull);
+      expect(inStudio(), isFalse);
+      expect(find.text('홈'), findsOneWidget);
+    });
+
+    testWidgets('다른 탭에 적던 것이 있으면 나갈지 묻는 창이 그대로 떠 있다', (tester) async {
+      await open(tester);
+      await tester.enterText(find.byType(TextField).first, '안녕하세요');
+      await tester.pump();
+      await seeClipTab(tester);
+
+      await tester.binding.handlePopRoute();
+      await frames(tester);
+      expect(find.text('콘텐츠 제작에서 나갈까요?'), findsOneWidget);
+      expect(inStudio(), isTrue);
+
+      await tester.tap(find.text('나가기'));
+      await frames(tester);
+      expect(tester.takeException(), isNull);
+      expect(inStudio(), isFalse);
+      expect(find.text('홈'), findsOneWidget);
+    });
+  });
+
   bool swipes(WidgetTester tester) =>
       tester.widget<PageView>(find.byType(PageView)).physics
           is! NeverScrollableScrollPhysics;
