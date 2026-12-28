@@ -174,11 +174,10 @@ class _TtsAudioPlayerWidgetState extends State<TtsAudioPlayerWidget> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  widget.provider.isGenerating
-                      ? '음성을 생성하는 중...'
-                      : (widget.provider.generatedFilePath != null
-                          ? '음성 생성 완료'
-                          : '아직 만든 음성이 없어요'),
+                  // 만든 것도 만드는 중도 아니면 이 칸을 아예 그리지 않는다
+                  // (tts_screen의 hasPreview, 12-28). 전에는 '아직 만든 음성이
+                  // 없어요'라고 적은 빈 칸이 늘 있었다.
+                  widget.provider.isGenerating ? '음성을 생성하는 중...' : '음성 생성 완료',
                   style: theme.textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w800,
                   ),

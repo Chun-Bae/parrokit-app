@@ -16,7 +16,8 @@ class TtsPanel extends StatelessWidget {
     this.trailing,
   });
 
-  final String title;
+  /// 머리말. 비우면 머리말 줄을 두지 않는다.
+  final String? title;
   final Widget child;
   final Widget? trailing;
 
@@ -27,21 +28,23 @@ class TtsPanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                title,
-                style: theme.textTheme.labelLarge?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  color: context.tokens.textSecondary,
+        if (title != null) ...[
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title!,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: context.tokens.textSecondary,
+                  ),
                 ),
               ),
-            ),
-            if (trailing != null) trailing!,
-          ],
-        ),
-        const SizedBox(height: AppSpacing.sm),
+              if (trailing != null) trailing!,
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+        ],
         child,
       ],
     );

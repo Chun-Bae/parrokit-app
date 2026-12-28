@@ -329,6 +329,21 @@ void main() {
       expect(tts.generatedFilePath, file.path);
       expect(server.sent, isEmpty);
       expect(find.text('만든 음성으로 할 일'), findsOneWidget);
+      // 들을 것이 있으니 미리 듣기 칸이 있다.
+      expect(find.text('미리 듣기'), findsOneWidget);
+      expect(find.text('음성 생성 완료'), findsOneWidget);
+    });
+
+    // 만들기 전에는 '미리 듣기' 머리말과 빈 재생 칸('아직 만든 음성이 없어요')이
+    // 늘 있었다. 그 자리 때문에 처음 열면 '음성 만들기' 단추가 아래 탭 줄 밑에
+    // 깔려 있었다(에뮬레이터, 12-28).
+    testWidgets('만든 음성이 없으면 미리 듣기 칸을 그리지 않는다', (tester) async {
+      await open(tester);
+
+      expect(find.text('미리 듣기'), findsNothing);
+      expect(find.text('아직 만든 음성이 없어요'), findsNothing);
+      expect(find.byKey(const ValueKey('tts-needs-text')), findsOneWidget);
+      expect(find.text('음성 만들기'), findsWidgets);
     });
 
     testWidgets('만든 음성 파일이 없어졌으면 글과 목소리만 돌아온다', (tester) async {
@@ -343,6 +358,7 @@ void main() {
       expect(tts.text, 'Hello');
       expect(tts.generatedFilePath, isNull);
       expect(find.text('만든 음성으로 할 일'), findsNothing);
+      expect(find.text('미리 듣기'), findsNothing);
     });
 
     testWidgets('한 번 만든 목소리로 다음에 연다. 고르기만 한 것은 남기지 않는다', (tester) async {

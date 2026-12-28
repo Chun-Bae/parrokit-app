@@ -201,6 +201,9 @@ class _TtsScreenContentState extends State<_TtsScreenContent> {
     final theme = Theme.of(context);
     final mutedText = context.tokens.textSecondary;
     final provider = context.watch<TtsProvider>();
+    // 들을 것이 있거나 만드는 중일 때만 미리 듣기 칸을 둔다.
+    final hasPreview =
+        provider.isGenerating || provider.generatedFilePath != null;
     context.read<StudioHubProvider?>()?.setWorkCheck(
         'tts',
         () =>
@@ -503,14 +506,17 @@ class _TtsScreenContentState extends State<_TtsScreenContent> {
               ),
             ),
             const SizedBox(height: AppSpacing.lg),
+            // 만들기 전에는 '미리 듣기' 머리말과 빈 재생 칸('아직 만든 음성이
+            // 없어요')을 두지 않는다(12-28). 들을 것이 없는 칸이 자리를 차지해,
+            // 처음 열면 '음성 만들기' 단추가 아래 탭 줄 밑에 깔려 있었다.
             TtsPanel(
-              title: '미리 듣기',
+              title: hasPreview ? '미리 듣기' : null,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  TtsAudioPlayerWidget(provider: provider),
+                  if (hasPreview) TtsAudioPlayerWidget(provider: provider),
                   if (provider.errorMessage != null) ...[
-                    const SizedBox(height: AppSpacing.sm),
+                    if (hasPreview) const SizedBox(height: AppSpacing.sm),
                     Padding(
                       padding:
                           const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
@@ -522,7 +528,8 @@ class _TtsScreenContentState extends State<_TtsScreenContent> {
                       ),
                     ),
                   ],
-                  const SizedBox(height: AppSpacing.sm),
+                  if (hasPreview || provider.errorMessage != null)
+                    const SizedBox(height: AppSpacing.sm),
                   Row(
                     children: [
                       Container(
