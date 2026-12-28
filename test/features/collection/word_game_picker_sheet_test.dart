@@ -922,6 +922,14 @@ void main() {
       expect(left(2), lessThan(left(3)));
     });
 
+    // 이제 막 담은 단어는 모두 Lv.1이라, 골라도 그대로인 칩이 하나 있었다(12-29).
+    testWidgets('등급이 하나뿐이면 등급 칩이 없다', (tester) async {
+      await openPicker(tester, reviews: const {});
+      await tap(tester, gear);
+      expect(dueSwitch, findsOneWidget);
+      expect(levelChip(1), findsNothing);
+    });
+
     testWidgets('단어가 모자라 잠긴 동안에는 적어 둔 조건이 있어도 낼 단어 수를 적지 않는다', (tester) async {
       SharedPreferences.setMockInitialValues({
         WordGameFilterStore.key: const WordGameFilter(dueOnly: true).encode(),

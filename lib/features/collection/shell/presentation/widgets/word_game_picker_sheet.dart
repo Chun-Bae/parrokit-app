@@ -497,19 +497,22 @@ class _WordGamePickerSheetState extends State<WordGamePickerSheet>
             ),
             const SizedBox(height: AppSpacing.sm),
           ],
-          Wrap(
-            spacing: AppSpacing.sm,
-            children: [
-              for (final level in levels)
-                FilterChip(
-                  key: ValueKey('word-game-filter-level-$level'),
-                  label: Text('Lv.$level'),
-                  selected: _filter.levels.contains(level),
-                  onSelected: (_) => _setFilter(_filter.toggleLevel(level)),
-                ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
+          // 등급이 하나뿐이면 골라도 그대로다. 걸어 둔 것이 있으면 끌 수 있게 둔다.
+          if (levels.length > 1 || _filter.levels.isNotEmpty) ...[
+            Wrap(
+              spacing: AppSpacing.sm,
+              children: [
+                for (final level in levels)
+                  FilterChip(
+                    key: ValueKey('word-game-filter-level-$level'),
+                    label: Text('Lv.$level'),
+                    selected: _filter.levels.contains(level),
+                    onSelected: (_) => _setFilter(_filter.toggleLevel(level)),
+                  ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+          ],
           // 한 판의 문제 수. 하나만 고른다.
           Wrap(
             spacing: AppSpacing.sm,
