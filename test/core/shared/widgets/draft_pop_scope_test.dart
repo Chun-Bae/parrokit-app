@@ -45,6 +45,13 @@ void main() {
     await tester.tap(find.text('닫기'));
     await tester.pumpAndSettle();
     expect(find.text('쓰던 내용을 버릴까요?'), findsOneWidget);
+    // 제목과 같은 말을 한 번 더 하던 줄('지금 나가면 쓴 내용이 사라져요.')은
+    // 뺐다(12-28). 창에는 제목과 단추 둘뿐이다.
+    expect(find.textContaining('사라져요'), findsNothing);
+    expect(
+        find.descendant(
+            of: find.byType(AlertDialog), matching: find.byType(Text)),
+        findsNWidgets(3));
 
     await tester.tap(find.byKey(const ValueKey('draft-keep')));
     await tester.pumpAndSettle();

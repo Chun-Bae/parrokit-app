@@ -7,8 +7,9 @@ Future<bool> confirmDiscardDraft(BuildContext context) async {
   final discard = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
+      // 전에는 제목 아래에 '지금 나가면 쓴 내용이 사라져요.'가 있었다. 제목과
+      // 같은 말이다(12-28).
       title: const Text('쓰던 내용을 버릴까요?'),
-      content: const Text('지금 나가면 쓴 내용이 사라져요.'),
       actions: [
         TextButton(
           key: const ValueKey('draft-keep'),
