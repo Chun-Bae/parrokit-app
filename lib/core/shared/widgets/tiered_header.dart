@@ -129,6 +129,29 @@ class TieredHeaderDelegate extends SliverPersistentHeaderDelegate {
           old.tiers[i].child != tiers[i].child);
 }
 
+/// 탭을 옮긴 뒤에도 탭 줄이 보이게 머리줄([scroll]의 바깥 자리)을 편다.
+///
+/// 머리줄 높이는 탭마다 다른데 접힌 만큼은 그대로 넘어간다. 머리줄이 높은 문장
+/// 탭을 내려 보다가 '단어'를 누르면, 낮은 머리줄은 통째로 접혀 방금 누른 탭 줄이
+/// 사라졌다. 다시 '문장'으로 가려면 화면을 한 번 쓸어내려야 했다(12-28).
+///
+/// [above]는 탭 줄 위에 있는 단의 높이, [row]는 탭 줄의 높이다. 새 탭의 목록이 맨
+/// 위에 있으면 그 탭의 칩 줄까지 편다.
+void keepTabRowVisible(
+  NestedScrollViewState scroll, {
+  required double above,
+  required double row,
+}) {
+  final header = scroll.outerController;
+  if (!header.hasClients) return;
+  final atTop = scroll.innerController.positions
+      .every((list) => !list.hasPixels || list.pixels <= 0);
+  final most = atTop ? above : header.position.maxScrollExtent - row;
+  final open = most - header.offset;
+  // 목록은 두고 머리줄만 편다.
+  if (open < 0) header.position.pointerScroll(open);
+}
+
 /// 접히는 머리줄 + 본문. 화면에서 바로 쓰는 껍데기.
 class TieredHeaderScroll extends StatelessWidget {
   const TieredHeaderScroll({

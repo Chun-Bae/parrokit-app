@@ -24,6 +24,7 @@ import 'package:parrokit/core/shared/theme/app_colors.dart';
 import 'package:parrokit/core/shared/widgets/expandable_action_fab.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/core/shared/widgets/keep_alive.dart';
+import 'package:parrokit/core/shared/widgets/tab_scroll.dart';
 
 class CommunityShellScreen extends StatefulWidget {
   const CommunityShellScreen({super.key});
@@ -65,6 +66,11 @@ class _CommunityShellScreenState extends State<CommunityShellScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final ScrollController _outerScrollController = ScrollController();
+  final _scrollKey = GlobalKey<NestedScrollViewState>();
+
+  /// 머리줄에서 제목 줄과 탭 줄의 높이.
+  static const _titleHeight = 56.0;
+  static const _tabRowHeight = 48.0;
 
   /// 마지막에 본 탭과 고른 갈래·거르개. 앱이 켜져 있는 동안 기억한다.
   ///
@@ -129,6 +135,11 @@ class _CommunityShellScreenState extends State<CommunityShellScreen>
     if (_currentIndex == _tabController.index) return;
     _lastTab = _tabController.index;
     setState(() => _currentIndex = _tabController.index);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final scroll = _scrollKey.currentState;
+      if (!mounted || scroll == null) return;
+      keepTabRowVisible(scroll, above: _titleHeight, row: _tabRowHeight);
+    });
     _reloadSharedListIfNeeded(_tabController.index);
   }
 
@@ -234,6 +245,7 @@ class _CommunityShellScreenState extends State<CommunityShellScreen>
       ),
       body: SafeArea(
         child: NestedScrollView(
+          key: _scrollKey,
           controller: _outerScrollController,
           floatHeaderSlivers: true,
           headerSliverBuilder: (context, innerBoxIsScrolled) {
@@ -243,10 +255,11 @@ class _CommunityShellScreenState extends State<CommunityShellScreen>
                 // 보관함과 같은 n단 머리줄 모듈을 쓴다(5차 335).
                 delegate: TieredHeaderDelegate(
                   tiers: [
-                    HeaderTier(height: 56, child: _buildTitleBar(context)),
+                    HeaderTier(
+                        height: _titleHeight, child: _buildTitleBar(context)),
                     // 탭 줄은 맨 위에 붙어 버틴다. 어느 탭인지 계속 보여야 한다.
                     HeaderTier(
-                      height: 48,
+                      height: _tabRowHeight,
                       sticky: true,
                       child: _buildTabBar(context),
                     ),
@@ -280,22 +293,26 @@ class _CommunityShellScreenState extends State<CommunityShellScreen>
                 // 네 탭 모두 살려 둔다(5차 466). 전에는 탭을 옮길 때마다
                 // 목록을 처음부터 다시 읽어 빈 화면이 잠깐 보이고 스크롤도
                 // 맨 위로 돌아갔다.
-                TabKeepAlive(
-                  child: BoardScreen(selectedFilter: _selectedBoardFilter),
+                _tab(
+                  CommunityShellScreen.boardTab,
+                  BoardScreen(selectedFilter: _selectedBoardFilter),
                 ),
                 // 공유된 문장 둘러보기(5차 340, 사용자 요청). 언어·주제 줄은
                 // 이 화면이 제 안에 들고 있어서 머리줄 필터 자리는 비워 둔다.
-                const TabKeepAlive(
-                  child: SentenceCollectionPreview(exploreOnly: true),
+                _tab(
+                  CommunityShellScreen.sentenceTab,
+                  const SentenceCollectionPreview(exploreOnly: true),
                 ),
-                TabKeepAlive(
-                  child: QuestionScreen(
+                _tab(
+                  CommunityShellScreen.questionTab,
+                  QuestionScreen(
                     selectedStatus: _selectedQuestionStatus,
                     selectedSort: _selectedQuestionSort,
                   ),
                 ),
-                TabKeepAlive(
-                  child: VoteScreen(
+                _tab(
+                  CommunityShellScreen.voteTab,
+                  VoteScreen(
                     selectedFilter: _normalizedVoteFilter(_selectedVoteFilter),
                     swipeEnabled: !_headerVisible,
                   ),
@@ -307,6 +324,11 @@ class _CommunityShellScreenState extends State<CommunityShellScreen>
       ),
     );
   }
+
+  /// 살려 두되 보이는 동안만 머리줄과 함께 움직이는 탭.
+  Widget _tab(int index, Widget child) => TabKeepAlive(
+        child: TabScroll(tabs: _tabController, index: index, child: child),
+      );
 
   Widget _buildTitleBar(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;

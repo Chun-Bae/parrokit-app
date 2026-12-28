@@ -32,6 +32,7 @@ import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
 import 'package:parrokit/core/shared/widgets/tiered_header.dart';
 import 'widgets/collection_header_slot.dart';
 import 'package:parrokit/core/shared/widgets/keep_alive.dart';
+import 'package:parrokit/core/shared/widgets/tab_scroll.dart';
 
 class CollectionShellScreen extends StatefulWidget {
   const CollectionShellScreen({super.key});
@@ -53,12 +54,17 @@ class CollectionShellScreen extends StatefulWidget {
   static void forgetChips() {
     _CollectionShellScreenState._sentenceTopic.value = allSentenceTopics;
     _CollectionShellScreenState._wordChip.value = allSentenceTopics;
+    for (final place in _CollectionShellScreenState._places.values) {
+      place.forget();
+    }
   }
 
   /// [tab]을 열도록 요청한다. 다음에 보관함이 만들어질 때도 이 탭으로 시작한다.
   static void openTab(int tab) {
     AppConfig.libraryTab = tab;
     AppConfig.libraryTabChosen = true;
+    // 열어 달라고 해서 온 사람은 맨 위부터 본다.
+    _CollectionShellScreenState._places[tab]?.forget();
     requestedTab.value = null;
     requestedTab.value = tab;
   }
@@ -87,6 +93,24 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
 
   /// 단어 탭에서 고른 칩. 위와 같다.
   static final _wordChip = ValueNotifier<String>(allSentenceTopics);
+
+  /// 문장·단어 탭에서 떠날 때 보던 자리. 클립 탭은 폴더를 기억하지 않아서 없다 -
+  /// 폴더 안에서 보던 자리를 맨 위 폴더에 쓰면 엉뚱한 데로 간다.
+  static final _places = {
+    CollectionShellScreen.sentenceTab: TabPlace(),
+    CollectionShellScreen.wordTab: TabPlace(),
+  };
+
+  String? _accountId;
+
+  /// 지금 보는 목록. 홈에서 언어를 바꾸고 오면 다른 목록이다.
+  String _viewOf(int tab) => [
+        _accountId,
+        AppConfig.homeLanguage,
+        tab == CollectionShellScreen.wordTab
+            ? _wordChip.value
+            : _sentenceTopic.value,
+      ].join('/');
 
   @override
   void initState() {
@@ -157,6 +181,13 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
     _tabController.animateTo(tab);
   }
 
+  /// 머리줄에서 제목 줄과 탭 줄의 높이. 탭 줄은 세그먼트 48 + 위 4 + 아래 8 +
+  /// 테두리 여유다.
+  static const _titleHeight = 56.0;
+  static const _tabRowHeight = 82.0;
+
+  late int _shownTab = _tabController.index;
+
   void _handleTabChanged() {
     if (!mounted) return;
     // 머리줄(언어·주제 같은 탭별 줄)은 **누른 즉시** 바꾼다(5차 466).
@@ -165,6 +196,16 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
     // 줄이 그대로 남아 있다가 애니메이션이 끝나고서야 바뀌었다. 탭 표시는
     // 손가락을 따라 움직이는데 머리줄만 늦어 어긋나 보였다.
     setState(() {});
+    if (_shownTab != _tabController.index) {
+      _shownTab = _tabController.index;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final scroll = _scrollKey.currentState;
+        if (!mounted || scroll == null) return;
+        final grow = textGrowth(MediaQuery.textScalerOf(context));
+        keepTabRowVisible(scroll,
+            above: _titleHeight + grow, row: _tabRowHeight + grow);
+      });
+    }
     // 아래는 자리가 완전히 바뀐 뒤에만 한다.
     if (_tabController.indexIsChanging) return;
     if (AppConfig.libraryTab != _tabController.index) {
@@ -193,6 +234,8 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final clipProvider = context.watch<ClipProvider>();
+    _accountId =
+        context.select<UserProvider?, String?>((user) => user?.currentUser?.id);
     final isClipTab = _tabController.index == CollectionShellScreen.clipTab;
     final isClipSelectionMode = isClipTab && clipProvider.isCollectionMenuOpen;
 
@@ -206,7 +249,7 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
           scrollKey: _scrollKey,
           tiers: [
             HeaderTier(
-              height: 56,
+              height: _titleHeight,
               child: _buildTopBar(
                 context,
                 clipProvider,
@@ -215,8 +258,7 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
             ),
             if (!isClipSelectionMode) ...[
               HeaderTier(
-                // 세그먼트 48 + 위 4 + 아래 8 + 테두리 여유.
-                height: 82,
+                height: _tabRowHeight,
                 // 문장·클립·단어 탭 줄은 맨 위에 붙어 마지막까지 버틴다.
                 // 어느 탭에 있는지가 가장 중요해서다(커뮤니티와 같다, 5차 336).
                 sticky: true,
@@ -236,14 +278,16 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
             child: TabBarView(
               controller: _tabController,
               children: [
-                TabKeepAlive(
-                  child: SentenceCollectionPreview(
+                _tab(
+                  CollectionShellScreen.sentenceTab,
+                  SentenceCollectionPreview(
                     headerSlot: _headerSlots[CollectionShellScreen.sentenceTab],
                     topicChip: _sentenceTopic,
                   ),
                 ),
-                TabKeepAlive(
-                  child: WordCollectionPreview(
+                _tab(
+                  CollectionShellScreen.wordTab,
+                  WordCollectionPreview(
                     headerSlot: _headerSlots[CollectionShellScreen.wordTab],
                     chip: _wordChip,
                   ),
@@ -252,8 +296,9 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
                 // 없앴다(사용자 결정 2026-11-17).
                 // 이 탭만 살려 두지 않아서, 클립으로 옮길 때마다 폴더와 클립을
                 // 다시 읽느라 깜빡였다(5차 466).
-                TabKeepAlive(
-                  child: ClipLibraryHome(
+                _tab(
+                  CollectionShellScreen.clipTab,
+                  ClipLibraryHome(
                     active:
                         _tabController.index == CollectionShellScreen.clipTab,
                   ),
@@ -265,6 +310,17 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
       ),
     );
   }
+
+  /// 살려 두되 보이는 동안만 머리줄과 함께 움직이는 탭.
+  Widget _tab(int index, Widget child) => TabKeepAlive(
+        child: TabScroll(
+          tabs: _tabController,
+          index: index,
+          place: _places[index],
+          view: () => _viewOf(index),
+          child: child,
+        ),
+      );
 
   Widget _buildTopBar(
     BuildContext context,

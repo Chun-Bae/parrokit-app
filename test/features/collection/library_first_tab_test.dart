@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:parrokit/core/app/config/app_config.dart';
 import 'package:parrokit/core/app/router/tab_reselect.dart';
 import 'package:parrokit/core/content/my_sentence_store.dart';
+import 'package:parrokit/core/content/my_word_store.dart';
 import 'package:parrokit/core/content/sentence_topic_label.dart';
 import 'package:parrokit/core/infrastructure/services/cloud/google_drive_storage_service.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
@@ -204,6 +205,119 @@ void main() {
       shown.value = true;
       await frames(tester);
       expect(chosen(tester), allSentenceTopics);
+    });
+  });
+
+  // 보관함을 한참 내려 보다가 다른 아래 탭에 갔다 오면 맨 위로 돌아가 있었고,
+  // 문장 탭을 내리면 단어 탭도 같이 내려갔다(에뮬레이터, 12-28).
+  group('보던 자리', () {
+    final shown = ValueNotifier(true);
+
+    Future<void> frames(WidgetTester tester) async {
+      for (var i = 0; i < 8; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    Future<void> openLibrary(WidgetTester tester) async {
+      shown.value = true;
+      SharedPreferences.setMockInitialValues({...oldApp, 'libraryTab': 0});
+      await AppConfig.loadFromPrefs();
+      for (var i = 0; i < 30; i++) {
+        await MySentenceStore.add('guest',
+            language: '영어', text: 'Sentence number $i', translation: '뜻 $i');
+        await MyWordStore.add('guest',
+            language: '영어', word: 'word$i', meaning: '낱말 $i');
+      }
+      tester.view
+        ..physicalSize = const Size(440, 900)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MultiProvider(
+        providers: [
+          ChangeNotifierProvider<ClipProvider>.value(value: clips),
+          ChangeNotifierProvider<TagFilterProvider>.value(value: tags),
+          ChangeNotifierProvider<ClipActivityProvider>.value(
+              value: _Activity()),
+          ChangeNotifierProvider<UserProvider>.value(value: _User()),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: ValueListenableBuilder<bool>(
+            valueListenable: shown,
+            builder: (_, on, __) =>
+                on ? const CollectionShellScreen() : const SizedBox(),
+          ),
+        ),
+      ));
+      await frames(tester);
+    }
+
+    Future<void> leave(WidgetTester tester) async {
+      shown.value = false;
+      await frames(tester);
+    }
+
+    Future<void> comeBack(WidgetTester tester) async {
+      shown.value = true;
+      await frames(tester);
+    }
+
+    double list(WidgetTester tester) => tester
+        .state<NestedScrollViewState>(find.byType(NestedScrollView))
+        .innerController
+        .offset;
+
+    Future<double> scrollDown(WidgetTester tester) async {
+      for (var i = 0; i < 2; i++) {
+        await tester.dragFrom(const Offset(200, 700), const Offset(0, -500));
+        await frames(tester);
+      }
+      expect(list(tester), greaterThan(300));
+      return list(tester);
+    }
+
+    testWidgets('떠났다 와도 그대로다', (tester) async {
+      await openLibrary(tester);
+      final before = await scrollDown(tester);
+      await leave(tester);
+      await comeBack(tester);
+      expect(list(tester), before);
+    });
+
+    testWidgets('다른 데서 그 탭을 열어 달라고 하면 맨 위부터다', (tester) async {
+      await openLibrary(tester);
+      await scrollDown(tester);
+      await leave(tester);
+      CollectionShellScreen.openTab(CollectionShellScreen.sentenceTab);
+      await comeBack(tester);
+      expect(list(tester), 0);
+    });
+
+    testWidgets('홈에서 언어를 바꾸고 오면 맨 위부터다', (tester) async {
+      addTearDown(() => AppConfig.homeLanguage = '영어');
+      await openLibrary(tester);
+      await scrollDown(tester);
+      await leave(tester);
+      AppConfig.homeLanguage = '일본어';
+      await comeBack(tester);
+      expect(list(tester), 0);
+    });
+
+    testWidgets('문장을 내려도 단어는 맨 위다', (tester) async {
+      await openLibrary(tester);
+      final before = await scrollDown(tester);
+      final tabs =
+          tester.widget<TabBarView>(find.byType(TabBarView)).controller!;
+      tabs.index = CollectionShellScreen.wordTab;
+      await frames(tester);
+      expect(list(tester), 0);
+      await scrollDown(tester);
+      tabs.index = CollectionShellScreen.sentenceTab;
+      await frames(tester);
+      expect(list(tester), before);
     });
   });
 
