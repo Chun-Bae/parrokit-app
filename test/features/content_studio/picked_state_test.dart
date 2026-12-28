@@ -232,12 +232,12 @@ void main() {
       expect(find.text('3.5초'), findsOneWidget, reason: '설정 창의 값');
     });
 
-    testWidgets('속도: 1배에서 한 칸 넘기면 1.01배로 플레이어에 건다', (tester) async {
+    testWidgets('속도: 1배에서 한 칸 넘기면 1.05배로 플레이어에 건다', (tester) async {
       final player = await pump(tester);
       await openOption(tester, '속도');
       expect(find.text('재생 속도'), findsOneWidget);
       await nextItem(tester);
-      expect(player.calls, contains('speed 1.01'));
+      expect(player.calls, contains('speed 1.05'));
     });
 
     // 반복 728: 고르개는 지금 값에서 연다. 지금 값을 못 찾을 때만 기본값
@@ -264,7 +264,7 @@ void main() {
       final player = await pump(tester);
       player.value = player.value.copyWith(playbackSpeed: 1.5);
       await openOption(tester, '속도');
-      expect(pickerStart(tester), 120, reason: '1.50배');
+      expect(pickerStart(tester), 24, reason: '1.5배');
     });
   });
 

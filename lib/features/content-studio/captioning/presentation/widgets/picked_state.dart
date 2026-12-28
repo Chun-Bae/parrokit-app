@@ -237,12 +237,13 @@ class _PickedStateState extends State<PickedState> {
   }
 
   void _pickSpeed() {
-    final speeds = List.generate(171, (index) => 0.30 + (index * 0.01));
+    // 0.3배부터 2배까지 0.05씩. 0.01씩일 때는 0.75배로 늦추려면 25칸을 돌려야 했다.
+    final speeds = List.generate(35, (index) => (30 + index * 5) / 100);
     final currentSpeed = widget.playerController?.value.playbackSpeed ?? 1.0;
 
     int initialIndex =
         speeds.indexWhere((s) => (s - currentSpeed).abs() < 0.005);
-    if (initialIndex == -1) initialIndex = 70; // 1.00
+    if (initialIndex == -1) initialIndex = 14; // 1.00
 
     final scrollController =
         FixedExtentScrollController(initialItem: initialIndex);
