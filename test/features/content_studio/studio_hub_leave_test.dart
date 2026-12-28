@@ -247,4 +247,77 @@ void main() {
     await frames(tester);
     expect(find.byType(ChatBotFab), findsOneWidget);
   });
+
+  bool swipes(WidgetTester tester) =>
+      tester.widget<PageView>(find.byType(PageView)).physics
+          is! NeverScrollableScrollPhysics;
+
+  // 전에는 옵션의 '스튜디오 설정'을 눌러 스위치 하나뿐인 창을 열어야 했다.
+  // 옵션 줄에서 바로 켜고 끈다(12-28).
+  testWidgets('옵션에서 밀어서 넘기기를 바로 끄고 켠다', (tester) async {
+    await open(tester);
+    expect(swipes(tester), isTrue);
+
+    await tester.tap(find.byTooltip('옵션 열기'));
+    await frames(tester);
+    expect(find.text('스튜디오 설정'), findsNothing);
+    await tester.tap(find.text(studioSwipeOffLabel));
+    await frames(tester);
+    expect(swipes(tester), isFalse);
+    expect(find.text(studioSwipeOffLabel), findsNothing);
+
+    await tester.tap(find.text(studioSwipeOnLabel));
+    await frames(tester);
+    expect(swipes(tester), isTrue);
+  });
+
+  // 전에는 화면을 나가면 잊어서 올 때마다 다시 눌러야 했다(12-28).
+  testWidgets('숨긴 챗봇과 끈 넘기기는 나갔다 와도 그대로다', (tester) async {
+    await open(tester);
+    await tester.tap(find.byTooltip('옵션 열기'));
+    await frames(tester);
+    await tester.tap(find.text('AI 챗봇 숨기기'));
+    await frames(tester);
+    await tester.tap(find.text(studioSwipeOffLabel));
+    await frames(tester);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('studio_chatbot_hidden'), isTrue);
+    expect(prefs.getBool('studio_swipe_off'), isTrue);
+
+    // 옵션을 닫고 나갔다가 다시 들어온다.
+    await tester.binding.handlePopRoute();
+    await frames(tester);
+    await tester.binding.handlePopRoute();
+    await frames(tester);
+    expect(inStudio(), isFalse);
+    await tester.tap(find.text('홈'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await frames(tester);
+
+    expect(inStudio(), isTrue);
+    expect(find.byType(ChatBotFab), findsNothing);
+    expect(swipes(tester), isFalse);
+  });
+
+  testWidgets('다시 켜 두면 그것도 남는다', (tester) async {
+    SharedPreferences.setMockInitialValues(
+        {'studio_chatbot_hidden': true, 'studio_swipe_off': true});
+    await open(tester);
+    await frames(tester);
+    expect(find.byType(ChatBotFab), findsNothing);
+    expect(swipes(tester), isFalse);
+
+    await tester.tap(find.byTooltip('옵션 열기'));
+    await frames(tester);
+    await tester.tap(find.text('AI 챗봇 켜기'));
+    await frames(tester);
+    await tester.tap(find.text(studioSwipeOnLabel));
+    await frames(tester);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('studio_chatbot_hidden'), isFalse);
+    expect(prefs.getBool('studio_swipe_off'), isFalse);
+    expect(find.byType(ChatBotFab), findsOneWidget);
+    expect(swipes(tester), isTrue);
+  });
 }

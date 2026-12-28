@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:parrokit/features/content-studio/hub/presentation/studio_tab_names.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:parrokit/core/app/router/app_routes.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/features/content-studio/captioning/presentation/screens/captioning_screen.dart';
@@ -23,7 +26,11 @@ import 'content_studio_app_bar.dart';
 import 'widgets/content_studio_exit_confirm_sheet.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
-import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
+
+/// 옵션 줄의 셋째 단추. '새 클립'과 '음성 만들기' 사이를 옆으로 밀어 넘기는 것을
+/// 끄고 켠다.
+const String studioSwipeOffLabel = '밀어서 넘기기 끄기';
+const String studioSwipeOnLabel = '밀어서 넘기기 켜기';
 
 class ContentStudioHubScreen extends StatefulWidget {
   const ContentStudioHubScreen({
@@ -82,6 +89,35 @@ class _ContentStudioHubScreenState extends State<ContentStudioHubScreen> {
   bool _isChatBotVisible = true;
   bool _isSwipeEnabled = true;
 
+  /// 챗봇 단추를 숨겼는지, 옆으로 밀어 넘기기를 껐는지는 기기에 적어 둔다.
+  /// 전에는 화면을 나가면 잊어서 올 때마다 다시 눌러야 했다(12-28).
+  static const _chatBotHiddenKey = 'studio_chatbot_hidden';
+  static const _swipeOffKey = 'studio_swipe_off';
+
+  Future<void> _loadOptions() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final hidden = prefs.getBool(_chatBotHiddenKey) ?? false;
+      final swipeOff = prefs.getBool(_swipeOffKey) ?? false;
+      if (!mounted || (!hidden && !swipeOff)) return;
+      setState(() {
+        _isChatBotVisible = !hidden;
+        _isSwipeEnabled = !swipeOff;
+      });
+    } catch (_) {
+      // 못 읽으면 처음 값(챗봇 보임, 밀어서 넘기기 켬)으로 둔다.
+    }
+  }
+
+  Future<void> _saveOption(String key, bool value) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(key, value);
+    } catch (_) {
+      // 못 적어도 이번에는 고른 대로 된다.
+    }
+  }
+
   /// 아래 바꾸기 줄로 페이지를 넘기는 중인지. 넘어가는 사이 본문을 누르면
   /// 넘김이 멈춰 옛 페이지로 돌아가는데, 제목·바꾸기 줄은 새 쪽에 남아
   /// '새 클립' 아래 음성 만들기 화면이 굳었다(아이폰 시뮬레이터, 안드로이드
@@ -94,6 +130,7 @@ class _ContentStudioHubScreenState extends State<ContentStudioHubScreen> {
     final start = studioInitialTab(widget.initialIndex);
     _selectedIndex = start.index;
     _pageController = PageController(initialPage: _selectedIndex);
+    unawaited(_loadOptions());
     if (start.moved) {
       // 영상 만들기 길로 들어왔는데 지금은 없다. 까닭을 알린다(5차 384).
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -374,6 +411,8 @@ class _ContentStudioHubScreenState extends State<ContentStudioHubScreen> {
                                           _isChatBotVisible =
                                               !_isChatBotVisible;
                                         });
+                                        unawaited(_saveOption(_chatBotHiddenKey,
+                                            !_isChatBotVisible));
                                       },
                                     ),
                                   ),
@@ -393,12 +432,24 @@ class _ContentStudioHubScreenState extends State<ContentStudioHubScreen> {
                                   SizedBox(
                                     width:
                                         MediaQuery.of(context).size.width / 3,
+                                    // 여기는 '스튜디오 설정'이었고, 누르면 스위치
+                                    // 하나('화면 슬라이딩 이동 켜기')뿐인 창이
+                                    // 열렸다. 그 스위치를 여기서 바로 켜고
+                                    // 끈다(12-28).
                                     child: _AppBarOptionItem(
-                                      icon: Icons.settings,
-                                      label: '스튜디오 설정',
-                                      iconColor: theme.colorScheme.onSurface,
+                                      icon: Icons.swipe_rounded,
+                                      label: _isSwipeEnabled
+                                          ? studioSwipeOffLabel
+                                          : studioSwipeOnLabel,
+                                      iconColor: _isSwipeEnabled
+                                          ? theme.colorScheme.onSurfaceVariant
+                                          : theme.colorScheme.primary,
                                       onTap: () {
-                                        _showSettingsSheet(context);
+                                        setState(() {
+                                          _isSwipeEnabled = !_isSwipeEnabled;
+                                        });
+                                        unawaited(_saveOption(
+                                            _swipeOffKey, !_isSwipeEnabled));
                                       },
                                     ),
                                   ),
@@ -416,49 +467,6 @@ class _ContentStudioHubScreenState extends State<ContentStudioHubScreen> {
           );
         },
       ),
-    );
-  }
-
-  void _showSettingsSheet(BuildContext context) {
-    showAppSheet(
-      context: context,
-      scrolls: true,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            return SafeArea(
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      '스튜디오 설정',
-                      style: context.texts.titleLarge,
-                    ),
-                    const SizedBox(height: 24),
-                    SwitchListTile(
-                      title: const Text('화면 슬라이딩 이동 켜기'),
-                      subtitle: const Text('옆으로 밀어서 탭을 옮길 수 있어요.'),
-                      value: _isSwipeEnabled,
-                      onChanged: (val) {
-                        setSheetState(() {
-                          _isSwipeEnabled = val;
-                        });
-                        setState(() {
-                          _isSwipeEnabled = val;
-                        });
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
     );
   }
 }
