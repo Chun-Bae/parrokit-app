@@ -1,17 +1,24 @@
 import 'package:flutter/material.dart';
+import 'package:parrokit/core/content/loose_match.dart';
 import 'package:parrokit/core/content/sentence_topic_label.dart';
 import 'package:parrokit/core/shared/widgets/sentence_topic_chips.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/core/shared/utils/calendar_date_label.dart';
 import 'package:parrokit/core/shared/utils/korean_josa.dart';
+import 'package:parrokit/core/shared/utils/short_screen.dart';
 import 'package:parrokit/core/shared/utils/undo_toast.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
+import 'package:parrokit/core/shared/widgets/sheet_search_layout.dart';
 
 /// 문장·단어 탭의 '여러 개 지우기' 단추 이름.
 const String pickDeleteLabel = '여러 개 지우기';
 
 /// 문장·단어 탭의 '여러 개 주제 바꾸기' 단추 이름.
 const String pickTopicLabel = '여러 개 주제 바꾸기';
+
+/// 이보다 많으면 고르는 창에 검색 칸이 나온다. 이만큼은 한 화면 남짓이다. 홈의 문장
+/// 목록, 공유할 문장 고르기와 같다.
+const int pickSearchFrom = 8;
 
 /// 고르는 줄 하나.
 class PickDeleteItem {
@@ -144,22 +151,55 @@ class _PickDeleteSheetState extends State<_PickDeleteSheet> {
   /// 붙일 주제. 아직 고르지 않았으면 null이다.
   String? _topic;
 
+  final _query = TextEditingController();
+  final _queryFocus = FocusNode();
+  final _scroll = ScrollController();
+
+  /// 지금 보이는 것. 찾는 중이면 찾은 것만이고, 고른 것은 안 보여도 그대로다.
+  late List<PickDeleteItem> _shown = widget.items;
+
   /// 넣은 날의 이름과 그날 넣은 것들. 날을 모르는 오래된 것은 맨 끝에 모은다.
-  late final Map<String, List<PickDeleteItem>> _days = _groupByDay();
+  late Map<String, List<PickDeleteItem>> _days = _groupByDay();
 
   /// 날 이름(String)과 줄([PickDeleteItem])을 보이는 차례로 편 것.
-  late final List<Object> _rows = [
-    for (final MapEntry(key: day, value: items) in _days.entries) ...[
-      day,
-      ...items,
-    ],
-  ];
+  late List<Object> _rows = _flatten();
+
+  @override
+  void dispose() {
+    _query.dispose();
+    _queryFocus.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _search() {
+    setState(() {
+      _shown = searchTyping(
+              _query.text,
+              (has) => [
+                    for (final item in widget.items)
+                      if (has(item.title) || has(item.detail)) item
+                  ],
+              isEmpty: (found) => found.isEmpty) ??
+          widget.items;
+      _days = _groupByDay();
+      _rows = _flatten();
+    });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  List<Object> _flatten() => [
+        for (final MapEntry(key: day, value: items) in _days.entries) ...[
+          day,
+          ...items,
+        ],
+      ];
 
   Map<String, List<PickDeleteItem>> _groupByDay() {
     final now = DateTime.now();
     final days = <String, List<PickDeleteItem>>{};
     final undated = <PickDeleteItem>[];
-    for (final item in widget.items) {
+    for (final item in _shown) {
       final at = item.addedAt;
       if (at == null) {
         undated.add(item);
@@ -171,11 +211,15 @@ class _PickDeleteSheetState extends State<_PickDeleteSheet> {
     return days;
   }
 
-  void _pick(Iterable<PickDeleteItem> items, bool on) => setState(() {
-        _failed = false;
-        final ids = [for (final item in items) item.id];
-        on ? _picked.addAll(ids) : _picked.removeAll(ids);
-      });
+  void _pick(Iterable<PickDeleteItem> items, bool on) {
+    // 찾아서 고르면 자판을 내려, 아래 단추가 바로 보이게 한다.
+    _queryFocus.unfocus();
+    setState(() {
+      _failed = false;
+      final ids = [for (final item in items) item.id];
+      on ? _picked.addAll(ids) : _picked.removeAll(ids);
+    });
+  }
 
   Future<void> _remove() async {
     if (!await _confirm() || !mounted) return;
@@ -258,13 +302,21 @@ class _PickDeleteSheetState extends State<_PickDeleteSheet> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final all = _picked.length == widget.items.length;
+    final all = _shown.every((item) => _picked.contains(item.id));
+    final found = _query.text.trim().isEmpty || _shown.isEmpty
+        ? '전체'
+        : '${_shown.length}개';
+    // 자판이 뜨면 남는 자리를 찾은 것에 준다.
+    final typing =
+        !isSideBySide(context) && MediaQuery.viewInsetsOf(context).bottom > 0;
     return PopScope(
       canPop: !_removing,
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 12, 6),
+      child: SafeArea(
+        top: false,
+        child: SheetSearchLayout(
+          headGap: 0,
+          head: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 12, 0),
             child: Row(children: [
               Expanded(
                 child: Text(
@@ -275,65 +327,105 @@ class _PickDeleteSheetState extends State<_PickDeleteSheet> {
               ),
               TextButton(
                 key: const ValueKey('pick-delete-all'),
-                onPressed: _removing ? null : () => _pick(widget.items, !all),
-                child: Text(all ? '전체 해제' : '전체 선택'),
+                onPressed: _removing || _shown.isEmpty
+                    ? null
+                    : () => _pick(_shown, !all),
+                child:
+                    Text(all && _shown.isNotEmpty ? '$found 해제' : '$found 선택'),
               ),
             ]),
           ),
-          const Divider(height: 1),
-          Expanded(
-            child: ListView.builder(
-              key: const ValueKey('pick-delete-list'),
-              itemCount: _rows.length,
-              itemBuilder: (context, index) => switch (_rows[index]) {
-                final PickDeleteItem item => _itemRow(item),
-                final row => _dayRow(row as String, colors),
-              },
-            ),
-          ),
-          const Divider(height: 1),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-              child: Column(children: [
-                if (_failed)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Text(
-                      widget.setTopic != null
-                          ? '주제를 바꾸지 못했어요. 다시 시도해 주세요.'
-                          : '지우지 못했어요. 다시 시도해 주세요.',
-                      key: const ValueKey('pick-delete-failed'),
-                      style:
-                          context.texts.bodySmall.copyWith(color: colors.error),
+          field: widget.items.length > pickSearchFrom
+              ? _searchField()
+              : const SizedBox.shrink(),
+          results: Column(children: [
+            const Divider(height: 1),
+            Expanded(
+              child: _shown.isEmpty
+                  ? Center(
+                      child: Text('검색 결과가 없어요.',
+                          style: context.texts.bodyMedium
+                              .copyWith(color: colors.onSurfaceVariant)))
+                  : ListView.builder(
+                      key: const ValueKey('pick-delete-list'),
+                      controller: _scroll,
+                      itemCount: _rows.length,
+                      itemBuilder: (context, index) => switch (_rows[index]) {
+                        final PickDeleteItem item => _itemRow(item),
+                        final row => _dayRow(row as String, colors),
+                      },
                     ),
-                  ),
-                if (widget.setTopic != null)
-                  ..._topicButtons()
-                else
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      key: const ValueKey('pick-delete-go'),
-                      style: FilledButton.styleFrom(
-                          backgroundColor: colors.error,
-                          foregroundColor: colors.onError),
-                      onPressed: _picked.isEmpty || _removing ? null : _remove,
-                      child: Text(_removing
-                          ? '지우는 중…'
-                          : _picked.isEmpty
-                              ? '지우기'
-                              : '${_picked.length}개 지우기'),
-                    ),
-                  ),
-              ]),
             ),
-          ),
-        ],
+            const Divider(height: 1),
+          ]),
+          footer: typing ? null : _footer(colors),
+        ),
       ),
     );
   }
+
+  Widget _searchField() => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: TextField(
+          key: const ValueKey('pick-search'),
+          controller: _query,
+          focusNode: _queryFocus,
+          enabled: !_removing,
+          textInputAction: TextInputAction.search,
+          onChanged: (_) => _search(),
+          decoration: InputDecoration(
+            hintText: '${widget.noun} 검색',
+            isDense: true,
+            prefixIcon: const Icon(Icons.search_rounded),
+            suffixIcon: _query.text.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: '검색어 지우기',
+                    onPressed: () {
+                      _query.clear();
+                      _search();
+                    },
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+          ),
+        ),
+      );
+
+  Widget _footer(ColorScheme colors) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+        child: Column(children: [
+          if (_failed)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                widget.setTopic != null
+                    ? '주제를 바꾸지 못했어요. 다시 시도해 주세요.'
+                    : '지우지 못했어요. 다시 시도해 주세요.',
+                key: const ValueKey('pick-delete-failed'),
+                style: context.texts.bodySmall.copyWith(color: colors.error),
+              ),
+            ),
+          if (widget.setTopic != null)
+            ..._topicButtons()
+          else
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                key: const ValueKey('pick-delete-go'),
+                style: FilledButton.styleFrom(
+                    backgroundColor: colors.error,
+                    foregroundColor: colors.onError,
+                    disabledForegroundColor: colors.onSurfaceVariant),
+                onPressed: _picked.isEmpty || _removing ? null : _remove,
+                child: Text(_removing
+                    ? '지우는 중…'
+                    : _picked.isEmpty
+                        ? '${eulReul(widget.noun)} 골라 주세요'
+                        : '${_picked.length}개 지우기'),
+              ),
+            ),
+        ]),
+      );
 
   List<Widget> _topicButtons() => [
         Align(

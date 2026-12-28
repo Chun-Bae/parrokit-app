@@ -209,6 +209,25 @@ void main() {
       expect(go().onPressed, isNull);
     });
 
+    testWidgets('낱말로 찾은 것만 한 번에 주제를 바꾼다', (tester) async {
+      for (var i = 0; i < 10; i++) {
+        await seed(i < 3 ? 'coffee$i' : 'desk$i');
+      }
+      await open(tester);
+      await tap(tester, key('word-manage'));
+      await tap(tester, key('word-pick-topic'));
+      await tester.enterText(key('pick-search'), 'coffee');
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('3개 선택'));
+      await tap(tester, key('topic-카페'));
+      await tap(tester, find.text("3개 '카페' 주제로 바꾸기"));
+      final now = await topics();
+      expect([
+        for (final word in now.keys)
+          if (now[word] == '카페') word
+      ], unorderedEquals(['coffee0', 'coffee1', 'coffee2']));
+    });
+
     testWidgets('보던 주제로 추가 창이 열리고, 다른 주제로 담으면 전체로 돌아온다', (tester) async {
       await seed('ticket', topic: '여행');
       final chip = ValueNotifier<String>('여행');

@@ -147,8 +147,9 @@ void main() {
       WidgetTester tester, {
       List<PickDeleteItem>? list,
       Future<Set<String>> Function(Set<String>)? remove,
+      Size size = const Size(1080 / 2.6, 2400 / 2.6),
     }) async {
-      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.physicalSize = size * 2.6;
       tester.view.devicePixelRatio = 2.6;
       addTearDown(tester.view.reset);
       final calls = <Set<String>>[];
@@ -189,6 +190,8 @@ void main() {
       await open(tester);
       expect(
           tester.widget<FilledButton>(key('pick-delete-go')).onPressed, isNull);
+      expect(find.text('문장을 골라 주세요'), findsOneWidget);
+      expect(key('pick-search'), findsNothing, reason: '몇 개 안 되면 찾을 것이 없다');
       // 하나뿐인 날은 날짜만 적는다. 체크가 바로 아래 줄과 같은 일이다(12-29).
       expect(find.text('그 전'), findsOneWidget);
       expect(find.byType(CheckboxListTile), findsNWidgets(6 + 2));
@@ -229,6 +232,92 @@ void main() {
       expect(calls.single, {'t0', 't1', 't2'});
       expect(key('pick-delete-list'), findsNothing);
       expect(find.text('문장 3개를 지웠어요.'), findsOneWidget);
+    });
+
+    // 파일로 들여온 수백 개에서 몇 개를 고르려면 끝까지 내려야 했다(12-29).
+    group('많을 때 찾기', () {
+      final many = [
+        for (var i = 0; i < 20; i++)
+          PickDeleteItem(
+              id: 'm$i',
+              title: 'Line $i',
+              detail: i % 5 == 0 ? '커피 $i' : '뜻 $i',
+              addedAt: i < 12 ? today : before),
+      ];
+
+      Future<void> type(WidgetTester tester, String text) async {
+        await tester.enterText(key('pick-search'), text);
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('찾은 것만 한 번에 고르고, 다른 말로 찾아도 고른 것이 남는다', (tester) async {
+        final calls = await open(tester, list: many);
+        await type(tester, '커피');
+        expect(find.byType(CheckboxListTile), findsNWidgets(4 + 1),
+            reason: '찾은 넷과, 셋을 넣은 오늘의 체크');
+        await tester.tap(find.text('4개 선택'));
+        await tester.pump();
+        expect(find.text('4개 해제'), findsOneWidget);
+        expect(find.text('4개 지우기'), findsOneWidget);
+
+        await type(tester, 'line 7');
+        expect(find.text('1개 선택'), findsOneWidget);
+        await tester.tap(key('pick-delete-m7'));
+        await tester.pump();
+        expect(find.text('5개 지우기'), findsOneWidget);
+
+        await tester.tap(find.byTooltip('검색어 지우기'));
+        await tester.pumpAndSettle();
+        expect(find.text('전체 선택'), findsOneWidget);
+        expect(find.text('5개 지우기'), findsOneWidget);
+        await confirm(tester);
+        expect(calls.single, {'m0', 'm5', 'm10', 'm15', 'm7'});
+      });
+
+      testWidgets('없는 말이면 없다고 하고 고를 것이 없다', (tester) async {
+        await open(tester, list: many);
+        await type(tester, 'zebra');
+        expect(find.text('검색 결과가 없어요.'), findsOneWidget);
+        expect(tester.widget<TextButton>(key('pick-delete-all')).onPressed,
+            isNull);
+        expect(find.text('전체 선택'), findsOneWidget);
+      });
+
+      testWidgets('내려 보다가 찾으면 찾은 것이 맨 위부터 보인다', (tester) async {
+        await open(tester, list: many);
+        await tester.drag(key('pick-delete-list'), const Offset(0, -900));
+        await tester.pumpAndSettle();
+        expect(key('pick-delete-m0'), findsNothing);
+        await type(tester, 'line');
+        expect(key('pick-delete-m0'), findsOneWidget);
+      });
+
+      // 작은 폰(아이폰 SE)에 자판이 뜨면 목록이 두 줄도 안 남았다.
+      testWidgets('자판이 뜨면 단추를 숨기고, 고르면 자판이 내려가 단추가 보인다', (tester) async {
+        await open(tester, list: many, size: const Size(320, 568));
+        await tester.showKeyboard(key('pick-search'));
+        tester.view.viewInsets = const FakeViewPadding(bottom: 253 * 2.6);
+        await type(tester, '커피');
+        expect(key('pick-delete-go'), findsNothing);
+        expect(
+            tester.getSize(key('pick-delete-list')).height, greaterThan(100));
+        await tester.tap(find.text('4개 선택'));
+        await tester.pump();
+        expect(tester.testTextInput.isVisible, isFalse);
+        tester.view.viewInsets = FakeViewPadding.zero;
+        await tester.pumpAndSettle();
+        expect(find.text('4개 지우기').hitTestable(), findsOneWidget);
+      });
+
+      testWidgets('눕힌 폰은 목록을 옆에 둔다', (tester) async {
+        await open(tester, list: many, size: const Size(740, 360));
+        final list = tester.getRect(key('pick-delete-list'));
+        expect(list.left, greaterThan(tester.getRect(key('pick-search')).left));
+        expect(list.height, greaterThan(200));
+        await tester.tap(key('pick-delete-m0'));
+        await tester.pump();
+        expect(find.text('1개 지우기').hitTestable(), findsOneWidget);
+      });
     });
 
     testWidgets('묻는 창에서 취소하면 고른 것이 그대로다', (tester) async {
