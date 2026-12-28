@@ -222,7 +222,10 @@ void main() {
 
       expect(notifs.calls.where((c) => c == 'deleteAll'), hasLength(1));
       expect(find.text('알림을 모두 지웠어요.'), findsOneWidget);
-      expect(find.text('전체 0개'), findsOneWidget);
+      // 하나도 없으면 '0개' 줄은 없고 빈 화면이 말한다(12-28).
+      expect(find.text('전체 0개'), findsNothing);
+      expect(find.text('읽지 않은 알림 0개'), findsNothing);
+      expect(find.text('알림이 없어요.'), findsOneWidget);
     });
 
     // 지운 결과를 돌려받아 쓴다(5차 397). 못 지웠으면 지웠다고 하지 않는다.

@@ -98,7 +98,9 @@ class _CommunityNotificationScreenState
           body: Column(
             children: [
               // 못 불러왔으면 '0개'도, 같은 말을 하는 빨간 띠도 두지 않는다.
-              if (!provider.loadFailed)
+              // 알림이 하나도 없을 때도 그리지 않는다 - '읽지 않은 알림 0개 ·
+              // 전체 0개' 바로 밑에서 '알림이 없어요.'가 같은 말을 했다(12-28).
+              if (!provider.loadFailed && provider.notifications.isNotEmpty)
                 _NotificationSummaryBar(provider: provider),
               if (provider.errorMessage != null && !provider.loadFailed)
                 Container(
