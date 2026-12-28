@@ -373,6 +373,18 @@ void main() {
     expect(find.byKey(const ValueKey('word-review-deck')), findsNothing);
   });
 
+  // 단어 칸에 긴 구를 넣으면 목록의 줄이 끝없이 늘었다(에뮬레이터, 12-28).
+  testWidgets('긴 단어는 목록에서 두 줄까지만 보인다', (tester) async {
+    // 단어는 80자까지 들어간다(wordMaxLength).
+    final long = List.filled(8, 'longword').join(' ');
+    await MyWordStore.add('guest', language: '영어', word: long, meaning: '긴 말');
+    await openWordTab(tester);
+
+    final text = tester.widget<Text>(find.text(long));
+    expect(text.maxLines, 2);
+    expect(text.overflow, TextOverflow.ellipsis);
+  });
+
   testWidgets('단어를 직접 추가하면 목록과 오늘 복습에 나온다', (tester) async {
     await openWordTab(tester);
     await tester.tap(find.byKey(const ValueKey('add-word')));

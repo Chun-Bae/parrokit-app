@@ -659,7 +659,10 @@ class _WordTile extends StatelessWidget {
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        // 단어 칸에 긴 구를 넣으면 줄이 끝없이 늘었다(12-28).
                         Text(word.word,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: context.texts.titleMedium
                                 .copyWith(fontWeight: FontWeight.w800)),
                         const SizedBox(height: 2),

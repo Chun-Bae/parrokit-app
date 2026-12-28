@@ -1859,7 +1859,11 @@ class _MySentenceTile extends StatelessWidget {
                   children: [
                     Row(children: [
                       Flexible(
+                        // 긴 문장 하나가 목록에서 대여섯 줄을 차지했다(12-28).
+                        // 세 줄에서 줄인다. 다 보려면 눌러 상세를 연다.
                         child: Text(sentence.text,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
                             style: context.texts.bodyLarge.copyWith(
                                 color: colors.onSurface,
                                 fontWeight: FontWeight.w700)),

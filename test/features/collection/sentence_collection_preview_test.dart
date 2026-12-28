@@ -402,6 +402,22 @@ void main() {
     expect(find.text('Plain sentence'), findsOneWidget);
   });
 
+  // 긴 문장 하나가 목록에서 줄 하나를 대여섯 줄로 늘렸다(에뮬레이터, 12-28).
+  testWidgets('긴 문장은 목록에서 세 줄까지만 보인다', (tester) async {
+    final long = List.filled(30, 'longword').join(' ');
+    await MySentenceStore.add('guest',
+        language: '영어', text: long, translation: '긴 문장');
+
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('내 문장'));
+    await tester.pumpAndSettle();
+
+    final text = tester.widget<Text>(find.text(long));
+    expect(text.maxLines, 3);
+    expect(text.overflow, TextOverflow.ellipsis);
+  });
+
   testWidgets('상세에서 좋아요를 누르면 목록 표시가 바로 바뀐다', (tester) async {
     await MySentenceStore.add('guest',
         language: '영어', text: 'Liked sentence', translation: '좋아요 문장');
