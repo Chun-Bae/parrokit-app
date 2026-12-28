@@ -428,17 +428,22 @@ class _WordCollectionPreviewState extends State<WordCollectionPreview>
                         ),
                       ),
                       // 모은 단어로 하는 게임을 골라 시작한다(2026-12-10, 사용자 요청).
-                      if (languageWords.isNotEmpty)
+                      // 읽는 동안에도 자리는 잡아 둔다. 다 읽고 나서 나타나면 '+'가
+                      // 왼쪽으로 밀려, 그 자리를 누르던 사람이 메뉴 대신 단어 추가
+                      // 창을 열었다(12-29 아이폰).
+                      if (!wordsLoaded || languageWords.isNotEmpty)
                         IconButton(
                           key: const ValueKey('word-game-picker'),
                           tooltip: '단어 게임',
-                          onPressed: () => openWordGames(context,
-                              accountId: accountId,
-                              words: languageWords,
-                              reviews: reviews,
-                              language: language,
-                              topic: _topic,
-                              missedOnly: category == wordMissedLabel),
+                          onPressed: languageWords.isEmpty
+                              ? null
+                              : () => openWordGames(context,
+                                  accountId: accountId,
+                                  words: languageWords,
+                                  reviews: reviews,
+                                  language: language,
+                                  topic: _topic,
+                                  missedOnly: category == wordMissedLabel),
                           icon: const Icon(Icons.sports_esports_outlined),
                         ),
                       IconButton(
@@ -448,9 +453,10 @@ class _WordCollectionPreviewState extends State<WordCollectionPreview>
                         icon: const Icon(Icons.add_rounded),
                       ),
                       // 문장 탭의 '문장 관리'와 같은 자리, 같은 모양.
-                      if (languageWords.isNotEmpty)
+                      if (!wordsLoaded || languageWords.isNotEmpty)
                         PopupMenuButton<VoidCallback>(
                           key: const ValueKey('word-manage'),
+                          enabled: languageWords.isNotEmpty,
                           tooltip: '단어 관리',
                           icon: const Icon(Icons.more_horiz_rounded),
                           onSelected: (open) => open(),

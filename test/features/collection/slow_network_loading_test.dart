@@ -121,12 +121,22 @@ void main() {
     expect(tester.widget<Text>(find.byKey(const ValueKey('word-count'))).data,
         isEmpty,
         reason: '읽는 중에 0이라고 적지 않는다');
+    // 다 읽었다고 단추 자리가 밀리면 옆 단추를 누르게 된다(12-29 아이폰).
+    final buttons = [
+      for (final k in ['word-game-picker', 'add-word', 'word-manage'])
+        find.byKey(ValueKey(k))
+    ];
+    final before = [for (final b in buttons) tester.getCenter(b)];
+    await tester.tap(buttons.last);
+    await tester.pump();
+    expect(find.text('시험지 만들기'), findsNothing, reason: '읽는 동안은 안 열린다');
 
     cloud.gate.complete();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.byKey(const ValueKey('words-loading')), findsNothing);
     expect(find.text('patience'), findsOneWidget);
+    expect([for (final b in buttons) tester.getCenter(b)], before);
   });
 
   // 손님 눈 목록 23 '타2'(12-25): '단어를 저장했어요'라면서 10초 가까이 목록에 없었다.
