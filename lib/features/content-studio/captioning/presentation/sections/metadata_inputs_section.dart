@@ -42,18 +42,21 @@ class MetadataInputsSection extends StatelessWidget {
             label: EditStrings.tagsLabel,
             hint: EditStrings.tagsHint,
             controller: vm.tagsCtl,
-            // 칸이 비었으면 '추가'를 꺼 둔다. 전에는 켜져 있는데 눌러도
-            // 아무 일이 없었다(5차 361).
+            // 적은 것이 있을 때만 '추가'가 나온다. 전에는 빈 칸 옆에 흐려진 채
+            // 늘 있었다(12-29).
             trailing: ValueListenableBuilder<TextEditingValue>(
               valueListenable: vm.tagsCtl,
-              builder: (context, value, _) => TextButton(
-                key: const ValueKey('caption-add-tag'),
-                onPressed:
-                    value.text.trim().isEmpty ? null : () => _submitTag(vm),
-                child: const Text('추가'),
-              ),
+              builder: (context, value, _) => value.text.trim().isEmpty
+                  // 줄 높이는 그대로 둔다. 적기 시작할 때 아래가 밀리지 않는다.
+                  ? const SizedBox(height: kMinInteractiveDimension)
+                  : TextButton(
+                      key: const ValueKey('caption-add-tag'),
+                      onPressed: () => _submitTag(vm),
+                      child: const Text('추가'),
+                    ),
             ),
             onSubmitted: (_) => _submitTag(vm),
+            whileFocused: _UsedTags(vm: vm),
           ),
 
           if (vm.tags.isNotEmpty) ...[
@@ -63,7 +66,7 @@ class MetadataInputsSection extends StatelessWidget {
               runSpacing: -8,
               children: vm.tags
                   .map((tag) => Chip(
-                        label: Text(tag,
+                        label: Text(tagLabel(tag),
                             style: theme.textTheme.bodySmall
                                 ?.copyWith(color: theme.colorScheme.onSurface)),
                         deleteIcon: const Icon(Icons.close_rounded, size: 16),
@@ -94,6 +97,45 @@ void _submitTag(CaptioningProvider vm) {
   }
   vm.tagsCtl.clear();
   if (typed.isNotEmpty && !added) showToast(EditStrings.duplicateTagMessage);
+}
+
+/// 다른 클립에 붙여 둔 태그. 태그 칸을 누르면 칸 아래에 떠서 눌러 붙인다. 적기
+/// 시작하면 그 글이 든 것만 남는다. 전에는 같은 태그도 클립마다 다시 적어야 했고,
+/// 조금 다르게 적으면 태그가 둘로 갈렸다(12-29).
+class _UsedTags extends StatelessWidget {
+  const _UsedTags({required this.vm});
+
+  final CaptioningProvider vm;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+        valueListenable: vm.tagsCtl,
+        builder: (context, value, _) {
+          final typed = tagKey(value.text.trim());
+          final names = [
+            for (final name in vm.usedTagNames)
+              if (!hasTag(vm.tags, name) && tagKey(name).contains(typed)) name
+          ];
+          if (names.isEmpty) return const SizedBox.shrink();
+          return SingleChildScrollView(
+            key: const ValueKey('caption-used-tags'),
+            scrollDirection: Axis.horizontal,
+            child: Row(spacing: 6, children: [
+              for (final name in names.take(20))
+                ActionChip(
+                  key: ValueKey('use-tag-$name'),
+                  avatar: const Icon(Icons.add_rounded, size: 16),
+                  label: Text(tagLabel(name)),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () {
+                    vm.addTag(name);
+                    vm.tagsCtl.clear();
+                  },
+                ),
+            ]),
+          );
+        },
+      );
 }
 
 /// 칸이 좁으면 자르지 않고 줄여서 한 줄에 다 보이는 안내 글.
@@ -136,6 +178,7 @@ class _LinearInputField extends StatefulWidget {
     required this.controller,
     this.onSubmitted,
     this.trailing,
+    this.whileFocused,
   });
 
   final String label;
@@ -143,6 +186,9 @@ class _LinearInputField extends StatefulWidget {
   final TextEditingController controller;
   final ValueChanged<String>? onSubmitted;
   final Widget? trailing;
+
+  /// 칸에 커서가 있는 동안만 칸 아래에 보인다.
+  final Widget? whileFocused;
 
   @override
   State<_LinearInputField> createState() => _LinearInputFieldState();
@@ -173,7 +219,7 @@ class _LinearInputFieldState extends State<_LinearInputField> {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
 
-    return Padding(
+    final row = Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -242,6 +288,11 @@ class _LinearInputFieldState extends State<_LinearInputField> {
         ],
       ),
     );
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      row,
+      if (_focusNode.hasFocus && widget.whileFocused != null)
+        TextFieldTapRegion(child: widget.whileFocused!),
+    ]);
   }
 }
 

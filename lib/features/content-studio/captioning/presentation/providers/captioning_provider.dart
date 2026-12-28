@@ -17,6 +17,7 @@ import 'dart:async';
 import 'package:parrokit/core/content/parrot_cost_text.dart';
 import 'package:parrokit/core/shared/utils/keep_screen_on.dart';
 import 'package:parrokit/core/shared/utils/user_error_message.dart';
+import 'package:parrokit/core/domain/collection_clip/data/constants/clip_storage_constants.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
 import 'package:parrokit/core/shared/utils/write_draft_keeper.dart';
 import 'package:flutter/material.dart';
@@ -272,6 +273,7 @@ class CaptioningProvider extends ChangeNotifier
 
     // 컬렉션 이름 목록 로드
     loadCollectionNames();
+    unawaited(_loadUsedTags());
 
     // 초기 컬렉션 이름 pre-fill
     if (initialCollectionName != null && clipId == null) {
@@ -632,6 +634,26 @@ class CaptioningProvider extends ChangeNotifier
     _keepDraft();
     another.value++;
     notifyListeners();
+  }
+
+  /// 다른 클립에 붙여 둔 태그. 많이 붙인 것부터. 태그 칸에서 눌러 붙인다.
+  List<String> usedTagNames = const [];
+
+  /// 보관함과 같은 길로 읽는다. 이 폰을 같이 쓰는 다른 계정의 태그는 빠진다.
+  Future<void> _loadUsedTags() async {
+    try {
+      final lists = await Future.wait(ClipStorageConstants.allStorageModes
+          .map(clipProvider.fetchClipItemsByStorageMode));
+      if (_disposed) return;
+      usedTagNames = tagsByUse([
+        for (final item in lists.expand((items) => items))
+          item.tags.map((tag) => tag.name)
+      ]);
+      notifyListeners();
+    } catch (e, st) {
+      // 못 읽으면 눌러 붙일 것이 안 뜰 뿐, 적어서 넣을 수 있다.
+      AppLogger.e('태그 불러오기 실패', error: e, stackTrace: st);
+    }
   }
 
   /// 현재 UI 상태에서 ClipFormData를 빌드합니다.

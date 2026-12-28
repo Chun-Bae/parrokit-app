@@ -39,4 +39,16 @@ void main() {
     expect(hasTag(['#가족'], '가족'), isTrue);
     expect(hasTag(['Trip'], 'trips'), isFalse);
   });
+
+  test('붙여 둔 태그는 많이 붙인 것부터, 같으면 가나다순이고 겹치지 않는다', () {
+    expect(
+        tagsByUse([
+          ['드라마', 'TOEIC'],
+          ['toeic', '가족'],
+          ['#토익'],
+          <String>[],
+        ]),
+        ['TOEIC', '가족', '드라마', '#토익']);
+    expect(tagsByUse(const []), isEmpty);
+  });
 }

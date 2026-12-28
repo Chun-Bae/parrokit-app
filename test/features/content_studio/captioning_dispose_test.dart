@@ -11,6 +11,7 @@ import 'package:parrokit/core/shared/utils/keep_screen_on.dart';
 import 'package:parrokit/core/state/provider/clip_provider.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/data/local/app_database.dart';
+import 'package:parrokit/data/models/clip_item.dart';
 import 'package:parrokit/data/models/clip_view.dart';
 import 'package:parrokit/data/models/user.dart';
 import 'package:parrokit/features/content-studio/captioning/presentation/providers/captioning_provider.dart';
@@ -30,6 +31,33 @@ class _GatedClipProvider extends ClipProvider {
     await gate.future;
     return view;
   }
+}
+
+/// 저장 자리마다 보이는 클립의 태그를 정해 준 보관함.
+class _TaggedClipProvider extends ClipProvider {
+  _TaggedClipProvider(super.db, this.tags);
+
+  final Map<String, List<List<String>>> tags;
+
+  @override
+  Future<List<ClipItem>> fetchClipItemsByStorageMode(
+          String storageMode) async =>
+      [
+        for (final names in tags[storageMode] ?? const <List<String>>[])
+          ClipItem(
+            clip: Clip(
+              id: 1,
+              title: 'c',
+              filePath: 'c.mp4',
+              ownerScope: 'device',
+              storageMode: storageMode,
+              storageBytes: 0,
+              durationMs: 1000,
+            ),
+            tags: [for (final name in names) Tag(id: 1, name: name)],
+            segments: const [],
+          ),
+      ];
 }
 
 class _User extends Fake implements UserProvider {
@@ -156,5 +184,30 @@ void main() {
     expect(vm.titleCtl.text, '여행');
     expect(vm.durationCtl.text, isEmpty);
     expect(vm.picked?.name, 'a.mp4');
+  });
+
+  // 태그 칸에서 눌러 붙일 것들. 보관함과 같은 길(보이는 클립)로 읽어, 이 폰을 같이
+  // 쓰는 다른 계정의 태그가 안 섞인다(12-29).
+  test('보관함에 보이는 클립의 태그를 많이 붙인 것부터 모은다', () async {
+    final db = AppDatabase.withExecutor(NativeDatabase.memory());
+    addTearDown(db.close);
+    final vm = CaptioningProvider(
+      clipProvider: _TaggedClipProvider(db, {
+        'local': [
+          ['드라마', '토익'],
+          ['토익'],
+        ],
+        'server': [
+          ['가족'],
+        ],
+      }),
+      userProvider: _User(),
+      collectionsDao: db.collectionsDao,
+    );
+    addTearDown(vm.dispose);
+    for (var i = 0; i < 100 && vm.usedTagNames.isEmpty; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(vm.usedTagNames, ['토익', '가족', '드라마']);
   });
 }

@@ -30,6 +30,24 @@ bool sameTag(String a, String b) => tagKey(a) == tagKey(b);
 bool hasTag(Iterable<String> tags, String tag) =>
     tags.any((one) => sameTag(one, tag));
 
+/// 클립마다 붙은 태그를 모아 많이 붙인 것부터, 같으면 가나다순으로 늘어놓는다.
+/// [sameTag]는 하나로 본다.
+List<String> tagsByUse(Iterable<Iterable<String>> tagsOfClips) {
+  final names = <String, String>{};
+  final uses = <String, int>{};
+  for (final tag in tagsOfClips.expand((tags) => tags)) {
+    final key = tagKey(tag);
+    names.putIfAbsent(key, () => tag);
+    uses[key] = (uses[key] ?? 0) + 1;
+  }
+  final keys = uses.keys.toList()
+    ..sort((a, b) => switch (uses[b]!.compareTo(uses[a]!)) {
+          0 => a.compareTo(b),
+          final byUse => byUse,
+        });
+  return [for (final key in keys) names[key]!];
+}
+
 /// 화면에 적는 태그 이름. 전에 '#'까지 담긴 태그도 '#'을 하나만 붙인다.
 String tagLabel(String tag) => tag.startsWith('#') ? tag : '#$tag';
 

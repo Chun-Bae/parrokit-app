@@ -33,6 +33,8 @@ class _Vm extends ChangeNotifier
 
   @override
   List<String> allCollectionNames = ['여행', '여행/일본', '드라마'];
+  @override
+  List<String> usedTagNames = [];
 
   @override
   dynamic noSuchMethod(Invocation i) =>
@@ -45,7 +47,7 @@ void main() {
   setUp(() => vm = _Vm());
 
   Future<void> open(WidgetTester tester,
-      {double width = 440, double textScale = 1}) async {
+      {double width = 440, double textScale = 1, Widget? below}) async {
     tester.view.physicalSize = Size(width, 1000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -58,7 +60,10 @@ void main() {
         body: SingleChildScrollView(
           child: ListenableBuilder(
             listenable: vm,
-            builder: (context, _) => MetadataInputsSection(vm: vm),
+            builder: (context, _) => Column(children: [
+              MetadataInputsSection(vm: vm),
+              if (below != null) below,
+            ]),
           ),
         ),
       ),
@@ -194,24 +199,105 @@ void main() {
   });
 
   group('태그', () {
-    TextButton addButton(WidgetTester tester) => tester
-        .widget<TextButton>(find.byKey(const ValueKey('caption-add-tag')));
+    final addButton = find.byKey(const ValueKey('caption-add-tag'));
 
     Future<void> type(WidgetTester tester, String text) async {
       await tester.enterText(fieldOf(EditStrings.tagsLabel), text);
       await tester.pump();
     }
 
-    testWidgets('칸이 비었거나 빈칸뿐이면 추가가 꺼져 있고, 적으면 켜진다', (tester) async {
+    testWidgets('적은 것이 있을 때만 추가가 나온다', (tester) async {
       await open(tester);
-      expect(addButton(tester).onPressed, isNull);
+      expect(addButton, findsNothing);
       expect(find.byType(Chip), findsNothing);
 
       await type(tester, '   ');
-      expect(addButton(tester).onPressed, isNull);
+      expect(addButton, findsNothing);
 
       await type(tester, '풍경');
-      expect(addButton(tester).onPressed, isNotNull);
+      expect(addButton, findsOneWidget);
+    });
+
+    group('다른 클립에 붙여 둔 태그(12-29)', () {
+      final used = find.byKey(const ValueKey('caption-used-tags'));
+      Finder tag(String name) => find.byKey(ValueKey('use-tag-$name'));
+
+      Future<void> focus(WidgetTester tester) async {
+        await tester.tap(fieldOf(EditStrings.tagsLabel));
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('칸을 눌러야 뜨고, 누르면 붙고 자판은 열린 채다', (tester) async {
+        vm.usedTagNames = ['토익', '여행', '드라마'];
+        vm.addTag('여행');
+        await open(tester);
+        expect(used, findsNothing);
+
+        await focus(tester);
+        expect(tag('토익'), findsOneWidget);
+        expect(tag('여행'), findsNothing, reason: '이미 붙인 것');
+        await tester.tap(tag('토익'));
+        await tester.pumpAndSettle();
+        expect(vm.tags, ['여행', '토익']);
+        expect(tag('토익'), findsNothing);
+        expect(tag('드라마'), findsOneWidget, reason: '이어서 더 붙일 수 있다');
+
+        // 다른 칸으로 가면 사라진다.
+        await tester.tap(fieldOf(EditStrings.clipTitleLabel));
+        await tester.pumpAndSettle();
+        expect(used, findsNothing);
+      });
+
+      testWidgets('적으면 그 글이 든 것만 남고, 누르면 적던 글은 지워진다', (tester) async {
+        vm.usedTagNames = ['토익', 'TOEIC 듣기', '드라마'];
+        await open(tester);
+        await focus(tester);
+        await type(tester, '#toe');
+        expect(tag('TOEIC 듣기'), findsOneWidget);
+        expect(tag('토익'), findsNothing);
+        await tester.tap(tag('TOEIC 듣기'));
+        await tester.pumpAndSettle();
+        expect(vm.tags, ['TOEIC 듣기']);
+        expect(vm.tagsCtl.text, isEmpty);
+
+        await type(tester, '없는 태그');
+        expect(used, findsNothing);
+      });
+
+      // 다른 곳을 누르면 칸이 닫히며 아래가 위로 올라온다. 그래도 누르던 '저장'은
+      // 눌린다.
+      testWidgets('태그가 떠 있을 때 아래 단추를 한 번에 누를 수 있다', (tester) async {
+        vm.usedTagNames = ['토익'];
+        var saved = 0;
+        await open(tester,
+            below: FilledButton(
+                onPressed: () => saved++, child: const Text('저장')));
+        await focus(tester);
+        final before = tester.getCenter(find.text('저장'));
+        final press = await tester.startGesture(before);
+        await tester.pump(const Duration(milliseconds: 100));
+        await press.up();
+        await tester.pumpAndSettle();
+        expect(used, findsNothing);
+        expect(tester.getCenter(find.text('저장')).dy, lessThan(before.dy));
+        expect(saved, 1);
+      });
+
+      testWidgets('적기 시작해도 아래가 밀리지 않는다', (tester) async {
+        vm.usedTagNames = ['토익'];
+        await open(tester);
+        await focus(tester);
+        final before = tester.getTopLeft(tag('토익'));
+        await type(tester, '토');
+        expect(addButton, findsOneWidget);
+        expect(tester.getTopLeft(tag('토익')), before);
+      });
+
+      testWidgets('붙여 둔 태그가 없으면 아무것도 안 뜬다', (tester) async {
+        await open(tester);
+        await focus(tester);
+        expect(used, findsNothing);
+      });
     });
 
     testWidgets('추가를 누르면 태그가 붙고 칸이 비워진다', (tester) async {
@@ -220,7 +306,7 @@ void main() {
       await tapKey(tester, 'caption-add-tag');
 
       expect(vm.tags, ['풍경']);
-      expect(find.widgetWithText(Chip, '풍경'), findsOneWidget);
+      expect(find.widgetWithText(Chip, '#풍경'), findsOneWidget);
       expect(vm.tagsCtl.text, isEmpty);
       expect(vm.titleCtl.text, isEmpty);
     });
@@ -306,12 +392,12 @@ void main() {
       expect(find.byType(Chip), findsNWidgets(3));
 
       await tester.tap(find.descendant(
-          of: find.widgetWithText(Chip, '야경'),
+          of: find.widgetWithText(Chip, '#야경'),
           matching: find.byIcon(Icons.close_rounded)));
       await tester.pumpAndSettle();
 
       expect(vm.tags, ['풍경', '성']);
-      expect(find.widgetWithText(Chip, '야경'), findsNothing);
+      expect(find.widgetWithText(Chip, '#야경'), findsNothing);
     });
   });
 
