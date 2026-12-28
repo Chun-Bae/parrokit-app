@@ -105,7 +105,8 @@ double wordDetailGameCountAspect(double textScale) =>
 /// 언어·칩으로 거르고, "오늘 다시 볼 단어"를 [WordReviewStore]로 계산한다.
 /// 둘러보기(다른 사람 단어)는 만들지 않는다(사용자 결정).
 class WordCollectionPreview extends StatefulWidget {
-  const WordCollectionPreview({super.key, this.headerSlot, this.chip});
+  const WordCollectionPreview(
+      {super.key, this.headerSlot, this.chip, this.onAdded});
 
   /// 언어·필터 줄을 보관함 머리줄로 올려 둘 자리(5차 336). 비우면 목록 안에 둔다.
   final CollectionHeaderSlot? headerSlot;
@@ -113,13 +114,16 @@ class WordCollectionPreview extends StatefulWidget {
   /// 고른 칩. 보관함의 '무엇을 추가할까요?' 창도 보던 주제를 알게 밖에서 준다.
   final ValueNotifier<String>? chip;
 
+  /// 새 단어가 목록 맨 위에 들었을 때. 보관함이 그 자리까지 올린다.
+  final VoidCallback? onAdded;
+
   @override
   State<WordCollectionPreview> createState() => _WordCollectionPreviewState();
 }
 
 class _WordCollectionPreviewState extends State<WordCollectionPreview>
     with NewDayOnResume {
-  static const categories = [allSentenceTopics, '문장에서', '직접 추가'];
+  static const categories = [allSentenceTopics, '문장에서', wordAddedByHandChip];
 
   /// 고를 수 있는 칩. 뜻을 비운 단어가 있을 때만 [wordNoMeaningLabel]을, 주제를
   /// 붙인 단어가 있을 때만 그 주제를 '전체' 옆에 둔다. 뒤에 두면 화면 밖이라 안
@@ -245,7 +249,8 @@ class _WordCollectionPreviewState extends State<WordCollectionPreview>
   List<MyWord> get visibleWords {
     final list = switch (category) {
       '문장에서' => languageWords.where((w) => w.sourceSentenceId.isNotEmpty),
-      '직접 추가' => languageWords.where((w) => w.sourceSentenceId.isEmpty),
+      wordAddedByHandChip =>
+        languageWords.where((w) => w.sourceSentenceId.isEmpty),
       wordNoMeaningLabel =>
         languageWords.where((w) => w.meaning.trim().isEmpty),
       reviewRestingLabel => languageWords.where(_isResting),
@@ -265,7 +270,10 @@ class _WordCollectionPreviewState extends State<WordCollectionPreview>
   }
 
   Future<void> addWord() => addWordFlow(context,
-      accountId: accountId, language: language, chip: _chip);
+      accountId: accountId,
+      language: language,
+      chip: _chip,
+      onListed: widget.onAdded);
 
   Future<void> startReview(List<MyWord> due) async {
     // 홈의 덱과 같은 자리에서 연다(word_review_entry.dart).
@@ -564,17 +572,24 @@ class _WordCollectionPreviewState extends State<WordCollectionPreview>
   }
 }
 
+/// 단어 추가 창에서 담은 단어만 보는 칩.
+const String wordAddedByHandChip = '직접 추가';
+
 /// 단어 추가 창을 열고, 닫히면 어떻게 됐는지 알린다. 보고 있는 언어는
 /// [language]다. 창에서 다른 언어를 골라 담았으면 어느 언어인지 말한다.
 ///
 /// [chip]은 단어 탭에서 보던 칩이다. 주제면 새 단어에 미리 골라 두고, 다른 주제로
 /// 담았으면 전체로 돌린다. 그대로 두면 방금 담은 단어가 목록에 없다.
 ///
+/// 보고 있는 언어에 새로 담았으면 말없이 [onListed]를 부른다. 목록 맨 위에 바로
+/// 보이는 것을 '단어를 저장했어요'라고 또 말하지 않는다(군더더기 덜기, 12-29).
+///
 /// 저장했으면 어떻게 됐는지를, 그냥 닫았으면 null을 돌려준다.
 Future<WordAddResult?> addWordFlow(BuildContext context,
     {required String accountId,
     required String language,
-    ValueNotifier<String>? chip}) async {
+    ValueNotifier<String>? chip,
+    VoidCallback? onListed}) async {
   var saved = language;
   var topic = topicForNewWord(chip?.value ?? '');
   final result = await showAppSheet<WordAddResult>(
@@ -588,12 +603,18 @@ Future<WordAddResult?> addWordFlow(BuildContext context,
     ),
   );
   if (!context.mounted || result == null) return result;
+  final isNew =
+      result == WordAddResult.added || result == WordAddResult.savedOnDevice;
+  // 새 단어는 '문장에서'나 '틀린 단어' 같은 칩에도 안 보인다. '직접 추가'에는 보인다.
   if (chip != null &&
       saved == language &&
-      pickableSentenceTopics.contains(chip.value)) {
+      chip.value != wordAddedByHandChip &&
+      (isNew || pickableSentenceTopics.contains(chip.value))) {
     chip.value = chipShowing(chip.value, topic);
   }
-  if (result == WordAddResult.added && saved != language) {
+  if (isNew && saved == language) onListed?.call();
+  if (result == WordAddResult.added) {
+    if (saved == language) return result;
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text('$saved 단어에 저장했어요.')));
     return result;

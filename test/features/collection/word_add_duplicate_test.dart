@@ -167,7 +167,6 @@ void main() {
     expect(words.map((w) => w.id).toSet(), hasLength(2),
         reason: '같은 id면 복습 기록이 두 단어에 섞인다');
     expect(words.last.meaning, '뉘앙스');
-    expect(find.text('단어를 저장했어요.'), findsOneWidget);
   });
 
   // '웹에서 찾기'를 누르면 단어 칸을 떠나며 묻는 일이 돌고, 그 답이 오기 전에

@@ -159,7 +159,13 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
   /// 전부터 그랬는데 보관함만 안 됐다. 문장이나 단어가 수백 개면 맨 위의 칩과
   /// 단추로 돌아가려고 한참 밀어야 했다(12-28).
   void _onTabReselected() {
-    if (TabReselect.instance.lastIndex != BottomTab.collection) return;
+    if (TabReselect.instance.lastIndex == BottomTab.collection) _showTop();
+  }
+
+  /// 보이는 탭의 목록을 머리줄과 함께 맨 위로 올린다. 방금 담은 문장·단어도 맨
+  /// 위에 있어서 담은 뒤에도 부른다. 전에는 목록을 내려 둔 채 담으면 저장했다는
+  /// 말만 뜨고 담은 것은 안 보였다(12-29).
+  void _showTop() {
     final scroll = _scrollKey.currentState;
     if (scroll == null) return;
     // 탭을 숫자로 옮기지 않는다는 규칙 테스트가 `animateTo(` 뒤의 숫자를 막는다.
@@ -275,6 +281,7 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
                   SentenceCollectionPreview(
                     headerSlot: _headerSlots[CollectionShellScreen.sentenceTab],
                     topicChip: _sentenceTopic,
+                    onAdded: _showTop,
                   ),
                 ),
                 _tab(
@@ -282,6 +289,7 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
                   WordCollectionPreview(
                     headerSlot: _headerSlots[CollectionShellScreen.wordTab],
                     chip: _wordChip,
+                    onAdded: _showTop,
                   ),
                 ),
                 // 클립 탭은 새 화면(폴더 + 모든 클립)만 쓴다. 더보기의 스위치는
@@ -440,11 +448,17 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
         initialTopic: topicForNewSentence(_sentenceTopic.value),
       );
       if (result == null) return;
+      final listed =
+          result.added && result.sentence.language == AppConfig.homeLanguage;
       if (mounted) {
+        if (listed) _places[CollectionShellScreen.sentenceTab]?.forget();
         _tabController.animateTo(CollectionShellScreen.sentenceTab);
         _sentenceTopic.value =
             chipShowing(_sentenceTopic.value, result.sentence.topic);
+        if (listed) _showTop();
       }
+      // 목록 맨 위에 바로 보인다. 저장했다고 또 말하지 않는다.
+      if (listed) return;
       messenger.showSnackBar(SnackBar(
           content: Text(sentenceAddedMessage(
               added: result.added,
@@ -461,12 +475,16 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
   /// 지금 고른 학습 언어로 넣는다.
   Future<void> _addWord(BuildContext context) async {
     final accountId = context.read<UserProvider?>()?.currentUser?.id ?? 'guest';
+    var listed = false;
     final result = await addWordFlow(context,
         accountId: accountId,
         language: AppConfig.homeLanguage,
-        chip: _wordChip);
+        chip: _wordChip,
+        onListed: () => listed = true);
     if (result == null || !mounted) return;
+    if (listed) _places[CollectionShellScreen.wordTab]?.forget();
     _tabController.animateTo(CollectionShellScreen.wordTab);
+    if (listed) _showTop();
   }
 
   /// 클립 만들기 화면을 연다. 폴더 머리의 추가 단추와 같은 결과가 나오게, 클립 탭이

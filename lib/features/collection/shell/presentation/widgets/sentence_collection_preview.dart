@@ -135,6 +135,7 @@ class SentenceCollectionPreview extends StatefulWidget {
     this.exploreOnly = false,
     this.headerSlot,
     this.topicChip,
+    this.onAdded,
   });
 
   /// 언어·주제 줄과 둘러보기 줄을 보관함 머리줄로 올려 둘 자리(5차 336).
@@ -144,6 +145,9 @@ class SentenceCollectionPreview extends StatefulWidget {
   /// 고른 주제 칩을 바깥과 나눠 쓸 자리. 보관함의 추가 단추가 보던 주제로 창을
   /// 연다. 비우면 이 화면이 스스로 들고 있는다.
   final ValueNotifier<String>? topicChip;
+
+  /// 새 문장이 내 문장 맨 위에 들었을 때. 보관함이 그 자리까지 올린다.
+  final VoidCallback? onAdded;
 
   /// true면 둘러보기 목록으로 그린다(커뮤니티 문장 탭, 5차 340).
   /// false면 보관함 문장 탭: 위에 둘러보기 한 줄, 아래 내 문장 목록.
@@ -614,6 +618,11 @@ class _SentenceCollectionPreviewState extends State<SentenceCollectionPreview>
       );
       if (!mounted || result == null) return;
       category = chipShowing(category, result.sentence.topic);
+      // 목록 맨 위에 바로 보인다. 저장했다고 또 말하지 않는다.
+      if (result.added && result.sentence.language == language) {
+        widget.onAdded?.call();
+        return;
+      }
       toast(sentenceAddedMessage(
           added: result.added,
           updated: result.updated,

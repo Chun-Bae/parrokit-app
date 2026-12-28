@@ -14,8 +14,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:parrokit/core/app/config/app_config.dart';
 import 'package:parrokit/core/app/router/tab_reselect.dart';
+import 'package:parrokit/core/content/add_sentence_controller.dart';
 import 'package:parrokit/core/content/my_sentence_store.dart';
 import 'package:parrokit/core/content/my_word_store.dart';
+import 'package:parrokit/core/content/sentence_share_text.dart';
 import 'package:parrokit/core/content/sentence_topic_label.dart';
 import 'package:parrokit/core/infrastructure/services/cloud/google_drive_storage_service.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
@@ -27,6 +29,8 @@ import 'package:parrokit/data/models/user.dart';
 import 'package:parrokit/features/collection/library/presentation/providers/tag_filter_provider.dart';
 import 'package:parrokit/features/collection/shell/presentation/collection_shell_screen.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/sentence_filter_row.dart';
+import 'package:parrokit/features/collection/shell/presentation/widgets/word_collection_preview.dart';
+import 'package:parrokit/features/home/dashboard/presentation/add_sentence_screen.dart';
 
 class _Drive extends GoogleDriveStorageService {
   @override
@@ -328,6 +332,87 @@ void main() {
       tabs.index = CollectionShellScreen.sentenceTab;
       await frames(tester);
       expect(list(tester), before);
+    });
+
+    // 담은 것은 목록 맨 위에 든다. 전에는 내려 둔 채 담으면 '저장했어요'만 뜨고
+    // 담은 것은 안 보였다(12-29).
+    group('내려 둔 채 담으면', () {
+      TabController tabs(WidgetTester tester) =>
+          tester.widget<TabBarView>(find.byType(TabBarView)).controller!;
+
+      /// 제목 줄이 보일 만큼 되올려 '+'에서 [title]을 고르고 [opened]를 닫는다.
+      Future<void> add(WidgetTester tester, String title, Type opened,
+          Future<Object?> Function() save) async {
+        final plus = find.byTooltip('새 항목 추가');
+        for (var i = 0; i < 8 && plus.hitTestable().evaluate().isEmpty; i++) {
+          await tester.dragFrom(const Offset(200, 400), const Offset(0, 60));
+          await frames(tester);
+        }
+        expect(list(tester), greaterThan(100));
+        await tester.tap(plus);
+        await frames(tester);
+        await tester.tap(find.text(title).last);
+        await frames(tester);
+        final result = await save();
+        Navigator.of(tester.element(find.byType(opened))).pop(result);
+        await frames(tester);
+      }
+
+      Future<Object?> saveWord() async {
+        await MyWordStore.add('guest',
+            language: '영어', word: 'brand new', meaning: '새');
+        return WordAddResult.added;
+      }
+
+      Future<Object?> newSentence() async => const AddedSentence(
+          language: '영어', text: 'Brand new one', translation: '새 문장');
+
+      testWidgets('단어가 보이게 맨 위로 올리고, 말은 안 한다', (tester) async {
+        await openLibrary(tester);
+        tabs(tester).index = CollectionShellScreen.wordTab;
+        await frames(tester);
+        await scrollDown(tester);
+        await add(tester, '단어 추가', AddWordSheet, saveWord);
+        expect(list(tester), 0);
+        expect(find.text('brand new').hitTestable(), findsOneWidget);
+        expect(find.byType(SnackBar), findsNothing);
+      });
+
+      testWidgets('문장도 같다', (tester) async {
+        await openLibrary(tester);
+        await scrollDown(tester);
+        await add(tester, '문장 추가', AddSentenceScreen, newSentence);
+        expect(list(tester), 0);
+        expect(find.text('Brand new one').hitTestable(), findsOneWidget);
+        expect(find.byType(SnackBar), findsNothing);
+      });
+
+      testWidgets('다른 탭에서 담아도 그 탭의 맨 위다', (tester) async {
+        await openLibrary(tester);
+        tabs(tester).index = CollectionShellScreen.wordTab;
+        await frames(tester);
+        await scrollDown(tester);
+        tabs(tester).index = CollectionShellScreen.sentenceTab;
+        await frames(tester);
+        await scrollDown(tester);
+        await add(tester, '단어 추가', AddWordSheet, saveWord);
+        expect(tabs(tester).index, CollectionShellScreen.wordTab);
+        expect(list(tester), 0);
+        expect(find.text('brand new').hitTestable(), findsOneWidget);
+      });
+
+      testWidgets('이미 있던 문장이면 보던 자리에 두고 알린다', (tester) async {
+        await openLibrary(tester);
+        await scrollDown(tester);
+        await add(
+            tester,
+            '문장 추가',
+            AddSentenceScreen,
+            () async => const AddedSentence(
+                language: '영어', text: 'Sentence number 3', translation: '뜻'));
+        expect(list(tester), greaterThan(100));
+        expect(find.text(sentenceAlreadySavedMessage), findsOneWidget);
+      });
     });
   });
 

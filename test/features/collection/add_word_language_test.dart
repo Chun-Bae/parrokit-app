@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/content/my_word_store.dart';
 import 'package:parrokit/core/content/sentence_share_text.dart';
+import 'package:parrokit/core/content/sentence_topic_label.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/word_collection_preview.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -69,17 +70,41 @@ void main() {
     await save(tester, 'apple');
     final words = await MyWordStore.load('guest');
     expect([for (final w in words) (w.word, w.language)], [('apple', '영어')]);
-    expect(find.text('영어 단어에 저장했어요.'), findsOneWidget);
+    expect(find.text('영어 단어에 저장했어요.'), findsOneWidget,
+        reason: '보던 목록에는 안 보이니 어디 갔는지 말한다');
   });
 
-  testWidgets('보던 언어에 담으면 전과 같이 알린다', (tester) async {
+  // 목록 맨 위에 바로 보이므로 말하지 않는다(군더더기 덜기, 12-29).
+  testWidgets('보던 언어에 담으면 말없이 목록에 들었다고만 넘긴다', (tester) async {
     final context = await page(tester);
-    unawaited(addWordFlow(context, accountId: 'guest', language: '일본어'));
+    var listed = 0;
+    unawaited(addWordFlow(context,
+        accountId: 'guest', language: '일본어', onListed: () => listed++));
     await tester.pumpAndSettle();
     await save(tester, 'ringo');
     expect((await MyWordStore.load('guest')).single.language, '일본어');
-    expect(find.text('단어를 저장했어요.'), findsOneWidget);
+    expect(listed, 1);
+    expect(find.byType(SnackBar), findsNothing);
   });
+
+  // '문장에서'나 뜻 없는 단어를 보다가 담으면, 저장했다는데 목록에는 없었다.
+  for (final (from, to) in [
+    ('문장에서', allSentenceTopics),
+    (wordNoMeaningLabel, allSentenceTopics),
+    (wordAddedByHandChip, wordAddedByHandChip),
+    (allSentenceTopics, allSentenceTopics),
+  ]) {
+    testWidgets("'$from'을 보다 담으면 '$to'에서 보인다", (tester) async {
+      final context = await page(tester);
+      final chip = ValueNotifier(from);
+      addTearDown(chip.dispose);
+      unawaited(
+          addWordFlow(context, accountId: 'guest', language: '영어', chip: chip));
+      await tester.pumpAndSettle();
+      await save(tester, 'apple');
+      expect(chip.value, to);
+    });
+  }
 
   testWidgets('같은 단어는 고른 언어에서 찾는다', (tester) async {
     await MyWordStore.add('guest', language: '영어', word: 'pan', meaning: '팬');
