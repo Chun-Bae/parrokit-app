@@ -2503,15 +2503,10 @@ class WordTypingQuestion {
     this.alike = const [],
     this.say = '',
     this.anyMeaningPart = false,
-    this.letters = const [],
   });
 
   /// 묻는 단어의 id.
   final String wordId;
-
-  /// 자판 대신 눌러 적을 글자들([spellingLetters]). 영문 자판으로 적을 수 있는
-  /// 답이면 비어 있다.
-  final List<String> letters;
 
   /// 보여 주는 글(단어, 또는 뜻).
   final String prompt;
@@ -3156,41 +3151,6 @@ Iterable<MyWord> _wordsWithMeaning(
     _askOrder(words, dueIds, random, plays)
         .where((w) => w.word.trim().isNotEmpty && w.meaning.trim().isNotEmpty);
 
-/// [answer]를 눌러 적을 글자판: 답에 든 글자와, 다른 단어에서 가져온 글자를 섞은
-/// 것(손님 눈 목록 45 '구3', 12-27). 일본어·중국어 자판이 없는 폰은 스펠링 쓰기에서
-/// '모르겠어요'밖에 누를 수 없었다. 영문 자판으로 적을 수 있으면 빈 목록이다.
-///
-/// 같은 글자는 한 번만 나온다. 섞는 글자는 넷 이상, 모두 합쳐 여덟 이상으로 맞춘다.
-List<String> spellingLetters(
-  String answer,
-  List<String> others,
-  Random random,
-) {
-  if (typedWithLatinKeys(answer)) return const [];
-  Iterable<String> lettersOf(String text) => text.runes
-      .map(String.fromCharCode)
-      .where((letter) => !_ignoredInTyped.hasMatch(letter));
-  final own = {...lettersOf(answer)};
-  final all = {...own};
-  final want = max(8, own.length + 4);
-  // 모은 단어가 수천 개여도 몇 개만 뽑아 본다.
-  for (var i = 0; i < 60 && all.length < want && others.isNotEmpty; i++) {
-    final other = lettersOf(others[random.nextInt(others.length)])
-        .where((letter) => !typedWithLatinKeys(letter))
-        .toList();
-    if (other.isNotEmpty) all.add(other[random.nextInt(other.length)]);
-  }
-  // 모은 단어가 적으면 흔한 글자로 채운다.
-  final common = _kana.hasMatch(answer) ? 'かしたいのとりん' : '人大一日上下学生';
-  for (final letter in lettersOf(common)) {
-    if (all.length >= want) break;
-    all.add(letter);
-  }
-  return all.toList()..shuffle(random);
-}
-
-final RegExp _kana = RegExp('[\u3041-\u30FF]');
-
 /// 스펠링 쓰기 문제들: 뜻을 보여 주고 단어를 철자대로 적게 한다.
 ///
 /// 뜻이 겹치는 다른 단어를 적어도 맞다 - '깨지기 쉬운'을 보고 fragile을
@@ -3213,7 +3173,6 @@ List<WordTypingQuestion> buildSpellingQuestions({
   late final kindsOfOthers = [
     for (final other in others) _partKinds(other.meaning),
   ];
-  final textsOfOthers = [for (final other in others) other.word];
   return [
     for (final word
         in _wordsWithMeaning(words, dueIds, random ?? Random(), plays)
@@ -3225,7 +3184,6 @@ List<WordTypingQuestion> buildSpellingQuestions({
         say: wordGameSpokenText(word.word),
         alsoAccepted: _othersSharingMeaning(word, others, partsOfOthers),
         alike: _othersAlike(word, others, kindsOfOthers),
-        letters: spellingLetters(word.word, textsOfOthers, Random()),
       ),
   ];
 }

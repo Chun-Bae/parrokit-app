@@ -86,9 +86,6 @@ class _WordTypingSheetState extends State<WordTypingSheet> with NoticeState {
   /// 이번 문제에서 첫 글자 힌트를 봤는지. 다음 문제로 가면 다시 가린다.
   bool hinted = false;
 
-  /// 자판 대신 글자를 눌러 적는지(손님 눈 목록 45 '구3', 12-27). 이 창에서는 켠
-  /// 채로 다음 문제에 간다.
-  bool picking = false;
   int correctCount = 0;
   final List<WordTypingQuestion> wrong = [];
 
@@ -215,74 +212,11 @@ class _WordTypingSheetState extends State<WordTypingSheet> with NoticeState {
     });
     _input.selection =
         TextSelection(baseOffset: 0, extentOffset: _input.text.length);
-    if (!picking) _focus.requestFocus();
+    _focus.requestFocus();
     announceWordGame(
         context, '$_alikeText · ${firstLetterHintSpoken(question.answer)}');
     revealWordGameFeedback(this, _scroll);
   }
-
-  void _pickLetters(bool on) {
-    setState(() => picking = on);
-    on ? _focus.unfocus() : _focus.requestFocus();
-  }
-
-  void _type(String text) => _input.value = TextEditingValue(
-      text: text, selection: TextSelection.collapsed(offset: text.length));
-
-  /// 글자를 뒤에 붙인다. 골라진 글([_askAgain])이 있으면 자판처럼 그것을 바꾼다.
-  /// 화면 읽기는 초점이 글자 단추에 있어 칸이 바뀐 것을 모른다. 지금까지 적은 글을
-  /// 말로 알린다.
-  void _press(String letter) {
-    final TextEditingValue(:text, :selection) = _input.value;
-    _type(selection.isValid && !selection.isCollapsed
-        ? text.replaceRange(selection.start, selection.end, letter)
-        : '$text$letter');
-    announceWordGame(context, _input.text);
-  }
-
-  void _pressBack() {
-    _type(_input.text.characters.skipLast(1).toString());
-    announceWordGame(context, _input.text.isEmpty ? '모두 지웠어요' : _input.text);
-  }
-
-  /// 눌러 적는 글자판.
-  Widget _letters(BuildContext context, List<String> letters) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          FilterChip(
-            key: const ValueKey('word-game-pick-letters'),
-            label: const Text('글자 고르기'),
-            selected: picking,
-            onSelected: _pickLetters,
-          ),
-          if (picking) ...[
-            const SizedBox(height: AppSpacing.xs),
-            Wrap(
-              alignment: WrapAlignment.center,
-              spacing: AppSpacing.sm,
-              runSpacing: AppSpacing.sm,
-              children: [
-                for (final letter in letters)
-                  OutlinedButton(
-                    key: ValueKey('word-game-letter-$letter'),
-                    onPressed: () => _press(letter),
-                    style: _letterStyle,
-                    child: Text(letter, style: context.texts.titleMedium),
-                  ),
-                IconButton(
-                  key: const ValueKey('word-game-letter-back'),
-                  tooltip: '한 글자 지우기',
-                  onPressed: _input.text.isEmpty ? null : _pressBack,
-                  icon: const Icon(Icons.backspace_outlined),
-                ),
-              ],
-            ),
-          ],
-        ],
-      );
-
-  static final ButtonStyle _letterStyle = OutlinedButton.styleFrom(
-      minimumSize: const Size(48, 48), padding: EdgeInsets.zero);
 
   static const String _alikeText = '뜻이 비슷한 다른 단어예요';
 
@@ -317,9 +251,8 @@ class _WordTypingSheetState extends State<WordTypingSheet> with NoticeState {
       }
       return;
     }
-    // 자판을 내려 둔 채 넘어가도 다음 문제에서는 다시 올린다. 글자를 골라 적는
-    // 중이면 자판이 글자판을 가리므로 그대로 둔다.
-    if (!picking) _focus.requestFocus();
+    // 자판을 내려 둔 채 넘어가도 다음 문제에서는 다시 올린다.
+    _focus.requestFocus();
     rewindWordGameScroll(this, _scroll);
   }
 
@@ -441,7 +374,7 @@ class _WordTypingSheetState extends State<WordTypingSheet> with NoticeState {
       key: const ValueKey('word-game-input'),
       controller: _input,
       focusNode: _focus,
-      autofocus: !picking,
+      autofocus: true,
       // 확인한 뒤에는 글을 못 바꾸게만 한다. 읽기 전용으로 두면
       // 자판이 내려갔다가 다음 문제에서 다시 올라온다.
       inputFormatters: [if (checked) const _KeepText()],
@@ -472,9 +405,6 @@ class _WordTypingSheetState extends State<WordTypingSheet> with NoticeState {
                     isCorrect ? context.tokens.success : context.tokens.danger),
       ),
     );
-    final letters = checked || question.letters.isEmpty
-        ? null
-        : _letters(context, question.letters);
     final alike = !checked && _alike.isNotEmpty && _input.text == _alike;
     final feedback = WordGameFeedback(
       key: ValueKey('word-game-feedback-row-$index'),
@@ -550,12 +480,6 @@ class _WordTypingSheetState extends State<WordTypingSheet> with NoticeState {
                 ]),
               ),
             ),
-            // 글자를 골라 적을 때는 글자판이 오른쪽을 다 쓴다. 단추는 비어 있는
-            // 문제 밑에 둔다(손님 눈 목록 46 '주3', 12-27).
-            if (picking) ...[
-              const SizedBox(height: AppSpacing.sm),
-              buttons,
-            ],
           ]),
         ),
         const SizedBox(width: AppSpacing.lg),
@@ -564,11 +488,7 @@ class _WordTypingSheetState extends State<WordTypingSheet> with NoticeState {
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               field,
               const SizedBox(height: AppSpacing.sm),
-              if (letters != null) letters,
-              if (!picking) ...[
-                if (letters != null) const SizedBox(height: AppSpacing.sm),
-                buttons,
-              ],
+              buttons,
             ]),
           ),
         ),
@@ -587,7 +507,6 @@ class _WordTypingSheetState extends State<WordTypingSheet> with NoticeState {
                 const SizedBox(height: AppSpacing.md),
                 field,
                 const SizedBox(height: AppSpacing.sm),
-                if (letters != null) letters,
                 feedback,
               ],
             ),
