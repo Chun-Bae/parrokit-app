@@ -568,7 +568,9 @@ class _WordCollectionPreviewState extends State<WordCollectionPreview>
 ///
 /// [chip]은 단어 탭에서 보던 칩이다. 주제면 새 단어에 미리 골라 두고, 다른 주제로
 /// 담았으면 전체로 돌린다. 그대로 두면 방금 담은 단어가 목록에 없다.
-Future<void> addWordFlow(BuildContext context,
+///
+/// 저장했으면 어떻게 됐는지를, 그냥 닫았으면 null을 돌려준다.
+Future<WordAddResult?> addWordFlow(BuildContext context,
     {required String accountId,
     required String language,
     ValueNotifier<String>? chip}) async {
@@ -584,7 +586,7 @@ Future<void> addWordFlow(BuildContext context,
       onTopicChanged: (picked) => topic = picked,
     ),
   );
-  if (!context.mounted || result == null) return;
+  if (!context.mounted || result == null) return result;
   if (chip != null &&
       saved == language &&
       pickableSentenceTopics.contains(chip.value)) {
@@ -593,9 +595,10 @@ Future<void> addWordFlow(BuildContext context,
   if (result == WordAddResult.added && saved != language) {
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text('$saved 단어에 저장했어요.')));
-    return;
+    return result;
   }
   showWordAddResult(context, result);
+  return result;
 }
 
 /// 저장 결과를 알릴 한 줄. 시트 안에 적을 때도 같은 말을 쓴다(5차 390).

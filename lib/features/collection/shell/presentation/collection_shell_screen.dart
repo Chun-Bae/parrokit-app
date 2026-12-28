@@ -484,6 +484,7 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
       );
       if (result == null) return;
       if (mounted) {
+        _tabController.animateTo(CollectionShellScreen.sentenceTab);
         _sentenceTopic.value =
             chipShowing(_sentenceTopic.value, result.sentence.topic);
       }
@@ -503,12 +504,29 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
   /// 지금 고른 학습 언어로 넣는다.
   Future<void> _addWord(BuildContext context) async {
     final accountId = context.read<UserProvider?>()?.currentUser?.id ?? 'guest';
-    await addWordFlow(context,
+    final result = await addWordFlow(context,
         accountId: accountId,
         language: AppConfig.homeLanguage,
         chip: _wordChip);
+    if (result == null || !mounted) return;
+    _tabController.animateTo(CollectionShellScreen.wordTab);
   }
 
+  /// 클립 만들기 화면을 연다. 폴더 머리의 추가 단추와 같은 결과가 나오게, 클립 탭이
+  /// 폴더 안을 보고 있으면 그 폴더로 연다.
+  Future<void> _addClip(BuildContext context) async {
+    final folder = openClipFolderPath.value;
+    final saved = await context.push<Object?>(
+        '${AppRoutes.clipsPath}/${AppRoutes.clipsCreatePath}'
+        '${folder == null ? '' : '?${AppRoutes.collectionNameQuery}=${Uri.encodeComponent(folder)}'}');
+    if (saved != true || !mounted) return;
+    _tabController.animateTo(CollectionShellScreen.clipTab);
+  }
+
+  /// 무엇을 추가할지 고르는 창. 저장했을 때만 그 탭으로 옮긴다.
+  ///
+  /// 전에는 고르자마자 옮겨서, 그냥 닫아도 보던 탭이 바뀌고 다음에 보관함을 열어도
+  /// 그 탭이었다(12-29 아이폰: 단어를 보다 '클립 추가'를 열고 나오니 클립 탭).
   Future<void> _showAddSheet(BuildContext context) async {
     await showAppSheet<void>(
       context: context,
@@ -537,7 +555,6 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
                 subtitle: '원문과 뜻을 직접 적어요',
                 onTap: () {
                   Navigator.pop(sheetContext);
-                  _tabController.animateTo(CollectionShellScreen.sentenceTab);
                   _addSentence(context);
                 },
               ),
@@ -545,17 +562,9 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
                 icon: Icons.smart_display_rounded,
                 title: '클립 추가',
                 subtitle: studioClipTabDescription,
-                // 예전엔 탭만 바꿔서 '추가'를 눌러도 아무것도 열리지 않았다(5차).
-                // 문장 추가처럼 바로 클립 만들기 화면을 연다.
                 onTap: () {
                   Navigator.pop(sheetContext);
-                  _tabController.animateTo(CollectionShellScreen.clipTab);
-                  // 클립 탭이 폴더 안을 보고 있으면 그 폴더로 연다. 폴더 머리의
-                  // 추가 단추와 같은 결과가 나오게 한다.
-                  final folder = openClipFolderPath.value;
-                  context.push(
-                      '${AppRoutes.clipsPath}/${AppRoutes.clipsCreatePath}'
-                      '${folder == null ? '' : '?${AppRoutes.collectionNameQuery}=${Uri.encodeComponent(folder)}'}');
+                  _addClip(context);
                 },
               ),
               _AddMaterialTile(
@@ -563,15 +572,8 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
                 title: '단어 추가',
                 // 예전 '문장 속 표현을 따로 표시해요'는 단어 탭이 예시 화면이던 때 말(5차).
                 subtitle: '단어와 뜻을 저장하고 복습해요',
-                // 클립과 같은 이유로 단어 추가 창을 바로 연다.
-                //
-                // 탭 번호를 숫자(2)로 적어 두었다가, 탭 순서가 문장 - 단어 - 클립으로
-                // 바뀐 뒤(5차 467) **클립 탭**을 열고 있었다. 단어를 저장하고 창이
-                // 닫히면 클립 화면이 보였다(사용자 제보 2026-12-02). 클립 추가도
-                // 거꾸로 단어 탭(1)을 열었다. 이름으로 적는다.
                 onTap: () {
                   Navigator.pop(sheetContext);
-                  _tabController.animateTo(CollectionShellScreen.wordTab);
                   _addWord(context);
                 },
               ),

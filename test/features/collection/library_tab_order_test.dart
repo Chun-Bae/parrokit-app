@@ -51,24 +51,6 @@ void main() {
         reason: '숫자 대신 sentenceTab/wordTab/clipTab을 쓴다');
   });
 
-  // 사용자 제보(2026-12-02): 단어 탭 앱바 + → 단어 추가 → 저장하면 클립 화면이 보였다.
-  // + 시트가 탭을 숫자로 옮겨, 탭 순서가 바뀐 뒤 단어 추가가 클립 탭을 열었다.
-  test('추가 시트의 줄마다 그 탭으로 옮긴다', () {
-    final src = _sourceOf(
-        'lib/features/collection/shell/presentation/collection_shell_screen.dart');
-    String tabAfter(String title) {
-      final at = src.indexOf("title: '$title'");
-      expect(at, greaterThan(-1), reason: '$title 줄이 있다');
-      final move = RegExp(r'animateTo\(\s*CollectionShellScreen\.(\w+)\)')
-          .firstMatch(src.substring(at));
-      return move!.group(1)!;
-    }
-
-    expect(tabAfter('문장 추가'), 'sentenceTab');
-    expect(tabAfter('단어 추가'), 'wordTab');
-    expect(tabAfter('클립 추가'), 'clipTab');
-  });
-
   test('다른 화면이 탭 번호를 숫자로 적지 않는다', () {
     const callers = [
       'lib/features/settings/more/presentation/storage_cache_management_screen.dart',
