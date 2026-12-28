@@ -10,18 +10,26 @@ import 'package:parrokit/features/collection/library/presentation/folder_name_ru
 /// 폴더 고르기. 폴더 경로('여행/일본')는 저장 방식일 뿐이라 사용자가 '/'를 직접
 /// 칠 일이 없게 한다(5차, 사용자 의견). 있는 폴더를 트리로 보여주고 눌러서 고르며,
 /// 줄의 + 로 그 안에 새 폴더를 만든다. 고른 경로를 돌려준다.
+///
+/// 폴더가 하나도 없으면 고를 것이 없으니 바로 새 폴더 이름을 받는다. 전에는 빈
+/// 창에 '아직 폴더가 없어요. 새 폴더를 만들어 주세요.'라고 적고 그 위의 '새
+/// 폴더'를 누르게 했다. 첫 클립을 만드는 사람은 꼭 이 길을 지난다(12-28).
 Future<String?> showFolderPicker(
   BuildContext context, {
   required Iterable<String> existingNames,
   String? selected,
-}) =>
-    showAppSheet<String>(
-      context: context,
-      builder: (_) => _FolderPickerSheet(
-        existingNames: existingNames.toList(),
-        selected: selected == null ? null : normalizeFolderPath(selected),
-      ),
-    );
+}) {
+  if (existingNames.isEmpty && selected == null) {
+    return showNewFolderDialog(context);
+  }
+  return showAppSheet<String>(
+    context: context,
+    builder: (_) => _FolderPickerSheet(
+      existingNames: existingNames.toList(),
+      selected: selected == null ? null : normalizeFolderPath(selected),
+    ),
+  );
+}
 
 /// 새 폴더 이름을 받는다. '/'는 경로 구분이라 쓸 수 없다. [parentName]이 있으면
 /// 그 안에 만든다는 것을 제목으로 알려준다.
@@ -159,15 +167,7 @@ class _FolderPickerSheetState extends State<_FolderPickerSheet> {
                 ),
               ]),
             ),
-            if (rows.isEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-                child: Text('아직 폴더가 없어요. 새 폴더를 만들어 주세요.',
-                    style: context.texts.bodyMedium
-                        .copyWith(color: cs.onSurfaceVariant)),
-              )
-            else
-              Flexible(child: ListView(shrinkWrap: true, children: rows)),
+            Flexible(child: ListView(shrinkWrap: true, children: rows)),
             const SizedBox(height: 8),
           ],
         ),
