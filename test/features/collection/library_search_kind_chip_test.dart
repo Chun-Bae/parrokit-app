@@ -115,8 +115,41 @@ void main() {
     expect(find.text('Two coffees number 35'), findsOneWidget);
   });
 
+  // 전에는 '전체 1개 · 문장 1개 · 단어 0개 · 클립 0개'처럼 늘 넷이 떴다. 한
+  // 종류에서만 찾았으면 고를 것이 없다(에뮬레이터, 12-28).
+  testWidgets('한 종류에서만 찾으면 칩을 두지 않고, 자르지 않고 다 보여 준다', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SizedBox(
+          height: 500,
+          child: LibrarySearchSheet(
+            accountId: 'guest',
+            onOpenClip: (_, {segment}) {},
+            load: () async => _many(35),
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    // 'number'는 문장에만 있다(단어는 coffee).
+    await tester.enterText(
+        find.byKey(const ValueKey('library-search-field')), 'number');
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('library-search-kinds')), findsNothing);
+    expect(find.byType(ChoiceChip), findsNothing);
+    // 나머지를 볼 칩이 없으니 20개에서 자르지 않는다.
+    expect(find.text('문장 35'), findsOneWidget);
+    expect(find.text('문장 20+'), findsNothing);
+  });
+
+  // 찾은 것이 있는 종류만 칩으로 둔다(12-28). 'e'는 단어(meet)와 클립(Where…)
+  // 두 곳에서 찾는다.
   testWidgets('처음엔 전체 칩만 켜지고, 누른 칩으로 옮겨 간다', (tester) async {
-    await openAndSearch(tester, '역이');
+    await openAndSearch(tester, 'e');
+    expect(find.byKey(const ValueKey('library-search-kind-sentences')),
+        findsNothing,
+        reason: '문장에서는 못 찾았으니 그 칩은 없다');
 
     expect(chipSelected(tester, 'all'), isTrue);
     expect(chipSelected(tester, 'words'), isFalse);
@@ -129,9 +162,15 @@ void main() {
   });
 
   testWidgets('다른 종류에는 있고 고른 종류에만 없으면 고른 종류를 말한다', (tester) async {
-    await openAndSearch(tester, '역이');
+    await openAndSearch(tester, 'e');
     await tester.tap(find.byKey(const ValueKey('library-search-kind-words')));
     await tester.pump();
+    // 낱말을 바꿔 클립에서만 찾게 한다. 골라 둔 '단어' 칩은 찾은 것이 없어도
+    // 남는다 - 무엇을 골라 두었는지 보여야 옮길 수 있다.
+    await tester.enterText(
+        find.byKey(const ValueKey('library-search-field')), '역이');
+    await tester.pump();
+    expect(chipSelected(tester, 'words'), isTrue);
 
     expect(
         tester
@@ -158,9 +197,12 @@ void main() {
         "'zzz' 검색 결과가 없어요.");
 
     await tester.enterText(
-        find.byKey(const ValueKey('library-search-field')), ' 역이 ');
+        find.byKey(const ValueKey('library-search-field')), 'e');
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('library-search-kind-words')));
+    await tester.pump();
+    await tester.enterText(
+        find.byKey(const ValueKey('library-search-field')), ' 역이 ');
     await tester.pump();
     expect(
         tester

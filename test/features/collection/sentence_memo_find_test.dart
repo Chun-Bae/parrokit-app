@@ -100,10 +100,8 @@ void main() {
       await tester.enterText(key('library-search-field'), '호텔');
       await tester.pumpAndSettle();
       expect(find.text('메모 · 호텔 아침에 쓰기'), findsOneWidget);
-      // '문장'만 골라도 메모가 그대로 보인다.
-      await tester.tap(key('library-search-kind-sentences'));
-      await tester.pumpAndSettle();
-      expect(find.text('메모 · 호텔 아침에 쓰기'), findsOneWidget);
+      // 문장에서만 찾았으니 종류 칩은 없다(12-28).
+      expect(key('library-search-kind-sentences'), findsNothing);
 
       await SentenceActivityStore.setMemo(
           'guest', idOf('Good morning'), '비행기에서 쓰기');

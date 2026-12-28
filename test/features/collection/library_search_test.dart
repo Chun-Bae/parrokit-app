@@ -409,29 +409,32 @@ void main() {
         await openWith(tester, memory);
         expect(field(tester).autofocus, isTrue, reason: '처음 열 때는 바로 적게 한다');
 
+        // 두 종류에서 찾아야 칩이 뜬다(12-28).
         await tester.enterText(
-            find.byKey(const ValueKey('library-search-field')), '역이');
+            find.byKey(const ValueKey('library-search-field')), 'e');
         await tester.pump();
-        expect(memory.query, '역이');
+        expect(memory.query, 'e');
         expect(memory.kind, LibrarySearchKind.all);
 
-        await tester.tap(find.widgetWithText(ChoiceChip, '클립 1개'));
+        await tester
+            .tap(find.byKey(const ValueKey('library-search-kind-clips')));
         await tester.pump();
         expect(memory.kind, LibrarySearchKind.clips);
       });
 
       testWidgets('적어 둔 낱말과 종류로 시작하고, 자판은 올리지 않는다', (tester) async {
         final memory = LibrarySearchMemory()
-          ..query = '역이'
+          ..query = 'e'
           ..kind = LibrarySearchKind.clips;
         await openWith(tester, memory);
 
-        expect(field(tester).controller!.text, '역이');
+        expect(field(tester).controller!.text, 'e');
         expect(field(tester).autofocus, isFalse);
         expect(find.text('여행 영어'), findsOneWidget);
         expect(
             tester
-                .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '클립 1개'))
+                .widget<ChoiceChip>(
+                    find.byKey(const ValueKey('library-search-kind-clips')))
                 .selected,
             isTrue);
       });

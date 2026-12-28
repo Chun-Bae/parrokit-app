@@ -491,8 +491,24 @@ class _LibrarySearchSheetState extends State<LibrarySearchSheet> {
     final all = data == null
         ? const LibrarySearchResults()
         : searchLibrary(query, data);
-    final results =
-        _kind == LibrarySearchKind.all ? all : filterByKind(full, _kind);
+    // 찾은 것이 있는 종류만 칩으로 둔다. 전에는 '단어 0개'·'클립 0개'도 늘
+    // 있어, 눌러도 '없어요'만 나오는 칩이 자리를 차지했다(12-28).
+    final found = [
+      for (final kind in const [
+        LibrarySearchKind.sentences,
+        LibrarySearchKind.words,
+        LibrarySearchKind.clips,
+      ])
+        if (kindCount(full, kind) > 0) kind,
+    ];
+    // 한 종류에서만 찾았으면 '전체'가 곧 그 종류다. 칩을 두지 않고, 20개에서
+    // 자르지도 않는다(자른 나머지를 볼 칩이 없다).
+    final onlyKind = found.length == 1 ? found.single : null;
+    final showKinds = onlyKind == null ||
+        (_kind != LibrarySearchKind.all && _kind != onlyKind);
+    final results = _kind == LibrarySearchKind.all
+        ? (onlyKind != null ? full : all)
+        : filterByKind(full, _kind);
 
     Widget body;
     if (_failed) {
@@ -622,6 +638,7 @@ class _LibrarySearchSheetState extends State<LibrarySearchSheet> {
           if (query.trim().isNotEmpty &&
               data != null &&
               !_failed &&
+              showKinds &&
               kindCount(all, LibrarySearchKind.all) > 0) ...[
             const SizedBox(height: 10),
             SizedBox(
@@ -631,20 +648,25 @@ class _LibrarySearchSheetState extends State<LibrarySearchSheet> {
                 scrollDirection: Axis.horizontal,
                 children: [
                   for (final kind in LibrarySearchKind.values)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        key: ValueKey('library-search-kind-${kind.name}'),
-                        // 섹션 머리('문장 3')와 헷갈리지 않게 '개'를 붙인다.
-                        label:
-                            Text('${kind.label} ${kindCountText(full, kind)}개'),
-                        selected: _kind == kind,
-                        onSelected: (_) => setState(() {
-                          _kind = kind;
-                          _remember();
-                        }),
+                    // 고른 종류는 찾은 것이 없어도 둔다 - 무엇을 골라 두었는지
+                    // 보여야 다른 종류로 옮길 수 있다.
+                    if (kind == LibrarySearchKind.all ||
+                        kind == _kind ||
+                        found.contains(kind))
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          key: ValueKey('library-search-kind-${kind.name}'),
+                          // 섹션 머리('문장 3')와 헷갈리지 않게 '개'를 붙인다.
+                          label: Text(
+                              '${kind.label} ${kindCountText(full, kind)}개'),
+                          selected: _kind == kind,
+                          onSelected: (_) => setState(() {
+                            _kind = kind;
+                            _remember();
+                          }),
+                        ),
                       ),
-                    ),
                 ],
               ),
             ),
