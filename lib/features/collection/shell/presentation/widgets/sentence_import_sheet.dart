@@ -10,6 +10,10 @@ import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
 /// 가져올 문장을 하나도 고르지 않고 눌렀을 때(5차).
 const String importNeedsPickHint = '가져올 문장을 하나 이상 골라 주세요.';
 
+/// 가져오기가 끝난 뒤, 방금 가져온 것을 되돌리는 단추. 전에는 '취소'라 적고
+/// 그 뜻을 글로 풀었다(12-28).
+const String importUndoLabel = '되돌리기';
+
 /// 한 번에 옮기는 문장 수. 취소는 옮기던 묶음까지 마치고 멈춘다.
 const int importBatchSize = 50;
 
@@ -595,13 +599,9 @@ class _SentenceImportSheetState extends State<SentenceImportSheet> {
               key: const ValueKey('import-summary'),
               style: const TextStyle(fontWeight: FontWeight.w700),
             ),
-            const SizedBox(height: 4),
-            Text(
-                _notStarted > 0
-                    ? '"완료"는 여기까지 가져온 문장을 남기고, "취소"는 되돌리고 목록으로 돌아가요.'
-                    : '"취소"를 누르면 방금 가져온 문장을 되돌리고 목록으로 돌아가요.',
-                style: context.texts.bodySmall
-                    .copyWith(color: colors.onSurfaceVariant)),
+            // 전에는 단추가 '취소'·'완료'였고, 그 위에 '"취소"를 누르면 방금 가져온
+            // 문장을 되돌리고 목록으로 돌아가요.'라고 단추 뜻을 풀어 적었다(12-28).
+            // 하는 일을 단추 이름으로 적는다.
             const SizedBox(height: 12),
             Row(children: [
               Expanded(
@@ -609,7 +609,7 @@ class _SentenceImportSheetState extends State<SentenceImportSheet> {
                   key: const ValueKey('import-undo'),
                   onPressed:
                       _addedIds.isEmpty && _editedCount == 0 ? null : _undo,
-                  child: const Text('취소'),
+                  child: const Text(importUndoLabel),
                 ),
               ),
               const SizedBox(width: 12),

@@ -107,7 +107,19 @@ void main() {
     expect(find.text('Two'), findsOneWidget);
     expect(find.text('Three'), findsNothing);
 
-    // 여기서 취소하면 여기까지 가져온 문장을 되돌리고, 닫지 않고 고르는 목록으로 돌아간다.
+    // 단추가 하는 일을 이름으로 적는다. 전에는 '취소'라 적고 그 위에 '"완료"는
+    // 여기까지 가져온 문장을 남기고, "취소"는 되돌리고 목록으로 돌아가요.'라고
+    // 풀어 적었다(12-28).
+    expect(
+        find.descendant(
+            of: find.byKey(const ValueKey('import-undo')),
+            matching: find.text(importUndoLabel)),
+        findsOneWidget);
+    expect(importUndoLabel, '되돌리기');
+    expect(find.textContaining('목록으로 돌아가요'), findsNothing);
+    expect(find.text('취소'), findsNothing);
+
+    // 여기서 되돌리면 여기까지 가져온 문장을 되돌리고, 닫지 않고 고르는 목록으로 돌아간다.
     await tester.tap(find.byKey(const ValueKey('import-undo')));
     await tester.pumpAndSettle();
     expect(removed, ['a', 'b']);
