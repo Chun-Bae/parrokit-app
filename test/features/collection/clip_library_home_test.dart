@@ -360,6 +360,26 @@ void main() {
     expect(find.text('아직 클립이 없어요'), findsNothing);
   });
 
+  // 전에는 "화면을 아래로 당겨 주세요"라고 손짓을 글로 시켰다(12-28).
+  testWidgets('못 받았으면 단추로 다시 받는다', (tester) async {
+    uid = 'u1';
+    provider.syncRemoteClipsOnLogin('u1');
+    await open(tester, empty: true);
+    await settle(tester, rounds: reloadRounds);
+    expect(find.textContaining('당겨'), findsNothing);
+
+    final pull = migration.pull = Completer<int>();
+    await tester.tap(find.widgetWithText(FilledButton, '다시 받기'));
+    await settle(tester);
+    expect(find.text('백업한 클립을 아직 못 받았어요'), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    pull.complete(0);
+    await settle(tester, rounds: reloadRounds);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('아직 클립이 없어요'), findsOneWidget);
+  });
+
   testWidgets('다 이 기기에 있으면 그 줄은 없다', (tester) async {
     await open(tester);
     expect(find.byKey(const ValueKey('server-only-clips')), findsNothing);

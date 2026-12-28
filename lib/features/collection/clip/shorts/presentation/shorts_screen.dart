@@ -29,6 +29,7 @@ import 'shorts_texts.dart';
 import 'package:parrokit/core/app/router/app_router.dart';
 import 'package:parrokit/features/collection/clip/shorts/presentation/providers/ad_provider.dart';
 import 'package:parrokit/core/state/provider/clip_activity_provider.dart';
+import 'package:parrokit/core/domain/collection_clip/data/constants/clip_storage_constants.dart';
 import 'package:parrokit/core/state/provider/clip_provider.dart';
 import 'package:parrokit/features/collection/clip/shorts/presentation/providers/shorts_provider.dart';
 import 'package:parrokit/core/infrastructure/services/ad_service.dart';
@@ -399,10 +400,27 @@ class _NoShortsState extends State<_NoShorts> {
   late final ClipProvider _clips = context.read<ClipProvider>();
   late ServerClipsPull _pull = _clips.serverClipsPull;
 
+  /// Google Drive에만 남은 클립이 있는지. 쇼츠는 기기·서버 클립만 읽어서
+  /// (ShortsRepository), 그런 사람에게만 왜 안 나오는지 한 줄로 알린다. 전에는
+  /// 클립이 아예 없는 사람에게도 그 줄이 보였다(12-28).
+  bool _hasDriveOnly = false;
+
   @override
   void initState() {
     super.initState();
     _clips.addListener(_onClips);
+    unawaited(_lookForDriveClips());
+  }
+
+  Future<void> _lookForDriveClips() async {
+    try {
+      final left = await _clips.fetchClipItemsByStorageMode(
+          ClipStorageConstants.storageModeGoogleDrive);
+      if (!mounted || left.isEmpty) return;
+      setState(() => _hasDriveOnly = true);
+    } catch (_) {
+      // 못 읽으면 그 줄 없이 둔다.
+    }
   }
 
   @override
@@ -437,12 +455,10 @@ class _NoShortsState extends State<_NoShorts> {
     }
     return AppEmptyState(
       icon: Icons.video_library_outlined,
-      // 쇼츠는 기기·서버 클립만 읽는다(ShortsRepository). Google Drive
-      // 클립만 있는 사람도 왜 안 나오는지 알 수 있게 '만'을 남긴다.
-      // 설명은 한 줄로 줄이고, 바로 클립을 만들 수 있게 버튼을 둔다.
       title: '쇼츠로 볼 클립이 없어요',
-      description: '기기나 서버에 저장한 클립만 나와요',
-      actionLabel: '클립 추가하기',
+      description: _hasDriveOnly ? '기기나 서버에 저장한 클립만 나와요' : null,
+      // 보관함의 '클립 추가'와 같은 곳이라 같은 이름으로 적는다.
+      actionLabel: '클립 추가',
       onAction: () async {
         await context.pushNamed(AppRoutes.clipsCreate);
         if (!context.mounted) return;

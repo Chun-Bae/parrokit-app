@@ -15,6 +15,7 @@ import 'package:go_router/go_router.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:google_mobile_ads/src/ad_instance_manager.dart';
 import 'package:parrokit/core/app/router/app_routes.dart';
+import 'package:parrokit/core/domain/collection_clip/data/constants/clip_storage_constants.dart';
 import 'package:parrokit/core/infrastructure/services/ad_service.dart';
 import 'package:parrokit/core/shared/utils/audio_focus.dart';
 import 'package:parrokit/core/state/provider/clip_activity_provider.dart';
@@ -100,6 +101,15 @@ class _Clips extends ChangeNotifier implements ClipProvider {
     asked.add(clipId);
     return null;
   }
+
+  /// Google Drive에만 남은 클립.
+  List<ClipItem> onDrive = const [];
+  @override
+  Future<List<ClipItem>> fetchClipItemsByStorageMode(
+          String storageMode) async =>
+      storageMode == ClipStorageConstants.storageModeGoogleDrive
+          ? onDrive
+          : const [];
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -203,10 +213,21 @@ void main() {
     expect(clips.asked, [7]);
   });
 
-  testWidgets('받을 것도 없으면 그때 없다고 한다', (tester) async {
+  testWidgets('받을 것도 없으면 그때 없다고 하고, 설명 없이 클립 추가 단추만 둔다', (tester) async {
     shorts.shorts = const [];
     await open(tester);
     expect(find.text('쇼츠로 볼 클립이 없어요'), findsOneWidget);
+    // 클립이 아예 없는 사람에게 '기기나 서버에…'는 군말이었다(12-28).
+    expect(find.textContaining('기기나 서버'), findsNothing);
+    expect(find.widgetWithText(FilledButton, '클립 추가'), findsOneWidget);
+  });
+
+  testWidgets('Drive에만 남은 클립이 있으면 왜 안 나오는지 알린다', (tester) async {
+    shorts.shorts = const [];
+    clips.onDrive = [_item(9)];
+    await open(tester);
+    expect(find.text('쇼츠로 볼 클립이 없어요'), findsOneWidget);
+    expect(find.text('기기나 서버에 저장한 클립만 나와요'), findsOneWidget);
   });
 
   testWidgets('자동 넘김을 끄면 못 트는 클립에 머물고, 켜면 넘어간다', (tester) async {

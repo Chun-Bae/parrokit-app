@@ -579,12 +579,16 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
             hasScrollBody: false,
             child: Center(child: CircularProgressIndicator()))
       else if (_clips.isEmpty && _serverPull == ServerClipsPull.failed)
-        const SliverFillRemaining(
+        SliverFillRemaining(
           hasScrollBody: false,
           child: AppEmptyState(
             icon: Icons.cloud_off_rounded,
             title: '백업한 클립을 아직 못 받았어요',
-            description: '인터넷을 확인하고 화면을 아래로 당겨 주세요.',
+            // 전에는 "화면을 아래로 당겨 주세요"라고 손짓을 글로 시켰다. 쇼츠의
+            // 같은 화면처럼 단추를 둔다(12-28). 당겨도 된다.
+            description: '인터넷을 확인하고 다시 해 주세요.',
+            actionLabel: '다시 받기',
+            onAction: _refresh,
             compact: true,
           ),
         )
