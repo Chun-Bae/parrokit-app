@@ -11,34 +11,27 @@ class ReviewStep<T> {
 
   final T item;
 
-  /// 고른 답. 답하지 않고 복습에서 뺐으면 null.
-  final ReviewRating? rating;
+  /// 고른 답.
+  final ReviewRating rating;
 
   /// 답하기 전의 기록. 처음 본 것이면 null.
   WordReview? before;
-
-  /// 이 문제의 크래커와 학습 기록을 받았는지. 되돌려 다시 답할 때 또 주지 않는다.
-  bool rewarded = false;
 
   /// 이 답을 적는 일. 끝난 뒤에 되돌린다.
   late final Future<void> written;
 }
 
-/// 마친 화면의 셈. 뺀 것과 남은 것은 있을 때만 적는다.
+/// 마친 화면의 셈. 남은 것은 있을 때만 적는다.
 String reviewTally({
   required int known,
   required int again,
-  required int total,
   required int left,
-}) {
-  final rested = total - known - again;
-  return [
-    '알아요 $known개',
-    '다시 $again개',
-    if (rested > 0) '뺀 것 $rested개',
-    if (left > 0) '남은 $left개',
-  ].join(' · ');
-}
+}) =>
+    [
+      '알아요 $known개',
+      '다시 $again개',
+      if (left > 0) '남은 $left개',
+    ].join(' · ');
 
 /// 복습 창의 머리: 이름, 몇 번째인지, 되돌리기, 닫기. 단어·문장이 같이 쓴다.
 class ReviewHeader extends StatelessWidget {
@@ -170,24 +163,6 @@ class ReviewAnswer extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
         child: Column(mainAxisSize: MainAxisSize.min, children: children),
-      );
-}
-
-/// 복습 창에서 이 항목을 그만 나오게 하는 단추. 맨 아래에 **늘** 둔다. 뜻을 본 뒤에만
-/// 두면 '뜻 보기'가 있던 자리에 들어서서, 같은 자리를 이어 누르는 사람이 '알아요'
-/// 대신 이것을 누른다.
-class ReviewRestButton extends StatelessWidget {
-  const ReviewRestButton({super.key, required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) => TextButton(
-        key: const ValueKey('review-rest'),
-        onPressed: onPressed,
-        style: TextButton.styleFrom(
-            foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant),
-        child: const Text('복습에서 빼기'),
       );
 }
 

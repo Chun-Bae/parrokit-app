@@ -128,30 +128,13 @@ class _SentenceReviewSheetState extends State<SentenceReviewSheet>
     SecondTapGuard.hold();
   }
 
-  /// 답하지 않고 이 문장을 복습에서 뺀다.
-  void leaveOut() {
-    final sentence = queue[index];
-    final step = ReviewStep(sentence, null);
-    step.written = SentenceReviewStore.book.setResting(
-        widget.accountId, sentence.id, true,
-        notify: widget.writes == null,
-        onBefore: (before) => step.before = before);
-    widget.writes?.add(step.written);
-    setState(() {
-      steps.add(step);
-      index++;
-      revealed = false;
-    });
-    SecondTapGuard.hold();
-  }
-
   /// 방금 한 답을 없던 일로 하고 그 문장의 답을 다시 고르게 한다.
   Future<void> undo() async {
     final step = steps.removeLast();
     setState(() {
       if (step.rating == ReviewRating.again) {
         again.removeLast();
-      } else if (step.rating != null) {
+      } else {
         knownCount--;
       }
       index--;
@@ -246,7 +229,6 @@ class _SentenceReviewSheetState extends State<SentenceReviewSheet>
                           reviewTally(
                               known: knownCount,
                               again: again.length,
-                              total: queue.length,
                               left: rest.length),
                           key: const ValueKey('sentence-review-tally'),
                           style: context.texts.bodySmall
@@ -418,7 +400,6 @@ class _SentenceReviewSheetState extends State<SentenceReviewSheet>
                             ),
                           ],
                         ]),
-                      ReviewRestButton(onPressed: leaveOut),
                     ]),
             ),
           ],

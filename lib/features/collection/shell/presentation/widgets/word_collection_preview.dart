@@ -2703,21 +2703,16 @@ class _ReviewResultRow extends StatelessWidget {
 
   final MyWord word;
 
-  /// 고른 답. 복습에서 뺐으면 null.
-  final ReviewRating? rating;
+  final ReviewRating rating;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final known = rating != null && rating != ReviewRating.again;
+    final known = rating != ReviewRating.again;
     return Row(
       children: [
         Icon(
-          rating == null
-              ? Icons.remove_rounded
-              : known
-                  ? Icons.check_rounded
-                  : Icons.refresh_rounded,
+          known ? Icons.check_rounded : Icons.refresh_rounded,
           size: 18,
           color: known ? context.tokens.primary : colors.onSurfaceVariant,
         ),
@@ -2745,10 +2740,7 @@ class _ReviewResultRow extends StatelessWidget {
         ],
         const SizedBox(width: 8),
         Text(
-          switch (rating) {
-            final rating? => reviewRatingLabel(rating),
-            null => reviewRestingLabel,
-          },
+          reviewRatingLabel(rating),
           style: context.texts.labelSmall.copyWith(
               color: known ? context.tokens.primary : colors.onSurfaceVariant),
         ),
@@ -2887,7 +2879,7 @@ class _WordReviewSheetState extends State<WordReviewSheet>
         'round=$round position=${index + 1}/${queue.length}');
     // 셈을 받는 쪽(창을 연 쪽)이 있으면 알림 없이 쓰고, 닫을 때 한 번 알린다.
     final progress = widget.progress;
-    final step = ReviewStep(word, rating)..rewarded = true;
+    final step = ReviewStep(word, rating);
     step.written = WordReviewStore.record(widget.accountId, word.id,
         rating: rating,
         notify: progress == null,
@@ -2932,29 +2924,6 @@ class _WordReviewSheetState extends State<WordReviewSheet>
             '${parrotLevelUpText(level)} · ${levelBundleEarned(bundle)}');
       }
     }));
-  }
-
-  /// 답하지 않고 이 단어를 복습에서 뺀다. 푼 것이 아니니 크래커는 없다.
-  void leaveOut() {
-    final word = queue[index];
-    final step = ReviewStep<MyWord>(word, null);
-    if (redoCount > 0) {
-      redoCount--;
-      step.rewarded = true;
-    }
-    final progress = widget.progress;
-    step.written = WordReviewStore.book.setResting(
-        widget.accountId, word.id, true,
-        notify: progress == null, onBefore: (before) => step.before = before);
-    progress?.writes.add(step.written);
-    setState(() {
-      answered.add(step);
-      index++;
-      revealed = false;
-    });
-    SecondTapGuard.hold();
-    _syncProgress();
-    unawaited(_celebrate());
   }
 
   Future<void> _celebrate() async {
@@ -3050,12 +3019,12 @@ class _WordReviewSheetState extends State<WordReviewSheet>
     setState(() {
       if (step.rating == ReviewRating.again) {
         again.removeLast();
-      } else if (step.rating != null) {
+      } else {
         knownCount--;
       }
       index--;
-      if (step.rating != null) solvedCount--;
-      if (step.rewarded) redoCount++;
+      solvedCount--;
+      redoCount++;
       revealed = true;
       celebrated = false;
     });
@@ -3188,7 +3157,6 @@ class _WordReviewSheetState extends State<WordReviewSheet>
                           reviewTally(
                               known: knownCount,
                               again: again.length,
-                              total: queue.length,
                               left: rest.length),
                           key: const ValueKey('word-review-tally'),
                           style: context.texts.bodySmall
@@ -3432,7 +3400,6 @@ class _WordReviewSheetState extends State<WordReviewSheet>
                             ),
                           ),
                         ]),
-                      ReviewRestButton(onPressed: leaveOut),
                     ]),
             ),
           ],

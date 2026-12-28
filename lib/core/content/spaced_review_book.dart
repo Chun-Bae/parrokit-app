@@ -117,14 +117,12 @@ class SpacedReviewBook {
     String itemId,
     bool resting, {
     DateTime? now,
-    bool notify = true,
-    void Function(WordReview? before)? onBefore,
   }) =>
-      _change(accountId, itemId, (current) {
-        onBefore?.call(current);
-        return _copy(current ?? const WordReview(),
-            resting: resting, restChangedAt: now ?? DateTime.now());
-      }, notify: notify);
+      _change(
+          accountId,
+          itemId,
+          (current) => _copy(current ?? const WordReview(),
+              resting: resting, restChangedAt: now ?? DateTime.now()));
 
   /// 잘못 누른 답을 없던 일로 한다(손님 눈 목록 46 '부3', 12-27): 답하기 전의
   /// 기록 [before]를 도로 넣는다. 처음 본 것이었으면(null) 기록을 지운다.

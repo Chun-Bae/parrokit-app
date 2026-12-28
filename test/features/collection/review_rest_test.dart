@@ -10,7 +10,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/app/config/app_config.dart';
 import 'package:parrokit/core/content/my_sentence_store.dart';
 import 'package:parrokit/core/content/my_word_store.dart';
-import 'package:parrokit/core/content/practice_reward.dart';
 import 'package:parrokit/core/content/sentence_review_store.dart';
 import 'package:parrokit/core/content/shared_sentence_repository.dart';
 import 'package:parrokit/core/content/word_review_store.dart';
@@ -96,53 +95,18 @@ void main() {
     });
   });
 
-  group('복습 창', () {
-    testWidgets('빼면 다음 단어로 가고 크래커는 없다. 되돌리면 도로 나온다', (tester) async {
-      final words = await seedWords(['alpha', 'beta']);
-      var grants = 0;
-      await show(
-          tester,
-          Align(
-              alignment: Alignment.topCenter,
-              child: WordReviewSheet(
-                  accountId: 'guest',
-                  words: words,
-                  grantReward: (_, __) async {
-                    grants++;
-                    return const RewardGrant(crackers: 5);
-                  })));
-      // 창은 아래에 붙는다. '뜻 보기'가 있던 자리에는 답 단추가 와야지 빼기가 오면
-      // 안 된다 - 같은 자리를 이어 누르는 사람이 단어를 뺀다.
-      final sheet = find.byType(WordReviewSheet);
-      double up(double y) => tester.getRect(sheet).bottom - y;
-      final reveal = up(tester.getCenter(key('reveal-word')).dy);
-      await tap(tester, key('reveal-word'));
-      final known = tester.getRect(key('review-known'));
-      expect(reveal, inInclusiveRange(up(known.bottom), up(known.top)));
-      expect(up(tester.getRect(key('review-rest')).top), lessThan(reveal));
-      await tap(tester, key('review-rest'));
-      expect(find.text('beta'), findsOneWidget);
-      expect((await WordReviewStore.loadAll('guest'))[words.first.id]!.resting,
-          isTrue);
-
-      await tap(tester, key('review-undo'));
-      expect(find.text('alpha'), findsOneWidget);
-      expect(await WordReviewStore.loadAll('guest'), isEmpty);
-      expect(grants, 0);
-
-      // 답하고 → 되돌리고 → 빼도, 그다음 단어의 크래커는 제대로 받는다.
-      await tap(tester, key('review-known'));
-      await tap(tester, key('review-undo'));
-      await tap(tester, key('review-rest'));
-      expect(grants, 1);
-      await tap(tester, key('reveal-word'));
-      await tap(tester, key('review-known'));
-      expect(grants, 2);
-      await tester.pump(const Duration(seconds: 3));
-      await tester.pumpAndSettle();
-      expect(find.text('알아요 1개 · 다시 0개 · 뺀 것 1개'), findsOneWidget);
-      expect(find.text(reviewRestingLabel), findsOneWidget);
-    });
+  // 복습 창 맨 아래에 '복습에서 빼기'가 있었다. 상세의 '오늘 복습에 나오기'가 같은
+  // 일을 해서 뺐다(사용자 요청 12-28).
+  testWidgets('복습 창에는 빼는 단추가 없다', (tester) async {
+    final words = await seedWords(['alpha']);
+    await show(
+        tester,
+        Align(
+            alignment: Alignment.topCenter,
+            child: WordReviewSheet(accountId: 'guest', words: words)));
+    expect(find.textContaining('빼기'), findsNothing);
+    await tap(tester, key('reveal-word'));
+    expect(find.textContaining('빼기'), findsNothing);
   });
 
   testWidgets('단어 탭: 상세에서 빼면 덱에서 빠지고 칩으로 모아 다시 넣는다', (tester) async {
