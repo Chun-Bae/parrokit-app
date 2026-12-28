@@ -665,6 +665,44 @@ void main() {
 
       expect(find.text('만들기 여행/일본'), findsOneWidget);
     });
+
+    // 빈 화면은 "오른쪽 위 + 단추로…"라며 다른 곳의 단추를 가리켰고 거기서는 두 번
+    // 눌러야 했다. 그 자리에 단추를 둔다(12-28).
+    testWidgets('클립이 하나도 없으면 가운데 단추로 바로 만들기 화면에 간다', (tester) async {
+      await open(tester, empty: true);
+      // 같은 말을 하는 머리('모든 클립 0개')는 그리지 않는다.
+      expect(find.text('모든 클립'), findsNothing);
+      expect(find.text('0개'), findsNothing);
+      expect(find.textContaining('오른쪽 위'), findsNothing);
+      // 폴더부터 만드는 길은 그대로 있다.
+      expect(find.byKey(const ValueKey('new-clip-folder')), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilledButton, '클립 추가'));
+      await tester.pumpAndSettle();
+      expect(find.text('만들기 -'), findsOneWidget);
+    });
+
+    testWidgets('빈 폴더 안의 단추는 그 폴더 길을 싣고, 머리의 추가 단추와 겹치지 않는다', (tester) async {
+      await open(tester);
+      await tapText(tester, '빈 폴더');
+      expect(find.byKey(const ValueKey('folder-add-clip')), findsNothing);
+      expect(find.text('이 폴더의 클립'), findsNothing);
+      expect(find.byKey(const ValueKey('folder-manage')), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilledButton, '클립 추가'));
+      await tester.pumpAndSettle();
+      expect(find.text('만들기 빈 폴더'), findsOneWidget);
+    });
+
+    testWidgets('클립이 있으면 가운데 단추는 없고 폴더 머리의 추가 단추가 있다', (tester) async {
+      await open(tester);
+      expect(find.widgetWithText(FilledButton, '클립 추가'), findsNothing);
+      expect(find.text('모든 클립'), findsOneWidget);
+      await tapText(tester, '여행');
+      expect(find.widgetWithText(FilledButton, '클립 추가'), findsNothing);
+      expect(find.byKey(const ValueKey('folder-add-clip')), findsOneWidget);
+      expect(find.text('이 폴더의 클립'), findsOneWidget);
+    });
   });
 
   group('새 폴더', () {

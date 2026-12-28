@@ -35,10 +35,15 @@ class ClipListView extends StatelessWidget {
     this.resolveThumb,
     this.showHeader = true,
     this.folderGoneWith,
+    this.onAddClip,
   });
 
   /// 이 클립을 지우면 비어서 함께 사라지는 폴더의 이름. 없으면 null.
   final String? Function(ClipItem item)? folderGoneWith;
+
+  /// 빈 목록에 '클립 추가' 단추를 둘 때 부른다. 전에는 "오른쪽 위 + 단추로…"라는
+  /// 글이 다른 곳의 단추를 가리켰고, 거기서는 두 번 눌러야 했다(12-28).
+  final VoidCallback? onAddClip;
 
   /// 위에 '클립' 제목을 붙일지. 새 클립 화면은 자기 제목이 있어 끈다.
   final bool showHeader;
@@ -298,11 +303,12 @@ class ClipListView extends StatelessWidget {
       if (loading)
         const _SkeletonSliver()
       else if (items.isEmpty)
-        const SliverFillRemaining(
+        SliverFillRemaining(
           child: AppEmptyState(
             icon: Icons.video_library_outlined,
             title: '아직 클립이 없어요',
-            description: '오른쪽 위 + 단추로 영상에 자막을 달아 보관해요.',
+            actionLabel: onAddClip == null ? null : '클립 추가',
+            onAction: onAddClip,
             compact: true,
           ),
         )

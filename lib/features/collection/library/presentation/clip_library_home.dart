@@ -346,6 +346,11 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
         '?collectionName=${Uri.encodeComponent(path)}',
       );
 
+  /// 폴더를 고르지 않은 채 클립 만들기를 연다. 보관함 오른쪽 위 '+'의 '클립
+  /// 추가'와 같은 곳이다.
+  void _createClip() =>
+      context.push('${AppRoutes.clipsPath}/${AppRoutes.clipsCreatePath}');
+
   /// 열린 폴더의 이름 바꾸기·지우기.
   Future<void> _manageFolder(ClipFolder folder) async {
     final inside = folder.folderCount;
@@ -528,33 +533,35 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
       if (_openFolder != null) ...[
         SliverToBoxAdapter(child: _folderHeader(context, _openFolder!)),
         ..._folderGrid(context, _openFolder!.children),
-        SliverToBoxAdapter(
-          child: _sectionTitle(context, '이 폴더의 클립',
-              trailing: filteredCountLabel(
-                  shown: items.length,
-                  all: _openFolder!.directCount,
-                  filtered: _isFiltered,
-                  suffix: '개')),
-        ),
+        // 빈 폴더에서는 '이 폴더의 클립 0개'와 '아직 클립이 없어요'가 같은 말이다.
+        if (_openFolder!.totalCount > 0)
+          SliverToBoxAdapter(
+            child: _sectionTitle(context, '이 폴더의 클립',
+                trailing: filteredCountLabel(
+                    shown: items.length,
+                    all: _openFolder!.directCount,
+                    filtered: _isFiltered,
+                    suffix: '개')),
+          ),
       ] else ...[
         if (recents.isNotEmpty) ...[
           SliverToBoxAdapter(child: _sectionTitle(context, recentClipsTitle)),
           SliverToBoxAdapter(child: _recentRow(context, recents)),
         ],
         ..._folderGrid(context, _folders),
-        SliverToBoxAdapter(
-          // 태그로 거르면 아래 목록은 줄어드는데 이 숫자는 전체를 세고
-          // 있었다(5차 483). 단어 탭에서 고친 것과 같은 결함이다.
-          child: _sectionTitle(context, '모든 클립',
-              // 아직 못 받았으면 몇 개인지 모른다.
-              trailing: _clips.isEmpty && _serverPull != ServerClipsPull.done
-                  ? null
-                  : filteredCountLabel(
-                      shown: items.length,
-                      all: _clips.length,
-                      filtered: _isFiltered,
-                      suffix: '개')),
-        ),
+        // 클립이 하나도 없으면 이 머리를 그리지 않는다. '모든 클립 0개' 바로 밑에
+        // '아직 클립이 없어요'가 같은 말을 또 했다(12-28).
+        if (_clips.isNotEmpty)
+          SliverToBoxAdapter(
+            // 태그로 거르면 아래 목록은 줄어드는데 이 숫자는 전체를 세고
+            // 있었다(5차 483). 단어 탭에서 고친 것과 같은 결함이다.
+            child: _sectionTitle(context, '모든 클립',
+                trailing: filteredCountLabel(
+                    shown: items.length,
+                    all: _clips.length,
+                    filtered: _isFiltered,
+                    suffix: '개')),
+          ),
       ],
       SliverToBoxAdapter(
         child: DriveMigrationNotice(
@@ -599,6 +606,10 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
           showHeader: false,
           folderGoneWith: _folderGoneWith,
           onOpen: (ci) => _openClip(ci.clip.id),
+          // 폴더 안에서는 그 폴더가 골라진 채로 연다.
+          onAddClip: _openFolder == null
+              ? _createClip
+              : () => _createClipIn(_openFolder!.path),
         ).buildSlivers(context),
       SliverToBoxAdapter(
         child: SizedBox(height: MediaQuery.paddingOf(context).bottom + 24),
@@ -831,12 +842,14 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
                     style:
                         context.texts.titleLarge.copyWith(color: cs.onSurface)),
               ),
-              IconButton(
-                key: const ValueKey('folder-add-clip'),
-                tooltip: '이 폴더에 클립 추가',
-                onPressed: () => _createClipIn(folder.path),
-                icon: const Icon(Icons.video_call_outlined),
-              ),
+              // 폴더가 비었으면 아래 빈 화면의 '클립 추가' 단추가 같은 일을 한다.
+              if (folder.totalCount > 0)
+                IconButton(
+                  key: const ValueKey('folder-add-clip'),
+                  tooltip: '이 폴더에 클립 추가',
+                  onPressed: () => _createClipIn(folder.path),
+                  icon: const Icon(Icons.video_call_outlined),
+                ),
               // 새 보관함에는 폴더 이름 바꾸기·지우기가 없어 예전 화면으로
               // 돌아가야 했다(5차).
               IconButton(
