@@ -330,9 +330,21 @@ void main() {
             of: find.byType(AppBar), matching: find.byType(TextButton)))
         .onPressed;
 
+    /// 영상까지 다 불러올 때까지 기다린다. 컴퓨터가 바쁘면 늦고, 그동안은 화면이
+    /// 짧아 폴더 칸이 이미 보인다.
+    Future<List<Object?>> openEdit(WidgetTester tester, int clipId) async {
+      final closed = await open(tester, clipId: clipId);
+      final vm = provider(tester);
+      for (var i = 0; i < 40; i++) {
+        await settle(tester);
+        if (vm.picked != null && !vm.isLoadingForEdit) break;
+      }
+      expect(vm.picked, isNotNull);
+      return closed;
+    }
+
     testWidgets('위쪽에 하나만 있고, 바꾼 것이 있을 때만 켜진다', (tester) async {
-      final closed = await open(tester, clipId: await seedClip(tester));
-      await settle(tester);
+      final closed = await openEdit(tester, await seedClip(tester));
       expect(find.text('클립 편집'), findsOneWidget);
       expect(find.text('저장'), findsOneWidget);
       expect(find.text('12'), findsNothing, reason: '남은 패롯은 자동 자막 창에서');
@@ -362,7 +374,7 @@ void main() {
 
     testWidgets('막히면 까닭을 말하고 적을 칸으로 데려간다', (tester) async {
       final closed =
-          await open(tester, clipId: await seedClip(tester, inFolder: false));
+          await openEdit(tester, await seedClip(tester, inFolder: false));
       tester.view.physicalSize = const Size(440, 500);
       await settle(tester);
       provider(tester).segmentForms.first.koCtl.text = '안녕하세요';
