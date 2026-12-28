@@ -513,6 +513,10 @@ void main() {
     await openWordTab(tester);
     await tester.tap(find.byKey(const ValueKey('word-review-deck')));
     await tester.pumpAndSettle();
+    // 들어오는 줄이 '단어 복습'이고 문장 쪽 창은 '오늘 문장 복습'이다. 여기만
+    // '오늘 복습'이었다(에뮬레이터, 12-28).
+    expect(find.text('오늘 단어 복습'), findsOneWidget);
+    expect(find.text('오늘 복습'), findsNothing);
 
     // 하나는 '다시', 하나는 '알아요'.
     await tester.tap(find.byKey(const ValueKey('reveal-word')));
@@ -536,7 +540,7 @@ void main() {
     // 두 바퀴째인 것을 제목이 말해 준다. 전에는 '오늘 복습 1 / 1'이라
     // 처음부터 다시 도는 것처럼 보였다(5차).
     expect(find.text("'다시' 고른 단어"), findsOneWidget);
-    expect(find.text('오늘 복습'), findsNothing);
+    expect(find.text('오늘 단어 복습'), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('reveal-word')));
     await tester.pump();

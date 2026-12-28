@@ -3152,7 +3152,9 @@ class _WordReviewSheetState extends State<WordReviewSheet>
           children: [
             // 고른 답은 그때그때 저장되니 닫아도 지금까지 한 복습은 남는다.
             ReviewHeader(
-              title: round == 0 ? '오늘 복습' : "'다시' 고른 단어",
+              // 들어오는 줄이 '단어 복습'이고 문장 쪽 창은 '오늘 문장 복습'인데
+              // 여기만 '오늘 복습'이었다(12-28). 알림 제목도 '오늘 단어 복습'이다.
+              title: round == 0 ? '오늘 단어 복습' : "'다시' 고른 단어",
               titleKey: const ValueKey('review-title'),
               count: '${done ? queue.length : index + 1} / ${queue.length}',
               closeKey: const ValueKey('close-word-review'),
