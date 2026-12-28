@@ -91,7 +91,6 @@ class FakeAssist implements SentenceAssist {
       examples: examples,
     );
   }
-
 }
 
 Future<void> openAddSheet(WidgetTester tester, FakeAssist assist) async {
@@ -155,9 +154,12 @@ void main() {
     await tester.tap(find.text('huge'));
     await tester.pumpAndSettle();
 
-    // 아직 없으면 그렇게 적는다.
-    expect(find.byKey(const ValueKey('word-detail-synonyms-empty')),
-        findsOneWidget);
+    // 아직 없으면 머리째 없다. 전에는 '유의어 / 아직 적지 않았어요'가 뜻·발음의
+    // 같은 말과 함께 세 줄 겹쳤다(12-28). 뜻 줄 하나만 그 말을 한다.
+    expect(find.text('유의어'), findsNothing);
+    expect(find.text('아직 적지 않았어요'), findsNothing);
+    expect(find.text('발음을 아직 적지 않았어요'), findsNothing);
+    expect(find.text('뜻을 아직 적지 않았어요'), findsOneWidget);
     // 469부터 뜻·발음·유의어·예문을 '고치기' 한 창에서 손본다.
     await tester.tap(find.byKey(const ValueKey('edit-word')));
     await tester.pumpAndSettle();
@@ -176,9 +178,9 @@ void main() {
     expect((await MyWordStore.load('guest')).single.synonyms, ['big', 'large']);
     expect(find.text('big'), findsOneWidget);
     expect(find.text('large'), findsOneWidget);
-    // 적고 나면 '아직 적지 않았어요'가 사라진다.
-    expect(find.byKey(const ValueKey('word-detail-synonyms-empty')),
-        findsNothing);
+    // 적고 나면 머리와 칩이 나온다.
+    expect(find.text('유의어'), findsOneWidget);
+    expect(find.byKey(const ValueKey('word-detail-synonyms')), findsOneWidget);
   });
 
   testWidgets('웹에서 찾기는 단어를 적어야 켜진다', (tester) async {
@@ -261,7 +263,8 @@ void main() {
   // 모아 볼 길도 없어, 단어가 많으면 뜻을 채울 단어를 찾을 수 없었다.
   testWidgets("뜻 없는 단어는 줄에 표시되고 '뜻 없음'으로 모아 채운다", (tester) async {
     await MyWordStore.add('guest', language: '영어', word: 'night');
-    await MyWordStore.add('guest', language: '영어', word: 'subtle', meaning: '미묘한');
+    await MyWordStore.add('guest',
+        language: '영어', word: 'subtle', meaning: '미묘한');
     await openWordTab(tester);
     final chip = find.widgetWithText(ChoiceChip, '뜻 없음');
     expect(chip, findsOneWidget);
@@ -307,7 +310,8 @@ void main() {
   });
 
   testWidgets('모두 뜻이 있으면 칩을 두지 않는다', (tester) async {
-    await MyWordStore.add('guest', language: '영어', word: 'subtle', meaning: '미묘한');
+    await MyWordStore.add('guest',
+        language: '영어', word: 'subtle', meaning: '미묘한');
     await openWordTab(tester);
     expect(find.text('뜻 없음'), findsNothing);
   });
@@ -379,7 +383,8 @@ void main() {
             .onPressed,
         isNull);
     await tester.enterText(find.byKey(const ValueKey('word-input')), 'nuance');
-    await tester.enterText(find.byKey(const ValueKey('word-meaning')), '미묘한 차이');
+    await tester.enterText(
+        find.byKey(const ValueKey('word-meaning')), '미묘한 차이');
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('save-word')));
     await tester.pumpAndSettle();
@@ -401,7 +406,8 @@ void main() {
   });
 
   testWidgets('복습에서 알아요를 누르면 오늘 복습에서 빠진다', (tester) async {
-    await MyWordStore.add('guest', language: '영어', word: 'subtle', meaning: '미묘한');
+    await MyWordStore.add('guest',
+        language: '영어', word: 'subtle', meaning: '미묘한');
     await openWordTab(tester);
     await tester.tap(find.byKey(const ValueKey('word-review-deck')));
     await tester.pumpAndSettle();
@@ -425,7 +431,8 @@ void main() {
   });
 
   testWidgets('단어 상세에도 복습 단계가 보인다', (tester) async {
-    await MyWordStore.add('guest', language: '영어', word: 'subtle', meaning: '미묘한');
+    await MyWordStore.add('guest',
+        language: '영어', word: 'subtle', meaning: '미묘한');
     await openWordTab(tester);
     // 한 번 '알아요'로 골라 1단계로 올린다.
     await tester.tap(find.byKey(const ValueKey('word-review-deck')));
@@ -446,8 +453,8 @@ void main() {
             matching: find.text('등급 Lv.2 · 익숙한')),
         findsOneWidget);
     expect(find.textContaining('복습에서 1번 연달아 맞혔어요'), findsOneWidget);
-    final meta = tester.widget<Text>(
-        find.byKey(const ValueKey('word-detail-meta')));
+    final meta =
+        tester.widget<Text>(find.byKey(const ValueKey('word-detail-meta')));
     expect(meta.data, isNot(contains('복습 1단계')),
         reason: '등급과 단계를 두 숫자로 적지 않는다');
   });
@@ -456,7 +463,8 @@ void main() {
   // 사라졌다. 목록 줄은 '복습 전 · 오늘 다시'라고 하는데 상세는 '오늘
   // 복습할 단어'뿐이었다(5차 482).
   testWidgets('복습 전 단어도 상세에 단계를 적는다', (tester) async {
-    await MyWordStore.add('guest', language: '영어', word: 'subtle', meaning: '미묘한');
+    await MyWordStore.add('guest',
+        language: '영어', word: 'subtle', meaning: '미묘한');
     await openWordTab(tester);
 
     await tester.tap(find.text('subtle'));
@@ -468,14 +476,16 @@ void main() {
             matching: find.text('등급 Lv.1 · 낯선')),
         findsOneWidget);
     expect(find.text('복습에서 맞히면 한 단계씩 올라요'), findsOneWidget);
-    final meta = tester.widget<Text>(
-        find.byKey(const ValueKey('word-detail-meta')));
+    final meta =
+        tester.widget<Text>(find.byKey(const ValueKey('word-detail-meta')));
     expect(meta.data, contains('오늘 복습할 단어'));
   });
 
   testWidgets('복습 중에 닫기로 그만둘 수 있고 고른 답은 남는다', (tester) async {
-    await MyWordStore.add('guest', language: '영어', word: 'subtle', meaning: '미묘한');
-    await MyWordStore.add('guest', language: '영어', word: 'vivid', meaning: '생생한');
+    await MyWordStore.add('guest',
+        language: '영어', word: 'subtle', meaning: '미묘한');
+    await MyWordStore.add('guest',
+        language: '영어', word: 'vivid', meaning: '생생한');
     await openWordTab(tester);
     await tester.tap(find.byKey(const ValueKey('word-review-deck')));
     await tester.pumpAndSettle();
@@ -596,7 +606,8 @@ void main() {
     expect(find.byKey(const ValueKey('word-autofill-hint')), findsNothing);
     expect(find.byKey(const ValueKey('word-examples-hint')), findsNothing);
     for (final key in ['fill-word-meaning', 'fill-word-examples']) {
-      final button = tester.widget<ButtonStyleButton>(find.byKey(ValueKey(key)));
+      final button =
+          tester.widget<ButtonStyleButton>(find.byKey(ValueKey(key)));
       expect(button.onPressed, isNull, reason: key);
     }
 

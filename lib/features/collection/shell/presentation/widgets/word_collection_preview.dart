@@ -1205,25 +1205,26 @@ class _WordDetailSheetState extends State<_WordDetailSheet>
                     ),
                   ],
                 ),
-                // 발음 줄. 뜻과 같은 꼴로 둔다(5차 468, 사용자 요청).
-                PronunciationLine(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: CopyableArea(
-                            child: Text(
-                                pronunciation.isEmpty
-                                    ? '발음을 아직 적지 않았어요'
-                                    : pronunciation,
-                                key:
-                                    const ValueKey('word-detail-pronunciation'),
-                                style: context.texts.bodyMedium
-                                    .copyWith(color: colors.onSurfaceVariant))),
-                      ),
-                    ],
+                // 발음 줄. 뜻과 같은 꼴로 둔다(5차 468, 사용자 요청). 적은 것이
+                // 없으면 그리지 않는다 - 전에는 뜻·발음·유의어가 다 비면 '아직
+                // 적지 않았어요'가 세 줄 겹쳤다(12-28). 뜻 줄 하나가 '고치기'
+                // 옆에서 그 말을 한다.
+                if (pronunciation.isNotEmpty)
+                  PronunciationLine(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: CopyableArea(
+                              child: Text(pronunciation,
+                                  key: const ValueKey(
+                                      'word-detail-pronunciation'),
+                                  style: context.texts.bodyMedium.copyWith(
+                                      color: colors.onSurfaceVariant))),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
                 // 도우미도 커뮤니티도 로그인해야 쓸 수 있다.
                 if (widget.accountId != guestAccountId)
                   TextButton.icon(
@@ -1236,18 +1237,16 @@ class _WordDetailSheetState extends State<_WordDetailSheet>
                     label: const Text(sentenceAskLabel),
                   ),
                 // 유의어는 칩으로 한 줄에 모아 보여 준다(5차, 사용자 요청).
-                // 없어도 적을 수 있게 줄은 늘 둔다.
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(child: Text('유의어', style: muted)),
-                  ],
-                ),
-                if (synonyms.isEmpty)
-                  Text('아직 적지 않았어요',
-                      key: const ValueKey('word-detail-synonyms-empty'),
-                      style: muted)
-                else ...[
+                // 없으면 머리째 그리지 않는다. 전에는 여기서 바로 적을 수 있어
+                // 줄을 늘 뒀는데, 이 화면은 보기만 하게 됐다(5차 472). 적는
+                // 것은 '고치기' 창에서 한다.
+                if (synonyms.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(child: Text('유의어', style: muted)),
+                    ],
+                  ),
                   const SizedBox(height: 2),
                   Wrap(
                     key: const ValueKey('word-detail-synonyms'),
