@@ -406,12 +406,14 @@ class _SentenceImportSheetState extends State<SentenceImportSheet> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(title, style: context.texts.titleLarge),
-              if (_phase == _Phase.select) ...[
+              // 전에는 늘 '빼고 싶은 문장은 체크를 풀어주세요.'가 적혀 있었다.
+              // 줄마다의 체크 칸과 옆의 '전체 해제'가 같은 말을 한다(12-28).
+              // 겹쳐서 빠지는 것이 있을 때만 그 수를 알린다.
+              if (_phase == _Phase.select && _duplicates.isNotEmpty) ...[
                 const SizedBox(height: 2),
                 Text(
-                  _duplicates.isEmpty
-                      ? '빼고 싶은 문장은 체크를 풀어주세요.'
-                      : '빼고 싶은 문장은 체크를 풀어주세요. 이미 있는 ${_duplicates.length}개는 제외돼요.',
+                  '이미 있는 ${_duplicates.length}개는 제외돼요.',
+                  key: const ValueKey('import-duplicates-note'),
                   style: context.texts.bodySmall
                       .copyWith(color: colors.onSurfaceVariant),
                 ),

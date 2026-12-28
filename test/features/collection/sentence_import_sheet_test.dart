@@ -218,13 +218,27 @@ void main() {
       expect(find.byKey(const ValueKey('import-pick-hint')), findsNothing);
     });
 
+    // 전에는 늘 '빼고 싶은 문장은 체크를 풀어주세요.'가 적혀 있었다. 줄마다의 체크
+    // 칸과 옆의 '전체 해제'가 같은 말을 한다(12-28).
+    testWidgets('겹치는 것이 없으면 제목 아래에 안내 줄이 없다', (tester) async {
+      await openSheet(tester,
+          addOne: (_) async => 'id', removeOne: (_) async {}, onResult: (_) {});
+      expect(find.text('가져올 문장 3개'), findsOneWidget);
+      expect(
+          find.byKey(const ValueKey('import-duplicates-note')), findsNothing);
+      expect(find.textContaining('체크를 풀어'), findsNothing);
+      expect(find.text('전체 해제'), findsOneWidget);
+    });
+
     testWidgets('이미 있는 문장은 빼고 고를 수도 없고, 전체 선택도 그것을 빼고 센다', (tester) async {
       await openSheet(tester,
           addOne: (_) async => 'id',
           removeOne: (_) async {},
           onResult: (_) {},
           existingKeys: {sentenceImportKey('영어', 'Two')});
-      expect(find.textContaining('이미 있는 1개는 제외돼요'), findsOneWidget);
+      // 체크를 풀라는 말은 따로 적지 않는다. 겹쳐서 빠지는 수만 알린다(12-28).
+      expect(find.text('이미 있는 1개는 제외돼요.'), findsOneWidget);
+      expect(find.textContaining('체크를 풀어'), findsNothing);
       expect(checked(tester, 1), isFalse);
       expect(
           tester
