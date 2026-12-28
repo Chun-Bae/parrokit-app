@@ -179,6 +179,11 @@ class _WordEditSheetState extends State<WordEditSheet> {
   bool get _basicsFilled =>
       _meaning.text.trim().isNotEmpty && _pronunciation.text.trim().isNotEmpty;
 
+  /// 뜻·발음 단추를 보일지. 문장 고치기 창과 같다(12-29) - 둘 다 차 있으면
+  /// 누를 일이 없어 숨기고, 칸을 비우면 나타나 그 뒤로는 그대로 둔다.
+  late bool _fillSeen = !_basicsFilled;
+  bool get _fillShown => _fillSeen = _fillSeen || !_basicsFilled;
+
   /// 예문 단추가 막힌 까닭. 단추 바로 아래 줄에 적는다.
   ///
   /// 전에는 _notice에만 적었는데 그 줄은 예문 칸을 다 지나 시트 맨 아래에
@@ -675,14 +680,16 @@ class _WordEditSheetState extends State<WordEditSheet> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      AssistUsagePair(
-                        kind: AssistKind.meaning,
-                        used: _assistUsed,
-                        limit: _assist.dailyLimit,
-                        credits: _assist.assistCredits ?? 0,
-                        key: const ValueKey('edit-word-assist-usage'),
-                      ),
-                      const SizedBox(width: 10),
+                      if (_fillShown) ...[
+                        AssistUsagePair(
+                          kind: AssistKind.meaning,
+                          used: _assistUsed,
+                          limit: _assist.dailyLimit,
+                          credits: _assist.assistCredits ?? 0,
+                          key: const ValueKey('edit-word-assist-usage'),
+                        ),
+                        const SizedBox(width: 10),
+                      ],
                       AssistUsagePair(
                         kind: AssistKind.example,
                         used: _examplesUsed,
@@ -764,39 +771,42 @@ class _WordEditSheetState extends State<WordEditSheet> {
                 ),
                 // 문장 추가와 같은 차례로 둔다(5차 556, 사용자 요청).
                 // 단어 - 뜻 - 발음 - 단추. 전에는 낱말 옆에 있었다(470).
-                const SizedBox(height: AppSpacing.xl),
-                // 저장 단추와 헷갈리지 않게 가운데에 작게 둔다
-                // (2026-12-09, 사용자 요청). 추가 시트와 같은 단추다.
-                Center(
-                  child: assistFillButton(
-                    context,
-                    key: const ValueKey('edit-word-fill'),
-                    kind: AssistKind.meaning,
-                    label: wordFillBasicsLabel,
-                    busy: _filling,
-                    onPressed: _filling ||
-                            _saving ||
-                            _usageLoading ||
-                            _exhausted ||
-                            _basicsFilled
-                        ? null
-                        : _fillBasics,
-                  ),
-                ),
-                // 막힌 까닭만 적는다. 추가 시트와 같다(2026-12-09).
-                if (_basicsHint case final hint?) ...[
-                  const SizedBox(height: AppSpacing.xs + 2),
+                if (_fillShown) ...[
+                  const SizedBox(height: AppSpacing.xl),
+                  // 저장 단추와 헷갈리지 않게 가운데에 작게 둔다
+                  // (2026-12-09, 사용자 요청). 추가 시트와 같은 단추다.
                   Center(
-                    child: Text(
-                      hint,
-                      key: const ValueKey('edit-word-autofill-hint'),
-                      textAlign: TextAlign.center,
-                      style: context.texts.bodySmall
-                          .copyWith(color: colors.onSurfaceVariant),
+                    child: assistFillButton(
+                      context,
+                      key: const ValueKey('edit-word-fill'),
+                      kind: AssistKind.meaning,
+                      label: wordFillBasicsLabel,
+                      busy: _filling,
+                      onPressed: _filling ||
+                              _saving ||
+                              _usageLoading ||
+                              _exhausted ||
+                              _basicsFilled
+                          ? null
+                          : _fillBasics,
                     ),
                   ),
-                  if (_exhausted && !_basicsFilled)
-                    MoreAssistButtons(assist: _assist, onClosed: _refreshUsage),
+                  // 막힌 까닭만 적는다. 추가 시트와 같다(2026-12-09).
+                  if (_basicsHint case final hint?) ...[
+                    const SizedBox(height: AppSpacing.xs + 2),
+                    Center(
+                      child: Text(
+                        hint,
+                        key: const ValueKey('edit-word-autofill-hint'),
+                        textAlign: TextAlign.center,
+                        style: context.texts.bodySmall
+                            .copyWith(color: colors.onSurfaceVariant),
+                      ),
+                    ),
+                    if (_exhausted && !_basicsFilled)
+                      MoreAssistButtons(
+                          assist: _assist, onClosed: _refreshUsage),
+                  ],
                 ],
                 const SizedBox(height: AppSpacing.lg),
                 SentenceTopicChips(

@@ -230,13 +230,28 @@ void main() {
         ['New text', '뉴', '새 글']);
   });
 
-  testWidgets('적혀 있는 칸은 덮어쓰지 않는다', (tester) async {
-    final assist = _FakeAssist();
-    await _open(tester, _sentence(pronunciation: '내가 적은 발음'), assist);
+  // 오타를 고치러 온 사람에게 꺼진 단추와 까닭 한 줄이 늘 보였다(12-29 아이폰).
+  testWidgets('칸이 다 차 있으면 채우기 단추가 없고, 비우면 나타나 그대로 남는다', (tester) async {
+    await _open(tester, _sentence(pronunciation: '내가 적은 발음'), _FakeAssist());
+    final fill = find.byKey(const ValueKey('edit-sentence-fill'));
+    final usage = find.byKey(const ValueKey('edit-sentence-usage'));
+    final hint = find.byKey(const ValueKey('edit-sentence-fill-hint'));
+    expect(fill, findsNothing);
+    expect(usage, findsNothing);
+    expect(hint, findsNothing);
 
-    final fill = tester.widget<ButtonStyleButton>(
-        find.byKey(const ValueKey('edit-sentence-fill')));
-    expect(fill.onPressed, isNull, reason: '빈 칸이 없으면 부를 까닭이 없다');
+    final pron = find.byKey(const ValueKey('edit-sentence-pron'));
+    await tester.enterText(pron, '');
+    await tester.pumpAndSettle();
+    expect(usage, findsOneWidget);
+    expect(tester.widget<ButtonStyleButton>(fill).onPressed, isNotNull);
+
+    // 다시 적어도 사라지지 않는다. 사라지면 적던 칸이 움직인다.
+    await tester.enterText(pron, '왓');
+    await tester.pumpAndSettle();
+    expect(tester.widget<ButtonStyleButton>(fill).onPressed, isNull,
+        reason: '빈 칸이 없으면 부를 까닭이 없다');
+    expect(tester.widget<Text>(hint).data, sentenceEditFillDoneHint);
   });
 
   // 한도를 다 썼으면 눌러도 거절당한다. 누르기 전에 막고 까닭을 적는다.
@@ -255,21 +270,20 @@ void main() {
     expect(find.byKey(const ValueKey('edit-sentence-usage')), findsOneWidget);
   });
 
-  // 채우기 단추 아래 안내(정리 잡 반복 777, 부정 빼기). 빈 칸이 없으면 '빈 칸이
-  // 없어요', 빈 칸이 있으면 무엇을 적으면 되는지 적는다. 빈 칸 갈래가 뒤집히면
-  // 빈 칸이 있는데도 '빈 칸이 없어요'라고 한다. 안내 글을 보는 테스트가 없었다.
-  testWidgets('빈 칸이 있으면 채울 수 있다고, 없으면 없다고 적는다', (tester) async {
-    String hint() => tester
-        .widget<Text>(find.byKey(const ValueKey('edit-sentence-fill-hint')))
-        .data!;
-
+  // 채우기 단추 아래 안내(정리 잡 반복 777, 부정 빼기). 누를 수 있으면 적지 않고,
+  // 세 칸이 다 비면 무엇을 적으면 되는지 적는다. 전에는 두 칸이 차 있어도
+  // '하나만 적어도 돼요'라고 했다(12-29).
+  testWidgets('채울 수 있으면 안내가 없고, 다 비면 하나만 적으면 된다고 적는다', (tester) async {
     await _open(tester, _sentence(), _FakeAssist());
-    expect(hint(), fillNeedsAnyFieldHint);
+    final hint = find.byKey(const ValueKey('edit-sentence-fill-hint'));
+    expect(hint, findsNothing);
 
-    // 같은 자리에 다시 띄우면 창 상태(입력칸)가 남는다. 한 번 비운다.
-    await tester.pumpWidget(const SizedBox());
-    await _open(tester, _sentence(pronunciation: '내가 적은 발음'), _FakeAssist());
-    expect(hint(), sentenceEditFillDoneHint);
+    await tester.enterText(
+        find.byKey(const ValueKey('edit-sentence-text')), '');
+    await tester.enterText(
+        find.byKey(const ValueKey('edit-sentence-meaning')), '');
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(hint).data, fillNeedsAnyFieldHint);
   });
 
   // 고치기 창의 문장 칸은 자판에 줄바꿈 글쇠가 있다(손님 눈 목록 3 '러', 12-24).

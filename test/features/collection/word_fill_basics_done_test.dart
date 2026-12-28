@@ -103,20 +103,31 @@ String? _hint(WidgetTester tester) {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  testWidgets('둘 다 차 있으면 단추를 막고 까닭을 단추 아래에 적는다', (tester) async {
+  // 전에는 꺼진 단추와 까닭 한 줄이 늘 자리를 차지했다(12-29 아이폰).
+  testWidgets('둘 다 차 있으면 단추가 없고, 칸을 비우면 나타나 그대로 남는다', (tester) async {
     final word = await _addWord(meaning: '경향', pronunciation: '트렌드');
     final assist = _CountingAssist();
     await _open(tester, word, assist);
+    final fill = find.byKey(const ValueKey('edit-word-fill'));
+    final usage = find.byKey(const ValueKey('edit-word-assist-usage'));
 
-    expect(_hint(tester), wordFillBasicsDoneHint);
-    final button = tester
-        .widget<FilledButton>(find.byKey(const ValueKey('edit-word-fill')));
-    expect(button.onPressed, isNull, reason: '눌러도 할 일이 없으면 꺼 둔다');
+    expect(_hint(tester), isNull);
+    expect(fill, findsNothing);
+    expect(usage, findsNothing);
+    expect(
+        find.byKey(const ValueKey('edit-word-examples-usage')), findsOneWidget);
 
-    // 막혀 있으니 서버를 부르지 않는다.
-    await tester.tap(find.byKey(const ValueKey('edit-word-fill')),
-        warnIfMissed: false);
+    final sound = find.byKey(const ValueKey('edit-word-pronunciation-input'));
+    await tester.enterText(sound, '');
     await tester.pumpAndSettle();
+    expect(usage, findsOneWidget);
+    expect(tester.widget<FilledButton>(fill).onPressed, isNotNull);
+
+    // 다시 적어도 사라지지 않는다. 사라지면 적던 칸이 움직인다.
+    await tester.enterText(sound, '트');
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(fill).onPressed, isNull);
+    expect(_hint(tester), wordFillBasicsDoneHint);
     expect(assist.calls, 0);
   });
 

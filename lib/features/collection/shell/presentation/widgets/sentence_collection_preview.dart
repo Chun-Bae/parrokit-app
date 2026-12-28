@@ -2272,6 +2272,24 @@ class _SentenceEditDialogState extends State<SentenceEditDialog> {
   bool get _hasBlank => _fields.any((f) => f.isEmpty);
   bool get _hasSource => _fields.any((f) => f.isNotEmpty);
 
+  /// 채우기 단추를 보일지. 칸이 다 차 있으면 오타를 고치러 온 것이라, 눌리지
+  /// 않는 단추와 까닭 한 줄이 자리만 차지했다(12-29 아이폰). 칸을 비우면
+  /// 나타나고, 그 뒤로는 그대로 둔다 - 다시 적을 때마다 창 높이가 바뀌면
+  /// 적던 칸이 움직인다.
+  late bool _fillSeen = _hasBlank;
+  bool get _fillShown => _fillSeen = _fillSeen || _hasBlank;
+
+  /// 단추 아래에 적을 말. 눌러도 되는 때는 적지 않는다.
+  String? get _fillHint => _usageLoading
+      ? assistUsageLoadingLabel
+      : _exhausted
+          ? assistQuotaExhaustedMessage
+          : !_hasSource
+              ? fillNeedsAnyFieldHint
+              : !_hasBlank
+                  ? sentenceEditFillDoneHint
+                  : null;
+
   @override
   void initState() {
     super.initState();
@@ -2388,13 +2406,15 @@ class _SentenceEditDialogState extends State<SentenceEditDialog> {
       title: Row(
         children: [
           const Expanded(child: Text('문장 고치기')),
-          AssistUsagePair(
-            kind: AssistKind.meaning,
-            used: _assistUsed,
-            limit: _assist.dailyLimit,
-            credits: _assist.assistCredits ?? 0,
-            key: const ValueKey('edit-sentence-usage'),
-          ),
+          // 채우기를 몇 번 썼는지. 단추가 없으면 무엇을 센 것인지 알 수 없다.
+          if (_fillShown)
+            AssistUsagePair(
+              kind: AssistKind.meaning,
+              used: _assistUsed,
+              limit: _assist.dailyLimit,
+              credits: _assist.assistCredits ?? 0,
+              key: const ValueKey('edit-sentence-usage'),
+            ),
         ],
       ),
       titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
@@ -2500,58 +2520,53 @@ class _SentenceEditDialogState extends State<SentenceEditDialog> {
             ),
             // 빈 칸은 서버가 채워 줄 수 있다(5차 565, 사용자 요청).
             // 문장 추가의 그 단추와 같은 일을 한다.
-            const SizedBox(height: AppSpacing.md),
-            // 저장 단추와 헷갈리지 않게 가운데에 작게 둔다(2026-12-09,
-            // 사용자 요청). 문장 추가와 같은 단추다.
-            Center(
-              child: assistFillButton(
-                context,
-                key: const ValueKey('edit-sentence-fill'),
-                kind: AssistKind.meaning,
-                label: fillBasicsLabel,
-                busy: _filling,
-                onPressed: _filling ||
-                        _usageLoading ||
-                        _exhausted ||
-                        !_hasBlank ||
-                        !_hasSource
-                    ? null
-                    : _fillBasics,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.xs + 2),
-            Center(
-              child: Text(
-                assistFillHint(
-                  loading: _usageLoading,
-                  whenReady: _exhausted
-                      ? assistQuotaExhaustedMessage
-                      : !_hasSource
-                          ? fillNeedsAnyFieldHint
-                          : !_hasBlank
-                              ? sentenceEditFillDoneHint
-                              : fillNeedsAnyFieldHint,
+            if (_fillShown) ...[
+              const SizedBox(height: AppSpacing.md),
+              // 저장 단추와 헷갈리지 않게 가운데에 작게 둔다(2026-12-09,
+              // 사용자 요청). 문장 추가와 같은 단추다.
+              Center(
+                child: assistFillButton(
+                  context,
+                  key: const ValueKey('edit-sentence-fill'),
+                  kind: AssistKind.meaning,
+                  label: fillBasicsLabel,
+                  busy: _filling,
+                  onPressed: _filling ||
+                          _usageLoading ||
+                          _exhausted ||
+                          !_hasBlank ||
+                          !_hasSource
+                      ? null
+                      : _fillBasics,
                 ),
-                key: const ValueKey('edit-sentence-fill-hint'),
-                textAlign: TextAlign.center,
-                style: context.texts.bodySmall
-                    .copyWith(color: cs.onSurfaceVariant),
               ),
-            ),
-            if (_exhausted && !_usageLoading)
-              MoreAssistButtons(
-                  assist: _assist,
-                  onClosed: () async {
-                    await _assist.refreshUsage();
-                    if (mounted) setState(() {});
-                  }),
-            if (_fillNote case final note?) ...[
-              const SizedBox(height: AppSpacing.sm),
-              Text(
-                note,
-                key: const ValueKey('edit-sentence-fill-note'),
-                style: context.texts.bodySmall.copyWith(color: cs.error),
-              ),
+              if (_fillHint case final hint?) ...[
+                const SizedBox(height: AppSpacing.xs + 2),
+                Center(
+                  child: Text(
+                    hint,
+                    key: const ValueKey('edit-sentence-fill-hint'),
+                    textAlign: TextAlign.center,
+                    style: context.texts.bodySmall
+                        .copyWith(color: cs.onSurfaceVariant),
+                  ),
+                ),
+              ],
+              if (_exhausted && !_usageLoading)
+                MoreAssistButtons(
+                    assist: _assist,
+                    onClosed: () async {
+                      await _assist.refreshUsage();
+                      if (mounted) setState(() {});
+                    }),
+              if (_fillNote case final note?) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  note,
+                  key: const ValueKey('edit-sentence-fill-note'),
+                  style: context.texts.bodySmall.copyWith(color: cs.error),
+                ),
+              ],
             ],
             // 막힌 까닭은 띠로 적는다. 전에는 회색 한 줄이라 안 보였다.
             if (_hint case final hint?) ...[
