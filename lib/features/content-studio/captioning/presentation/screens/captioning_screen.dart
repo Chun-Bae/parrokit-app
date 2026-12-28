@@ -89,6 +89,9 @@ class _CaptioningBody extends StatefulWidget {
 
 class _CaptioningBodyState extends State<_CaptioningBody> {
   bool _hasHandledClose = false;
+
+  /// 폴더·제목·태그·저장을 보일지. 한 번 보이면 영상을 빼도 거두지 않는다.
+  bool _showForm = false;
   final _scroll = ScrollController();
   CaptioningProvider? _vm;
 
@@ -123,6 +126,14 @@ class _CaptioningBodyState extends State<_CaptioningBody> {
     final vm = context.watch<CaptioningProvider>();
     final userProvider = context.watch<UserProvider>();
     final showAppBar = widget.showAppBar;
+
+    // 새 클립은 영상부터 고른다. 전에는 폴더·제목·태그와 꺼진 저장이 처음부터
+    // 다 보여 무엇부터 할지 몰랐다(12-29). 영상을 베끼는 동안에는 기다리며 적을
+    // 수 있게 보이고, 고르지 않고 돌아오면 다시 거둔다.
+    if (vm.picked != null || vm.clipId != null || !vm.isUntouchedNew) {
+      _showForm = true;
+    }
+    final showForm = _showForm || vm.isVideoLoading;
 
     final hubProvider = context.watch<StudioHubProvider?>();
     hubProvider?.setWorkCheck(
@@ -189,73 +200,75 @@ class _CaptioningBodyState extends State<_CaptioningBody> {
                     const EdgeInsets.only(bottom: 16 + kStudioSwitchBarSpace),
                 children: [
                   FileSection(vm: vm),
-                  const SizedBox(height: 16),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: MetadataInputsSection(vm: vm),
-                  ),
-                  const SizedBox(height: 24),
-                  Container(
-                    padding: EdgeInsets.fromLTRB(
-                      16,
-                      8,
-                      16,
-                      16 + MediaQuery.of(context).padding.bottom,
+                  if (showForm) ...[
+                    const SizedBox(height: 16),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: MetadataInputsSection(vm: vm),
                     ),
-                    // 제목·폴더·구간 입력칸은 Provider를 깨우지 않으므로
-                    // 버튼만 따로 듣는다. 글자를 칠 때마다 화면 전체를 다시
-                    // 그리지 않는다.
-                    child: ListenableBuilder(
-                      listenable: vm.saveWatchables,
-                      builder: (context, _) {
-                        // 자막을 만드는 중에도 단추가 꺼진다. 그때는 그
-                        // 까닭을 적는다(5차 318).
-                        final blocked = vm.isSttProcessing
-                            ? ClipValidator.sttRunningMessage
-                            : vm.saveBlockedReason;
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            ElevatedButton(
-                              onPressed: (vm.isSaving ||
-                                      vm.isSttProcessing ||
-                                      blocked != null)
-                                  ? null
-                                  : vm.save,
-                              child: vm.isSaving
-                                  ? const SizedBox(
-                                      width: 20,
-                                      height: 20,
-                                      child: CircularProgressIndicator(
-                                          strokeWidth: 2),
-                                    )
-                                  : const Text('저장'),
-                            ),
-                            if (blocked == null &&
-                                !vm.isSaving &&
-                                vm.clipId == null) ...[
-                              const SizedBox(height: 4),
-                              TextButton(
-                                key: const ValueKey('save-and-another'),
-                                onPressed: () => vm.save(another: true),
-                                child: const Text('저장하고 이 영상으로 하나 더'),
+                    const SizedBox(height: 24),
+                    Container(
+                      padding: EdgeInsets.fromLTRB(
+                        16,
+                        8,
+                        16,
+                        16 + MediaQuery.of(context).padding.bottom,
+                      ),
+                      // 제목·폴더·구간 입력칸은 Provider를 깨우지 않으므로
+                      // 버튼만 따로 듣는다. 글자를 칠 때마다 화면 전체를 다시
+                      // 그리지 않는다.
+                      child: ListenableBuilder(
+                        listenable: vm.saveWatchables,
+                        builder: (context, _) {
+                          // 자막을 만드는 중에도 단추가 꺼진다. 그때는 그
+                          // 까닭을 적는다(5차 318).
+                          final blocked = vm.isSttProcessing
+                              ? ClipValidator.sttRunningMessage
+                              : vm.saveBlockedReason;
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              ElevatedButton(
+                                onPressed: (vm.isSaving ||
+                                        vm.isSttProcessing ||
+                                        blocked != null)
+                                    ? null
+                                    : vm.save,
+                                child: vm.isSaving
+                                    ? const SizedBox(
+                                        width: 20,
+                                        height: 20,
+                                        child: CircularProgressIndicator(
+                                            strokeWidth: 2),
+                                      )
+                                    : const Text('저장'),
                               ),
+                              if (blocked == null &&
+                                  !vm.isSaving &&
+                                  vm.clipId == null) ...[
+                                const SizedBox(height: 4),
+                                TextButton(
+                                  key: const ValueKey('save-and-another'),
+                                  onPressed: () => vm.save(another: true),
+                                  child: const Text('저장하고 이 영상으로 하나 더'),
+                                ),
+                              ],
+                              if (blocked != null && !vm.isSaving) ...[
+                                const SizedBox(height: 8),
+                                _BlockedReason(
+                                  blocked,
+                                  segment: blocked.contains('구간')
+                                      ? vm.saveBlockedSegment
+                                      : null,
+                                  onShow: (i) => vm.segmentToShow.value = i,
+                                ),
+                              ],
                             ],
-                            if (blocked != null && !vm.isSaving) ...[
-                              const SizedBox(height: 8),
-                              _BlockedReason(
-                                blocked,
-                                segment: blocked.contains('구간')
-                                    ? vm.saveBlockedSegment
-                                    : null,
-                                onShow: (i) => vm.segmentToShow.value = i,
-                              ),
-                            ],
-                          ],
-                        );
-                      },
+                          );
+                        },
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
               if (vm.isSaving)

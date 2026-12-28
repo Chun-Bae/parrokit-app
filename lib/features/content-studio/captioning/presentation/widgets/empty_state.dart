@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:parrokit/core/shared/theme/app_spacing.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
 import '../../domain/validators/clip_validator.dart';
-import 'video_picker_sheet.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 
+/// 영상이 아직 없을 때의 카드. 사진에서 고를지 파일에서 고를지 바로 누른다.
+///
+/// 전에는 카드를 누르면 창이 떠서 거기서 또 골랐다. 할 일이 하나뿐인 화면이라
+/// 두 길을 카드에 바로 둔다(12-29).
 class EmptyState extends StatelessWidget {
   const EmptyState({
     super.key,
@@ -24,85 +27,69 @@ class EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-
-    return AspectRatio(
-      aspectRatio: 16 / 9,
-      child: Semantics(
-          button: !isLoading,
-          child: GestureDetector(
-            onTap: isLoading
-                ? null
-                : () {
-                    showVideoPickerSheet(
-                      context: context,
-                      title: '영상 추가',
-                      onPickFile: onPick,
-                      onPickPhotos: onPickFromPhotos,
-                    );
-                  },
-            behavior: HitTestBehavior.opaque,
-            child: Container(
-              margin: const EdgeInsets.all(AppSpacing.md),
-              decoration: BoxDecoration(
-                color: cs.surface,
-                borderRadius: BorderRadius.circular(AppRadius.md),
-                border: Border.all(
-                  color: cs.outlineVariant.withValues(alpha: 0.5),
-                  width: 2,
-                ),
-              ),
-              child: Center(
-                child: isLoading
-                    ? Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          CircularProgressIndicator(
-                            strokeWidth: 3,
-                            color: cs.primary,
-                          ),
-                          const SizedBox(height: AppSpacing.md),
-                          Text(
-                            '영상을 불러오는 중...',
-                            style: context.texts.bodyMedium
-                                .copyWith(color: cs.onSurfaceVariant),
-                          ),
-                        ],
-                      )
-                    : Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              color: cs.primaryContainer.withValues(alpha: 0.5),
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(
-                              Icons.add_photo_alternate_rounded,
-                              size: 36,
-                              color: cs.primary,
-                            ),
-                          ),
-                          const SizedBox(height: AppSpacing.md),
-                          Text(
-                            '여기를 눌러 영상 고르기',
-                            style: context.texts.titleMedium
-                                .copyWith(color: cs.onSurface),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            keptLines > 0
-                                ? '적어 둔 자막 $keptLines줄은 그대로예요'
-                                : '자막을 붙일 영상이나 음성 · 클립 하나에 '
-                                    '${ClipValidator.maxDurationMs ~/ 60000}분까지',
-                            style: context.texts.labelMedium
-                                .copyWith(color: cs.onSurfaceVariant),
-                          ),
-                        ],
-                      ),
-              ),
-            ),
-          )),
+    final card = Container(
+      margin: const EdgeInsets.all(AppSpacing.md),
+      padding: isLoading
+          ? null
+          : const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      decoration: BoxDecoration(
+        color: cs.surface,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(
+          color: cs.outlineVariant.withValues(alpha: 0.5),
+          width: 2,
+        ),
+      ),
+      child: isLoading ? _loading(context, cs) : _choices(context, cs),
     );
+    return isLoading ? AspectRatio(aspectRatio: 16 / 9, child: card) : card;
   }
+
+  Widget _loading(BuildContext context, ColorScheme cs) => Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircularProgressIndicator(strokeWidth: 3, color: cs.primary),
+            const SizedBox(height: AppSpacing.md),
+            Text(
+              '영상을 불러오는 중...',
+              style:
+                  context.texts.bodyMedium.copyWith(color: cs.onSurfaceVariant),
+            ),
+          ],
+        ),
+      );
+
+  Widget _choices(BuildContext context, ColorScheme cs) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '영상 고르기',
+            textAlign: TextAlign.center,
+            style: context.texts.titleMedium.copyWith(color: cs.onSurface),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            keptLines > 0
+                ? '적어 둔 자막 $keptLines줄은 그대로예요'
+                : '자막을 붙일 영상이나 음성 · 클립 하나에 '
+                    '${ClipValidator.maxDurationMs ~/ 60000}분까지',
+            textAlign: TextAlign.center,
+            style:
+                context.texts.labelMedium.copyWith(color: cs.onSurfaceVariant),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          FilledButton.icon(
+            onPressed: onPickFromPhotos,
+            icon: const Icon(Icons.photo_library_rounded, size: 20),
+            label: const Text('사진에서 고르기'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: onPick,
+            icon: const Icon(Icons.file_open_rounded, size: 20),
+            label: const Text('파일에서 고르기'),
+          ),
+        ],
+      );
 }

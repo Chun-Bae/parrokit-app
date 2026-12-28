@@ -8,11 +8,19 @@
 // 진짜 `CaptioningProvider`(진짜 ClipProvider·메모리 DB)로 띄운다.
 //
 // 실행: flutter test test/features/content_studio/captioning_screen_test.dart
+import 'dart:async';
+import 'dart:io';
+
 import 'package:drift/native.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/core/state/provider/clip_provider.dart';
@@ -20,8 +28,12 @@ import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/data/models/user.dart';
 import 'package:parrokit/data/local/app_database.dart';
 import 'package:parrokit/features/content-studio/captioning/domain/validators/clip_validator.dart';
+import 'package:parrokit/features/content-studio/captioning/presentation/providers/captioning_provider.dart';
 import 'package:parrokit/features/content-studio/captioning/presentation/screens/captioning_screen.dart';
+import 'package:parrokit/features/content-studio/captioning/presentation/sections/file_section.dart';
 import 'package:parrokit/features/content-studio/hub/presentation/studio_hub_provider.dart';
+
+import '../../support/delete_busy_folder.dart';
 
 class _Wallet extends ChangeNotifier implements UserProvider {
   @override
@@ -35,15 +47,72 @@ class _Wallet extends ChangeNotifier implements UserProvider {
       throw UnsupportedError('${i.memberName}');
 }
 
+/// [until]이 끝나면 아무것도 고르지 않고 닫는 고르기 창.
+class _Waits extends FilePicker {
+  _Waits(this.until);
+  final Future<void> until;
+
+  @override
+  Future<FilePickerResult?> pickFiles({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    bool allowCompression = false,
+    int compressionQuality = 0,
+    bool allowMultiple = false,
+    bool withData = false,
+    bool withReadStream = false,
+    bool lockParentWindow = false,
+    bool readSequential = false,
+  }) async {
+    await until;
+    return null;
+  }
+
+  @override
+  Future<bool?> clearTemporaryFiles() async => true;
+}
+
+class _Paths extends PathProviderPlatform with MockPlatformInterfaceMixin {
+  _Paths(this.root);
+  final Directory root;
+
+  @override
+  Future<String?> getApplicationDocumentsPath() async => root.path;
+  @override
+  Future<String?> getApplicationSupportPath() async => root.path;
+  @override
+  Future<String?> getTemporaryPath() async => root.path;
+}
+
+/// 영상은 여는 중에 머문다. 여기서는 재생하지 않는다.
+class _NeverOpens extends VideoPlayerPlatform with MockPlatformInterfaceMixin {
+  @override
+  Future<void> init() async {}
+  @override
+  Future<void> setMixWithOthers(bool mixWithOthers) async {}
+  @override
+  Future<int?> createWithOptions(VideoCreationOptions options) =>
+      Completer<int?>().future;
+}
+
 void main() {
+  late Directory root;
   late AppDatabase db;
   late ClipProvider clips;
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+    root = Directory.systemTemp.createTempSync('captioning_screen');
+    PathProviderPlatform.instance = _Paths(root);
+    VideoPlayerPlatform.instance = _NeverOpens();
     db = AppDatabase.withExecutor(NativeDatabase.memory());
     clips = ClipProvider(db, currentUid: () => null);
   });
+
+  tearDown(() => deleteBusyFolder(root));
 
   /// 화면을 띄우고 닫을 때 돌려받은 것을 적는다.
   Future<List<Object?>> open(
@@ -104,6 +173,40 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  CaptioningProvider provider(WidgetTester tester) =>
+      tester.element(find.byType(FileSection)).read<CaptioningProvider>();
+
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 6; i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  Future<void> pickVideo(WidgetTester tester) async {
+    // 파형을 뽑는 ffmpeg는 테스트에 없다. 듣는 것까지만 받아 준다.
+    tester.binding.defaultBinaryMessenger.setMockStreamHandler(
+        const EventChannel('flutter.arthenica.com/ffmpeg_kit_event'),
+        MockStreamHandler.inline(onListen: (_, __) {}));
+    final video = File('${root.path}/v.mp4')..writeAsBytesSync([0, 1, 2]);
+    final vm = provider(tester);
+    await tester.runAsync(() async {
+      unawaited(vm.setExistingFile(video.path));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await settle(tester);
+    expect(vm.picked, isNotNull);
+  }
+
+  /// 영상을 골랐다 빼서 적는 칸만 남긴다.
+  Future<void> showForm(WidgetTester tester) async {
+    await pickVideo(tester);
+    provider(tester).removePicked();
+    await settle(tester);
+    expect(provider(tester).picked, isNull);
+  }
+
   Future<void> typeTitle(WidgetTester tester, String title) async {
     final field = find.descendant(
         of: find
@@ -120,11 +223,59 @@ void main() {
 
       expect(find.text('새 클립'), findsOneWidget);
       expect(find.text('12'), findsOneWidget);
-      expect(find.text('여기를 눌러 영상 고르기'), findsOneWidget);
+      expect(find.text('영상 고르기'), findsOneWidget);
+    });
+
+    // 전에는 폴더·제목·태그 칸과 꺼진 저장이 처음부터 다 보여, 무엇부터 할지
+    // 몰랐다(12-29).
+    testWidgets('영상을 고르기 전에는 고르는 단추만 있고, 고르면 적는 칸이 나온다', (tester) async {
+      await open(tester);
+      expect(find.text('사진에서 고르기'), findsOneWidget);
+      expect(find.text('파일에서 고르기'), findsOneWidget);
+      for (final later in ['클립 제목 *', '폴더 *', '태그', '저장']) {
+        expect(find.text(later), findsNothing, reason: later);
+      }
+
+      await pickVideo(tester);
+      for (final later in ['클립 제목 *', '폴더 *', '태그', '저장']) {
+        expect(find.text(later), findsOneWidget, reason: later);
+      }
+    });
+
+    testWidgets('영상을 빼도 적던 칸은 남고, 아무것도 안 적었으면 묻지 않는다', (tester) async {
+      final closed = await open(tester);
+      await showForm(tester);
+      expect(find.text('클립 제목 *'), findsOneWidget);
+
+      await back(tester);
+      expect(find.text('편집을 그만둘까요?'), findsNothing);
+      expect(closed, [null]);
+    });
+
+    // 큰 영상은 폰이 베끼는 데 한참 걸린다. 그동안 제목을 적을 수 있어야 한다.
+    testWidgets('영상을 불러오는 동안에도 적을 수 있다', (tester) async {
+      await open(tester);
+      final slow = Completer<void>();
+      final vm = provider(tester);
+      FilePicker.platform = _Waits(slow.future);
+      unawaited(vm.pickFromSandbox());
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await settle(tester);
+      expect(vm.isVideoLoading, isTrue);
+      expect(find.text('클립 제목 *'), findsOneWidget);
+
+      // 고르지 않고 돌아오면 처음 모습으로 돌아간다.
+      slow.complete();
+      await settle(tester);
+      expect(vm.isVideoLoading, isFalse);
+      expect(find.text('클립 제목 *'), findsNothing);
     });
 
     testWidgets('영상이 없어 저장이 꺼져 있고, 단추 아래에 까닭을 적는다', (tester) async {
       await open(tester);
+      await showForm(tester);
 
       expect(saveButton(tester).onPressed, isNull);
       expect(blockedReason(tester), ClipValidator.noFileMessage);
@@ -135,7 +286,7 @@ void main() {
 
       expect(find.text('새 클립'), findsNothing);
       expect(find.byTooltip('뒤로'), findsNothing);
-      expect(find.text('저장'), findsOneWidget);
+      expect(find.text('영상 고르기'), findsOneWidget);
     });
   });
 
@@ -169,6 +320,7 @@ void main() {
 
     testWidgets('제목을 적었으면 묻고, 계속 편집을 고르면 머문다', (tester) async {
       final closed = await open(tester);
+      await showForm(tester);
       await typeTitle(tester, '도쿄 여행');
       await back(tester);
 
@@ -183,6 +335,7 @@ void main() {
 
     testWidgets('물음에 나가기를 고르면 닫는다', (tester) async {
       final closed = await open(tester);
+      await showForm(tester);
       await typeTitle(tester, '도쿄 여행');
       await back(tester);
       await tester.tap(find.text('나가기'));
@@ -193,6 +346,7 @@ void main() {
 
     testWidgets('물음을 그냥 닫으면 머문다', (tester) async {
       final closed = await open(tester);
+      await showForm(tester);
       await typeTitle(tester, '도쿄 여행');
       await back(tester);
       await tester.tapAt(const Offset(20, 20));
@@ -203,6 +357,7 @@ void main() {
 
     testWidgets('시스템 뒤로가기도 같은 물음을 거친다', (tester) async {
       final closed = await open(tester);
+      await showForm(tester);
       await typeTitle(tester, '도쿄 여행');
       final popped = await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
@@ -223,6 +378,8 @@ void main() {
       await open(tester, showAppBar: false, hub: hub);
       expect(hub.hasUnsavedWork, isFalse);
 
+      await showForm(tester);
+      expect(hub.hasUnsavedWork, isFalse);
       await typeTitle(tester, '첫 클립');
       expect(hub.hasUnsavedWork, isTrue);
     });

@@ -36,19 +36,6 @@ void showVideoPickerSheet({
               ),
               const SizedBox(height: 16),
               ListTile(
-                leading: const Icon(Icons.file_open_rounded),
-                title: Text(
-                  '파일에서 고르기',
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                onTap: () {
-                  Navigator.pop(context);
-                  onPickFile();
-                },
-              ),
-              ListTile(
                 leading: const Icon(Icons.photo_library_rounded),
                 title: Text(
                   '사진에서 고르기',
@@ -59,6 +46,19 @@ void showVideoPickerSheet({
                 onTap: () {
                   Navigator.pop(context);
                   onPickPhotos();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.file_open_rounded),
+                title: Text(
+                  '파일에서 고르기',
+                  style: theme.textTheme.bodyLarge?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                onTap: () {
+                  Navigator.pop(context);
+                  onPickFile();
                 },
               ),
             ],
