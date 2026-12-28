@@ -6,7 +6,8 @@ import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
 
 /// 연습 알림에 쓸 문장을 고르는 창. 아무것도 안 고르면 내 문장 전부를 쓴다.
 ///
-/// 고른 결과(문장 id)를 돌려준다. 닫기만 하면 null.
+/// 고른 결과(문장 id)를 돌려준다. 전부 골랐으면 빈 묶음이다 - 하나하나 적어 두면
+/// 나중에 담은 문장이 알림에서 빠진다. 닫기만 하면 null.
 Future<Set<String>?> showReminderSentencePicker({
   required BuildContext context,
   required List<DefaultConversationSentence> sentences,
@@ -43,6 +44,15 @@ class _ReminderSentencePickerState extends State<_ReminderSentencePicker> {
       if (widget.chosen.contains(sentence.id)) sentence.id,
   };
 
+  /// 이미 고른 문장을 위에 모은다. 문장이 많으면 무엇을 골랐는지 찾아 내려가야
+  /// 했다. 창을 연 때의 차례를 지켜, 누를 때마다 줄이 움직이지는 않는다.
+  late final List<DefaultConversationSentence> _sentences = [
+    for (final sentence in widget.sentences)
+      if (_chosen.contains(sentence.id)) sentence,
+    for (final sentence in widget.sentences)
+      if (!_chosen.contains(sentence.id)) sentence,
+  ];
+
   /// 지금 모두 골라 둔 상태인지. 하나도 안 골랐으면 false라서 '전체'를 누르면
   /// 모두 골라진다(비었을 때 눌러도 아무 일이 없으면 안 된다).
   bool get _all =>
@@ -63,7 +73,7 @@ class _ReminderSentencePickerState extends State<_ReminderSentencePicker> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final sentences = widget.sentences;
+    final sentences = _sentences;
     return SafeArea(
       top: false,
       child: Column(
@@ -81,22 +91,9 @@ class _ReminderSentencePickerState extends State<_ReminderSentencePicker> {
                 TextButton(
                   key: const ValueKey('reminder-pick-all'),
                   onPressed: sentences.isEmpty ? null : _toggleAll,
-                  child: Text(_all ? '모두 지우기' : '전체 고르기'),
+                  child: Text(_all ? '전체 해제' : '전체 선택'),
                 ),
               ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                _chosen.isEmpty
-                    ? '고른 문장이 없으면 내 문장을 모두 써요'
-                    : '${_chosen.length}개를 골랐어요',
-                style: context.texts.bodySmall
-                    .copyWith(color: cs.onSurfaceVariant),
-              ),
             ),
           ),
           Flexible(
@@ -115,6 +112,8 @@ class _ReminderSentencePickerState extends State<_ReminderSentencePicker> {
                       final sentence = sentences[index];
                       final on = _chosen.contains(sentence.id);
                       return CheckboxListTile(
+                        contentPadding:
+                            const EdgeInsets.symmetric(horizontal: 20),
                         value: on,
                         onChanged: (next) => setState(() {
                           if (next == true) {
@@ -139,8 +138,18 @@ class _ReminderSentencePickerState extends State<_ReminderSentencePicker> {
               width: double.infinity,
               child: FilledButton(
                 key: const ValueKey('reminder-pick-done'),
-                onPressed: () => Navigator.of(context).pop(_chosen),
-                child: const Text('다 골랐어요'),
+                // 고른 수와 '안 고르면 모두 써요'는 단추가 말한다. 문장이 없으면
+                // (못 읽은 때도 그렇다) 전에 고른 것을 비우지 않고 닫기만 한다.
+                onPressed: () => Navigator.of(context).pop(sentences.isEmpty
+                    ? null
+                    : _all
+                        ? <String>{}
+                        : _chosen),
+                child: Text(sentences.isEmpty
+                    ? '닫기'
+                    : _chosen.isEmpty || _all
+                        ? '내 문장 전부 쓰기'
+                        : '${_chosen.length}개만 쓰기'),
               ),
             ),
           ),
