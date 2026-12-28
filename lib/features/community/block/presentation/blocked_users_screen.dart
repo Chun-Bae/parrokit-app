@@ -97,13 +97,8 @@ class _BlockedUsersScreenState extends State<BlockedUsersScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              '닉네임을 적어 차단할 수 있어요.',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-            ),
-            const SizedBox(height: AppSpacing.md),
+            // '닉네임을 적어 차단할 수 있어요.'라는 글은 뺐다. 칸 이름이 그 말을
+            // 한다(12-28).
             Row(
               children: [
                 Expanded(
@@ -111,7 +106,7 @@ class _BlockedUsersScreenState extends State<BlockedUsersScreen> {
                     controller: _identifierController,
                     textInputAction: TextInputAction.done,
                     decoration: const InputDecoration(
-                      labelText: '닉네임',
+                      labelText: '차단할 닉네임',
                     ),
                     onSubmitted: (_) => _handleBlock(),
                   ),
@@ -137,14 +132,8 @@ class _BlockedUsersScreenState extends State<BlockedUsersScreen> {
                 ),
               ],
             ),
+            // '차단 목록' 머리는 뺐다. 화면 이름('차단한 사용자')이 같은 말이다.
             const SizedBox(height: AppSpacing.lg),
-            Text(
-              '차단 목록',
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-            ),
-            const SizedBox(height: AppSpacing.sm),
             Expanded(
               child: blockProvider.isLoading &&
                       blockProvider.blockedUsers.isEmpty

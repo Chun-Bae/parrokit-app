@@ -169,6 +169,10 @@ void main() {
       expect(blocks.calls, ['load']);
       expect(find.text(blockedUsersTitle), findsOneWidget);
       expect(find.text('아직 차단한 사용자가 없어요.'), findsOneWidget);
+      // 화면 이름과 칸 이름이 말하므로 안내 글과 '차단 목록' 머리는 없다(12-28).
+      expect(find.text('차단 목록'), findsNothing);
+      expect(find.textContaining('차단할 수 있어요'), findsNothing);
+      expect(find.text('차단할 닉네임'), findsOneWidget);
       expect(find.text(unblockLabel), findsNothing);
     });
 
