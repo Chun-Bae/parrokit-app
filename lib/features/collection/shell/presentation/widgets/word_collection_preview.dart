@@ -3321,6 +3321,18 @@ class _WordReviewSheetState extends State<WordReviewSheet>
                                       textAlign: TextAlign.center,
                                       style: context.texts.bodySmall.copyWith(
                                           color: colors.onSurfaceVariant)),
+                                  // 예문만 있으면 모르는 문장일 때 창을 닫고 단어를
+                                  // 찾아 열어야 뜻을 알 수 있었다(12-29).
+                                  if (queue[index]
+                                      .exampleTranslation
+                                      .trim()
+                                      .isNotEmpty)
+                                    Text(queue[index].exampleTranslation,
+                                        key: const ValueKey(
+                                            'review-example-meaning'),
+                                        textAlign: TextAlign.center,
+                                        style: context.texts.bodySmall.copyWith(
+                                            color: colors.onSurfaceVariant)),
                                 ],
                               ])
                             // 뜻을 보기 전의 '뜻을 떠올려 보세요'는 뺐다. 아래 '뜻 보기'
