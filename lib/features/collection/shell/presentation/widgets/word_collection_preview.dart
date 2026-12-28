@@ -388,7 +388,7 @@ class _WordCollectionPreviewState extends State<WordCollectionPreview>
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 140),
               sliver: SliverList(
                   delegate: SliverChildListDelegate([
-                // 좁은 폰은 단추 다섯이 제목을 눌러 글씨가 읽기 어려워진다.
+                // 좁은 폰은 단추 여럿이 제목을 눌러 글씨가 읽기 어려워진다.
                 IconButtonTheme(
                     data: IconButtonThemeData(
                         style: MediaQuery.sizeOf(context).width < 400
@@ -441,19 +441,6 @@ class _WordCollectionPreviewState extends State<WordCollectionPreview>
                               missedOnly: category == wordMissedLabel),
                           icon: const Icon(Icons.sports_esports_outlined),
                         ),
-                      // 모은 단어로 A4 시험지를 만든다(2026-12-09, 사용자 요청).
-                      if (languageWords.isNotEmpty)
-                        IconButton(
-                          key: const ValueKey('word-test-maker'),
-                          tooltip: '시험지 만들기',
-                          onPressed: () => openWordTestMaker(context,
-                              words: words,
-                              reviews: reviews,
-                              language: language,
-                              topic: _topic,
-                              missedOnly: category == wordMissedLabel),
-                          icon: const Icon(Icons.assignment_outlined),
-                        ),
                       IconButton(
                         key: const ValueKey('add-word'),
                         tooltip: '단어 추가',
@@ -461,25 +448,42 @@ class _WordCollectionPreviewState extends State<WordCollectionPreview>
                         icon: const Icon(Icons.add_rounded),
                       ),
                       // 문장 탭의 '문장 관리'와 같은 자리, 같은 모양.
-                      if (visible.isNotEmpty)
+                      if (languageWords.isNotEmpty)
                         PopupMenuButton<VoidCallback>(
                           key: const ValueKey('word-manage'),
                           tooltip: '단어 관리',
                           icon: const Icon(Icons.more_horiz_rounded),
                           onSelected: (open) => open(),
                           itemBuilder: (_) => [
+                            // 모은 단어로 A4 시험지를 만든다(2026-12-09, 사용자
+                            // 요청). 머리줄에 받침판 그림만 있어 무엇인지 알 수
+                            // 없었다. 여기서는 이름이 보인다(12-29).
                             PopupMenuItem(
-                                key: const ValueKey('word-pick-topic'),
-                                value: () => pickTopics(visible),
+                                key: const ValueKey('word-test-maker'),
+                                value: () => openWordTestMaker(context,
+                                    words: words,
+                                    reviews: reviews,
+                                    language: language,
+                                    topic: _topic,
+                                    missedOnly: category == wordMissedLabel),
                                 child: const ListTile(
-                                    leading: Icon(Icons.sell_outlined),
-                                    title: Text(pickTopicLabel))),
-                            PopupMenuItem(
-                                key: const ValueKey('word-pick-delete'),
-                                value: () => pickAndDelete(visible),
-                                child: const ListTile(
-                                    leading: Icon(Icons.checklist_rounded),
-                                    title: Text(pickDeleteLabel))),
+                                    leading: Icon(Icons.assignment_outlined),
+                                    title: Text('시험지 만들기'))),
+                            // 거른 것에 단어가 없으면 고를 것도 없다.
+                            if (visible.isNotEmpty) ...[
+                              PopupMenuItem(
+                                  key: const ValueKey('word-pick-topic'),
+                                  value: () => pickTopics(visible),
+                                  child: const ListTile(
+                                      leading: Icon(Icons.sell_outlined),
+                                      title: Text(pickTopicLabel))),
+                              PopupMenuItem(
+                                  key: const ValueKey('word-pick-delete'),
+                                  value: () => pickAndDelete(visible),
+                                  child: const ListTile(
+                                      leading: Icon(Icons.checklist_rounded),
+                                      title: Text(pickDeleteLabel))),
+                            ],
                           ],
                         ),
                     ])),

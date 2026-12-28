@@ -183,6 +183,14 @@ void main() {
       Navigator.of(tester.element(key('word-game-settings'))).pop();
       await tester.pumpAndSettle();
 
+      // 머리줄에는 그림만 있어 무엇인지 알 수 없었다. 이름이 보이는 메뉴에
+      // 있다(12-29).
+      expect(key('word-test-maker'), findsNothing);
+      await tap(tester, key('word-manage'));
+      expect(
+          find.descendant(
+              of: key('word-test-maker'), matching: find.text('시험지 만들기')),
+          findsOneWidget);
       await tap(tester, key('word-test-maker'));
       final maker =
           tester.widget<WordTestMakerSheet>(find.byType(WordTestMakerSheet));
