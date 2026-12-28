@@ -10,7 +10,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/content/default_conversation_sentences.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
-import 'package:parrokit/core/shared/widgets/learning_language_picker.dart';
 import 'package:parrokit/features/collection/shell/presentation/library_search.dart';
 import 'package:parrokit/features/content-studio/tts/presentation/providers/tts_provider.dart';
 import 'package:parrokit/features/content-studio/tts/presentation/widgets/tts_language_selection_sheet.dart';
@@ -86,8 +85,9 @@ void main() {
     await _open(
       tester,
       const Size(411, 452),
-      (context) => LearningLanguagePicker(value: '영어', onChanged: (_) {})
-          .openPicker(context),
+      (context) => showAppSheet<void>(
+          context: context,
+          builder: (_) => TtsLanguageSelectionSheet(provider: _Tts())),
     );
     final field = tester.getRect(find.byType(TextField));
     final row = tester.getRect(find.byType(ListTile).first);
@@ -129,21 +129,6 @@ void main() {
         await tester.tap(last);
         await tester.pumpAndSettle();
         expect(provider.language, 'de-DE');
-      });
-
-      testWidgets('학습 언어', (tester) async {
-        await _open(
-          tester,
-          screen,
-          (context) => LearningLanguagePicker(value: '영어', onChanged: (_) {})
-              .openPicker(context),
-        );
-        await _type(tester, keyboard, '중국');
-        _aboveKeyboard(tester, find.byType(TextField), top);
-        _aboveKeyboard(tester, find.byType(ListTile), top);
-        await tester.tap(find.byType(ListTile));
-        await tester.pumpAndSettle();
-        expect(find.byType(TextField), findsNothing);
       });
 
       testWidgets('보관함 검색', (tester) async {
