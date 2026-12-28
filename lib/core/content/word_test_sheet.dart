@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:parrokit/core/shared/utils/file_time_stamp.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'my_word_store.dart';
 import 'word_review_store.dart';
@@ -111,6 +113,55 @@ class WordTestOptions {
   final bool includeAnswerKey;
 
   static const countChoices = <int?>[10, 20, 30, 50, null];
+}
+
+/// 지난번에 고른 문제 유형·문제 수·정답지를 기기에 적어 둔다. 시험지를 되풀이해
+/// 만드는 사람은 늘 같은 것을 고른다(12-29).
+///
+/// 어떤 단어로 낼지는 적지 않는다. 저번에 건 조건이 남아 있으면 단어가 왜 적은지
+/// 모른다.
+class WordTestOptionsStore {
+  const WordTestOptionsStore._();
+
+  static const String key = 'word_test_options';
+
+  /// [base]에 지난번에 고른 것을 얹는다. 없거나 못 읽으면 [base] 그대로다.
+  static Future<WordTestOptions> load(WordTestOptions base) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved =
+          jsonDecode(prefs.getString(key) ?? '{}') as Map<String, dynamic>;
+      final count = saved.containsKey('count') ? saved['count'] : base.count;
+      return WordTestOptions(
+        language: base.language,
+        filters: base.filters,
+        topic: base.topic,
+        direction: WordTestDirection.values.asNameMap()[saved['direction']] ??
+            base.direction,
+        count: WordTestOptions.countChoices.contains(count)
+            ? count as int?
+            : base.count,
+        includeAnswerKey: saved['answerKey'] as bool? ?? base.includeAnswerKey,
+      );
+    } catch (_) {
+      return base;
+    }
+  }
+
+  static Future<void> save(WordTestOptions options) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+          key,
+          jsonEncode({
+            'direction': options.direction.name,
+            'count': options.count,
+            'answerKey': options.includeAnswerKey,
+          }));
+    } catch (_) {
+      // 못 적어도 이번 시험지는 고른 대로 만든다.
+    }
+  }
 }
 
 /// 거른 결과. 몇 개가 남았고 뜻이 없어 몇 개를 뺐는지 화면이 알린다.

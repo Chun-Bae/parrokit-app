@@ -392,12 +392,12 @@ void main() {
         MyWord(id: 'j', language: '일본어', word: '切符', meaning: '표'),
       ], reviews: const {}, initialLanguage: '영어', initialTopic: '여행'))));
       await tester.pumpAndSettle();
-      expect(find.textContaining('맞는 단어 4개'), findsOneWidget);
+      expect(find.text('모두 4'), findsOneWidget);
       await tap(tester, key('word-test-topic-모두'));
-      expect(find.textContaining('맞는 단어 12개'), findsOneWidget);
+      expect(find.text('모두 12'), findsOneWidget);
       await tap(tester, key('word-test-topic-여행'));
       await tap(tester, key('word-test-language-일본어'));
-      expect(find.textContaining('맞는 단어 1개'), findsOneWidget);
+      expect(find.textContaining('1문제'), findsOneWidget);
       expect(key('word-test-topic-모두'), findsNothing);
     });
 

@@ -90,7 +90,32 @@ class _WordTestMakerSheetState extends State<WordTestMakerSheet> {
         includeAnswerKey: includeAnswerKey ?? options.includeAnswerKey,
       );
 
-  void _set(WordTestOptions next) => setState(() => options = next);
+  /// 지난번에 고른 것을 읽어 오기 전에 먼저 만졌는지. 만진 것을 덮지 않는다.
+  bool _touched = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WordTestOptionsStore.load(options).then((saved) {
+      if (mounted && !_touched) setState(() => options = saved);
+    });
+  }
+
+  void _set(WordTestOptions next) {
+    _touched = true;
+    setState(() => options = next);
+    WordTestOptionsStore.save(next);
+  }
+
+  /// [language]에서 [filter] 하나만 걸었을 때 남는 단어 수. 안 주면 거르지 않는다.
+  int _countOf(String language, [WordTestFilter? filter]) => wordTestPool(
+          widget.words,
+          widget.reviews,
+          WordTestOptions(
+              language: language, filters: {if (filter != null) filter}),
+          DateTime.now())
+      .words
+      .length;
 
   List<String> _topicsOf(String language) =>
       wordTopicsIn(widget.words.where((w) => w.language == language));
@@ -160,6 +185,31 @@ class _WordTestMakerSheetState extends State<WordTestMakerSheet> {
     final topics = _topicsOf(options.language);
     final current = pool;
     final available = current.words.length;
+    final total = _countOf(options.language);
+    // 단어가 있는 언어만. 하나뿐이면 고를 것이 없다.
+    final languages = [
+      for (final l in availableLearningLanguages)
+        if (l.label == options.language ||
+            widget.words.any((w) => w.language == l.label))
+          l
+    ];
+    // 하나도 안 걸리거나 다 걸리는 조건은 눌러도 '맞는 단어가 없어요'거나 그대로다.
+    // 다른 조건과 겹쳐 세지는 않는다 - 하나를 누를 때마다 칩이 사라지면 안 된다.
+    final filters = [
+      for (final filter in WordTestFilter.values)
+        if (options.filters.contains(filter) ||
+            switch (_countOf(options.language, filter)) {
+              0 => false,
+              final count => count < total,
+            })
+          filter
+    ];
+    // 단어보다 많은 수는 '모두'와 같다.
+    final counts = [
+      for (final count in WordTestOptions.countChoices)
+        if (count == null || count < available) count
+    ];
+    final takesAll = !counts.contains(options.count) || options.count == null;
     final questionCount = options.count == null
         ? available
         : (options.count! < available ? options.count! : available);
@@ -168,7 +218,7 @@ class _WordTestMakerSheetState extends State<WordTestMakerSheet> {
         ? (questionCount / wordTestAnswersPerPage).ceil()
         : 0;
 
-    Widget section(String title, Widget child, {String? hint}) => Padding(
+    Widget section(String title, Widget child) => Padding(
           padding: const EdgeInsets.only(top: AppSpacing.md),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -176,10 +226,6 @@ class _WordTestMakerSheetState extends State<WordTestMakerSheet> {
               Text(title,
                   style: context.texts.titleMedium
                       .copyWith(fontWeight: FontWeight.w700)),
-              if (hint != null) ...[
-                const SizedBox(height: 2),
-                Text(hint, style: muted),
-              ],
               const SizedBox(height: AppSpacing.xs),
               child,
             ],
@@ -192,6 +238,7 @@ class _WordTestMakerSheetState extends State<WordTestMakerSheet> {
       bool Function(T) selected,
       void Function(T) onTap, {
       String keyPrefix = '',
+      String Function(T)? id,
     }) =>
         Wrap(
           spacing: 7,
@@ -199,7 +246,7 @@ class _WordTestMakerSheetState extends State<WordTestMakerSheet> {
           children: [
             for (final value in values)
               ChoiceChip(
-                key: ValueKey('$keyPrefix${label(value)}'),
+                key: ValueKey('$keyPrefix${(id ?? label)(value)}'),
                 label: Text(label(value)),
                 selected: selected(value),
                 showCheckmark: false,
@@ -227,16 +274,17 @@ class _WordTestMakerSheetState extends State<WordTestMakerSheet> {
                   // 제목 아래에 '모은 단어로 A4 시험지를 만들어 인쇄하거나 파일로
                   // 보내요.'가 있었다. 제목과 아래 두 단추가 하는 말이라 뺐다(군더더기
                   // 덜기, 12-28).
-                  section(
-                    '언어',
-                    chips<LearningLanguage>(
-                      availableLearningLanguages,
-                      (l) => l.label,
-                      (l) => l.label == options.language,
-                      (l) => _setLanguage(l.label),
-                      keyPrefix: 'word-test-language-',
+                  if (languages.length > 1)
+                    section(
+                      '언어',
+                      chips<LearningLanguage>(
+                        languages,
+                        (l) => l.label,
+                        (l) => l.label == options.language,
+                        (l) => _setLanguage(l.label),
+                        keyPrefix: 'word-test-language-',
+                      ),
                     ),
-                  ),
                   if (topics.isNotEmpty)
                     section(
                       '주제',
@@ -248,34 +296,33 @@ class _WordTestMakerSheetState extends State<WordTestMakerSheet> {
                         keyPrefix: 'word-test-topic-',
                       ),
                     ),
-                  section(
-                    '어떤 단어로',
-                    // 아무것도 안 골랐을 때의 풀이('고르지 않으면 모든 단어에서
-                    // 뽑아요…')는 뺐다. 맨 아래 '맞는 단어 N개'가 같은 것을 수로
-                    // 보여 준다(군더더기 덜기, 12-28). 고른 뒤의 한마디는 여럿이
-                    // '모두' 맞아야 한다는 것이라 남긴다.
-                    hint: options.filters.isEmpty
-                        ? null
-                        : '고른 조건에 모두 맞는 단어만 넣어요.',
-                    Wrap(
-                      spacing: 7,
-                      runSpacing: 7,
-                      children: [
-                        for (final filter in WordTestFilter.values)
-                          FilterChip(
-                            key: ValueKey('word-test-filter-${filter.name}'),
-                            label: Text(filter.label),
-                            selected: options.filters.contains(filter),
-                            visualDensity: VisualDensity.compact,
-                            onSelected: (_) => _set(_with(
-                                filters: toggleWordTestFilter(
-                                    options.filters, filter))),
-                          ),
-                      ],
+                  if (filters.isNotEmpty)
+                    section(
+                      '어떤 단어로',
+                      // 아래에 풀이('고른 조건에 모두 맞는 단어만 넣어요.')가 있었다.
+                      // 고르면 나타나 창이 밀렸고, 고를 때마다 줄어드는 '모두 N'이
+                      // 같은 말을 한다(12-29).
+                      Wrap(
+                        spacing: 7,
+                        runSpacing: 7,
+                        children: [
+                          for (final filter in filters)
+                            FilterChip(
+                              key: ValueKey('word-test-filter-${filter.name}'),
+                              label: Text(filter.label),
+                              selected: options.filters.contains(filter),
+                              // 체크가 끼면 칩이 넓어져 옆 칩이 밀린다.
+                              showCheckmark: false,
+                              visualDensity: VisualDensity.compact,
+                              onSelected: (_) => _set(_with(
+                                  filters: toggleWordTestFilter(
+                                      options.filters, filter))),
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
                   section(
-                    '문제 꼴',
+                    '문제 유형',
                     chips<WordTestDirection>(
                       WordTestDirection.values,
                       (d) => d.label,
@@ -284,16 +331,25 @@ class _WordTestMakerSheetState extends State<WordTestMakerSheet> {
                       keyPrefix: 'word-test-direction-',
                     ),
                   ),
-                  section(
-                    '문제 수',
-                    chips<int?>(
-                      WordTestOptions.countChoices,
-                      (c) => c == null ? '모두' : '$c',
-                      (c) => c == options.count,
-                      (c) => _set(_with(count: () => c)),
-                      keyPrefix: 'word-test-count-',
+                  // 단어가 열 개도 안 되면 모두 내는 것뿐이다. 조건으로 거른 수가
+                  // 아니라 그 언어의 단어 수로 정한다 - 칩을 누를 때마다 이 줄이
+                  // 나타났다 사라지면 창이 밀린다.
+                  if (total > WordTestOptions.countChoices.first!)
+                    section(
+                      '문제 수',
+                      chips<int?>(
+                        counts,
+                        (c) => c != null
+                            ? '$c'
+                            : available == 0
+                                ? '모두'
+                                : '모두 $available',
+                        (c) => c == null ? takesAll : c == options.count,
+                        (c) => _set(_with(count: () => c)),
+                        keyPrefix: 'word-test-count-',
+                        id: (c) => c == null ? '모두' : '$c',
+                      ),
                     ),
-                  ),
                   const SizedBox(height: AppSpacing.xs),
                   SwitchListTile.adaptive(
                     key: const ValueKey('word-test-answer-key'),
@@ -318,8 +374,7 @@ class _WordTestMakerSheetState extends State<WordTestMakerSheet> {
                   available == 0
                       ? '조건에 맞는 단어가 없어요'
                       : '$questionCount문제 · 시험지 $testPages장'
-                          '${answerPages > 0 ? ' + 정답 $answerPages장' : ''}'
-                          ' (맞는 단어 $available개)',
+                          '${answerPages > 0 ? ' + 정답 $answerPages장' : ''}',
                   key: const ValueKey('word-test-summary'),
                   textAlign: TextAlign.center,
                   style: context.texts.bodyMedium
