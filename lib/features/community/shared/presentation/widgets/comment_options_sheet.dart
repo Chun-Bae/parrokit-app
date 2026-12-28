@@ -63,6 +63,13 @@ Future<void> showCommentOptionsSheet({
           context: context,
           targetUid: comment.authorId,
           targetDisplayName: comment.authorNickname,
+          // 읽던 글에 그대로 둔다. 그 댓글 자리가 '차단한 사람의 댓글이에요.'로
+          // 바뀌어 말도 따로 하지 않는다. 전에는 댓글 하나를 차단해도 읽던 글을
+          // 닫고 커뮤니티 첫 화면으로 보냈다. 글쓴이를 차단했을 때는 그 글이
+          // 가려지므로 첫 화면으로 간다.
+          onBlocked: _wrotePost(context, postId, comment.authorId)
+              ? null
+              : () async {},
         ),
       if (!isMyComment)
         buildCommunityReportAction(
@@ -74,6 +81,12 @@ Future<void> showCommentOptionsSheet({
     ],
   );
 }
+
+/// [authorId]가 [postId] 글을 쓴 사람인지.
+bool _wrotePost(BuildContext context, String postId, String authorId) => context
+    .read<CommunityProvider>()
+    .posts
+    .any((post) => post.id == postId && post.authorId == authorId);
 
 /// 글을 고친다. 지우고 다시 쓰면 '삭제된 댓글입니다'가 남고 좋아요도 잃는다
 /// (반복 75).

@@ -8,15 +8,21 @@
 // 못 고쳤는데 '고쳤어요'라고 한다.
 //
 // 실행: flutter test test/features/community/comment_options_sheet_test.dart
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:parrokit/core/app/router/app_routes.dart';
 import 'package:parrokit/core/infrastructure/services/firebase/firebase_user_service.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/data/models/comment.dart';
+import 'package:parrokit/data/models/post.dart';
 import 'package:parrokit/data/models/user.dart';
+import 'package:parrokit/features/community/block/presentation/providers/block_provider.dart';
+import 'package:parrokit/features/community/shared/presentation/community_block_text.dart';
 import 'package:parrokit/features/community/shared/presentation/community_delete_text.dart';
 import 'package:parrokit/features/community/shared/presentation/widgets/comment_options_sheet.dart';
 import 'package:parrokit/features/community/shell/data/repositories/community_repository.dart';
@@ -33,6 +39,19 @@ class _User extends ChangeNotifier implements UserProvider {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _Blocks extends ChangeNotifier implements BlockProvider {
+  final blocked = <String>[];
+
+  @override
+  Future<bool> blockUserByUid(String blockedUserId) async {
+    blocked.add(blockedUserId);
+    return true;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 /// 서버를 부르지 않고 받은 것만 적는 가짜 저장소. 화면 상태는 진짜
 /// `CommunityProvider`가 든다(지우기·고치기는 그 확장 메서드라 가짜로 못 바꾼다).
 class _Repo extends CommunityRepository {
@@ -40,6 +59,30 @@ class _Repo extends CommunityRepository {
 
   final calls = <String>[];
   bool succeed = true;
+
+  /// 글 p1은 'writer'가 썼다.
+  @override
+  Future<PostPage> getPosts({
+    String postType = 'board',
+    int limit = 10,
+    DocumentSnapshot? startAfter,
+  }) async =>
+      PostPage(
+        posts: [
+          const Post(
+            id: 'p1',
+            postType: 'board',
+            category: '자유',
+            title: '제목',
+            content: '글',
+            snippet: '글',
+            authorId: 'writer',
+            authorNickname: '글쓴이',
+          ),
+        ],
+        lastDocument: null,
+        hasMore: false,
+      );
 
   @override
   Future<void> deleteComment(String postId, String commentId) async {
@@ -155,6 +198,73 @@ void main() {
       await tapRow(tester, '닫기');
       expect(find.text('고치기'), findsNothing);
       expect(community.calls, isEmpty);
+    });
+  });
+
+  group('차단', () {
+    /// 글 p1 화면에서 [author]의 댓글을 차단한 데까지.
+    Future<_Blocks> blockCommenter(WidgetTester tester, String author) async {
+      final blocks = _Blocks();
+      await provider.fetchPosts(refresh: true);
+      final router = GoRouter(
+        initialLocation: '/post',
+        routes: [
+          GoRoute(
+            path: '/post',
+            builder: (_, __) => Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showCommentOptionsSheet(
+                      context: context,
+                      postId: 'p1',
+                      comment: _comment(author: author)),
+                  child: const Text('더보기'),
+                ),
+              ),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.communityPath,
+            builder: (_, __) => const Scaffold(body: Text('커뮤니티 첫 화면')),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(MultiProvider(
+        providers: [
+          ChangeNotifierProvider<UserProvider>.value(value: user),
+          ChangeNotifierProvider<CommunityProvider>.value(value: provider),
+          ChangeNotifierProvider<BlockProvider>.value(value: blocks),
+        ],
+        child: MaterialApp.router(
+          theme: AppTheme.light,
+          scaffoldMessengerKey: scaffoldMessengerKey,
+          routerConfig: router,
+        ),
+      ));
+      await tester.tap(find.text('더보기'));
+      await tester.pumpAndSettle();
+      await tapRow(tester, '차단');
+      await tester.tap(find.widgetWithText(TextButton, '차단'));
+      await tester.pumpAndSettle();
+      return blocks;
+    }
+
+    // 전에는 댓글 하나를 차단해도 읽던 글을 닫고 첫 화면으로 보냈다.
+    testWidgets('댓글 쓴 사람을 차단하면 읽던 글에 그대로 있다', (tester) async {
+      final blocks = await blockCommenter(tester, 'them');
+      expect(blocks.blocked, ['them']);
+      expect(find.text('더보기'), findsOneWidget);
+      expect(find.text('커뮤니티 첫 화면'), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    // 그 글이 가려지므로 남아 있을 자리가 없다.
+    testWidgets('글쓴이가 단 댓글이면 첫 화면으로 간다', (tester) async {
+      final blocks = await blockCommenter(tester, 'writer');
+      expect(blocks.blocked, ['writer']);
+      expect(find.text('커뮤니티 첫 화면'), findsOneWidget);
+      expect(find.text(blockedMessage), findsOneWidget);
     });
   });
 
