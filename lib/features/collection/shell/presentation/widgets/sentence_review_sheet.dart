@@ -322,20 +322,9 @@ class _SentenceReviewSheetState extends State<SentenceReviewSheet>
                       ),
                       const SizedBox(height: 16),
                       if (!revealed)
-                        SizedBox(
-                          width: double.infinity,
-                          child: FilledButton.tonal(
-                            key: const ValueKey('reveal-sentence'),
-                            onPressed: () {
-                              setState(() => revealed = true);
-                              // 같은 자리에 답 단추가 들어선다.
-                              SecondTapGuard.hold();
-                            },
-                            style: FilledButton.styleFrom(
-                                minimumSize: const Size.fromHeight(48)),
-                            child: const Text('뜻 보기'),
-                          ),
-                        )
+                        ReviewRevealButton(
+                            buttonKey: const ValueKey('reveal-sentence'),
+                            onPressed: () => setState(() => revealed = true))
                       else
                         Row(children: [
                           for (final (rating, label, key) in [

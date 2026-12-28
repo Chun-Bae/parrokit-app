@@ -188,6 +188,19 @@ void main() {
 
   // '뜻 보기' 자리에 '알아요'가 들어선다. 빠르게 두 번 누르면 뜻을 보기도 전에
   // 답이 적히고 다음 문장으로 넘어갔다(손님 눈 목록 24 '버2', 12-25).
+  // 답 단추 아래의 '내일' 글만큼 창이 자라, 누를 때마다 읽던 문장이 위로 튀었다.
+  testWidgets('뜻을 펼쳐도 창 높이와 단추 자리가 그대로다', (tester) async {
+    await pump(tester, [_s('a', translation: '뜻 a')]);
+    final sheet = tester.getSize(find.byType(SentenceReviewSheet));
+    final button =
+        tester.getRect(find.byKey(const ValueKey('reveal-sentence')));
+    await tapKey(tester, 'reveal-sentence');
+    expect(tester.getSize(find.byType(SentenceReviewSheet)), sheet);
+    final answer =
+        tester.getRect(find.byKey(const ValueKey('sentence-review-again')));
+    expect((answer.top, answer.bottom), (button.top, button.bottom));
+  });
+
   testWidgets('뜻 보기를 두 번 눌러도 답을 적지 않는다', (tester) async {
     await tester.pumpWidget(MaterialApp(
         builder: (_, child) => SecondTapGuard(child: child!),

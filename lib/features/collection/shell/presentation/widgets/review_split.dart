@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:parrokit/core/shared/widgets/second_tap_guard.dart';
 import 'package:parrokit/core/content/spaced_review_book.dart';
 import 'package:parrokit/core/content/word_review_store.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
@@ -164,6 +165,45 @@ class ReviewAnswer extends StatelessWidget {
   Widget build(BuildContext context) => SingleChildScrollView(
         child: Column(mainAxisSize: MainAxisSize.min, children: children),
       );
+}
+
+/// 뜻을 펼치는 단추. 단어·문장 복습이 같이 쓴다.
+///
+/// 누르면 이 자리에 답 단추 셋과 그 아래 '3일 뒤' 글이 들어선다. 그 글의 자리를 미리
+/// 비워 둔다. 안 비우면 누를 때마다 창이 한 줄만큼 위로 튀고 읽던 낱말이 움직인다.
+class ReviewRevealButton extends StatelessWidget {
+  const ReviewRevealButton({
+    super.key,
+    required this.buttonKey,
+    required this.onPressed,
+  });
+
+  final Key buttonKey;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) =>
+      Column(mainAxisSize: MainAxisSize.min, children: [
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.tonal(
+            key: buttonKey,
+            onPressed: () {
+              onPressed();
+              // 같은 자리에 답 단추가 들어선다.
+              SecondTapGuard.hold();
+            },
+            style:
+                FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+            child: const Text('뜻 보기'),
+          ),
+        ),
+        // 눕힌 폰은 높이가 모자라 비워 두지 않는다([ReviewAnswerSlot]과 같다).
+        if (!isShortScreen(context)) ...[
+          const SizedBox(height: 4),
+          ExcludeSemantics(child: Text('', style: context.texts.labelSmall)),
+        ],
+      ]);
 }
 
 /// 단어·문장 상세에서 오늘 복습에 나오게 할지 고르는 줄.

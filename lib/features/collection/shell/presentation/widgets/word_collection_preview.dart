@@ -3315,20 +3315,9 @@ class _WordReviewSheetState extends State<WordReviewSheet>
                       // 뜻을 본 뒤에만 '다시/알아요'를 고른다(5차). 예전엔 처음부터 두 버튼이
                       // 있어 뜻을 안 보고도, 또는 잘못 연달아 눌러 기록이 남았다.
                       if (!revealed)
-                        SizedBox(
-                          width: double.infinity,
-                          child: FilledButton.tonal(
-                            key: const ValueKey('reveal-word'),
-                            onPressed: () {
-                              setState(() => revealed = true);
-                              // 같은 자리에 답 단추가 들어선다.
-                              SecondTapGuard.hold();
-                            },
-                            style: FilledButton.styleFrom(
-                                minimumSize: const Size.fromHeight(48)),
-                            child: const Text('뜻 보기'),
-                          ),
-                        )
+                        ReviewRevealButton(
+                            buttonKey: const ValueKey('reveal-word'),
+                            onPressed: () => setState(() => revealed = true))
                       else
                         // 얼마나 쉬웠는지에 따라 다음에 나오는 날이 달라진다(5차, SM-2).
                         // '쉬워요'는 바로 떠오른 단어라 더 멀리 민다.
