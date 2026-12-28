@@ -48,6 +48,9 @@ void main() {
     await db.close();
   });
 
+  /// 옵션의 '패롯 충전'이 충전 화면을 띄운 횟수.
+  var topups = 0;
+
   Future<void> open(WidgetTester tester) async {
     tester.view.physicalSize = const Size(500, 1100);
     tester.view.devicePixelRatio = 1;
@@ -61,8 +64,9 @@ void main() {
                   child: const Text('홈')))),
       GoRoute(
           path: '/studio',
-          builder: (_, __) => const ContentStudioHubScreen(
-              initialIndex: ContentStudioHubScreen.voiceTab)),
+          builder: (_, __) => ContentStudioHubScreen(
+              initialIndex: ContentStudioHubScreen.voiceTab,
+              onTopup: (_) async => topups++)),
     ]);
     await tester.pumpWidget(MultiProvider(
       providers: [
@@ -289,6 +293,25 @@ void main() {
       expect(inStudio(), isFalse);
       expect(find.text('홈'), findsOneWidget);
     });
+  });
+
+  // 전에는 만들기 화면을 더보기 탭으로 바꿔 끼웠다. 거기서 '충전'을 한 번 더
+  // 눌러야 했고 만들던 화면은 사라졌다(12-28).
+  testWidgets('옵션의 패롯 충전은 만들기 화면에 있는 채로 충전 화면을 띄운다', (tester) async {
+    topups = 0;
+    await open(tester);
+    await tester.enterText(find.byType(TextField).first, '안녕하세요');
+    await tester.pump();
+
+    await tester.tap(find.byTooltip('옵션 열기'));
+    await frames(tester);
+    await tester.tap(find.text('패롯 충전'));
+    await frames(tester);
+
+    expect(topups, 1);
+    expect(tester.takeException(), isNull);
+    expect(inStudio(), isTrue);
+    expect(find.text('안녕하세요'), findsOneWidget);
   });
 
   bool swipes(WidgetTester tester) =>

@@ -19,6 +19,7 @@ import 'package:parrokit/features/content-studio/video/presentation/video_provid
 import 'package:parrokit/features/content-studio/chat-bot/presentation/chat_bot_provider.dart';
 import 'chatbot_action_apply.dart';
 import 'studio_hub_provider.dart';
+import 'package:parrokit/features/settings/more/presentation/sections/store_paywall.dart';
 import 'package:parrokit/features/home/dashboard/presentation/widgets/dashboard_studio_switch_fab.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'package:parrokit/features/content-studio/chat-bot/presentation/widgets/chat_bot_fab.dart';
@@ -37,10 +38,14 @@ class ContentStudioHubScreen extends StatefulWidget {
     super.key,
     this.initialIndex = 0,
     this.chatBot,
+    this.onTopup,
   });
 
   /// 테스트가 끼우는 챗봇. 없으면 앱이 켜져 있는 동안 이어 쓰는 것이다.
   final ChatBotProvider? chatBot;
+
+  /// 패롯 충전 화면을 여는 방법. 테스트에서 바꿔 끼운다.
+  final Future<void> Function(BuildContext context)? onTopup;
 
   final int initialIndex;
 
@@ -426,10 +431,13 @@ class _ContentStudioHubScreenState extends State<ContentStudioHubScreen> {
                                       icon: Icons.storefront_rounded,
                                       label: '패롯 충전',
                                       iconColor: context.tokens.warning,
-                                      onTap: () {
-                                        context.pushReplacement(
-                                            AppRoutes.morePath);
-                                      },
+                                      // 전에는 만들기 화면을 더보기 탭으로 바꿔
+                                      // 끼웠다. 거기서 '충전'을 한 번 더 눌러야
+                                      // 했고, 만들던 화면은 사라져 다시 찾아와야
+                                      // 했다. 패롯이 모자랄 때 뜨는 창처럼 여기서
+                                      // 바로 충전 화면을 띄운다(12-28).
+                                      onTap: () => (widget.onTopup ??
+                                          showParrotStorePaywall)(context),
                                     ),
                                   ),
                                   SizedBox(
