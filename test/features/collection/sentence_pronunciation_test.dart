@@ -78,6 +78,29 @@ void main() {
     expect(focused('edit-sentence-text'), isFalse);
   });
 
+  // 문장 추가 창은 원문 → 뜻 → 발음인데 고치기 창만 문장 → 발음 → 뜻이었고,
+  // 첫 칸 이름도 '문장 *'으로 달랐다(에뮬레이터, 12-28). 단어 창도 단어 → 뜻 →
+  // 발음이다.
+  testWidgets('고치기 창의 칸 차례와 이름이 추가 창과 같다', (tester) async {
+    await openDetails(tester);
+    await tester.tap(find.byKey(add));
+    await tester.pumpAndSettle();
+
+    double top(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dy;
+    expect(top('edit-sentence-text'), lessThan(top('edit-sentence-meaning')));
+    expect(top('edit-sentence-meaning'), lessThan(top('edit-sentence-pron')));
+    expect(find.text('원문 *'), findsOneWidget);
+    expect(find.text('문장 *'), findsNothing);
+
+    TextField field(String key) =>
+        tester.widget<TextField>(find.byKey(ValueKey(key)));
+    // 자판의 다음으로 원문 → 뜻 → 발음까지 가고, 발음에서 끝난다.
+    expect(field('edit-sentence-text').textInputAction, TextInputAction.next);
+    expect(
+        field('edit-sentence-meaning').textInputAction, TextInputAction.next);
+    expect(field('edit-sentence-pron').textInputAction, TextInputAction.done);
+  });
+
   testWidgets('발음이 있거나 영어거나 남의 문장이면 단추가 없다', (tester) async {
     await openDetails(tester, pronunciation: '에키와 도코데스카');
     expect(find.text('에키와 도코데스카'), findsOneWidget);

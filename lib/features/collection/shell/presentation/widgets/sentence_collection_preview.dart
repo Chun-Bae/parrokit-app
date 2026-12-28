@@ -2442,8 +2442,11 @@ class _SentenceEditDialogState extends State<SentenceEditDialog> {
               // 추가와 같다). 저장할 때도 한 줄로 다듬는다.
               inputFormatters: const [PastedLineJoiner()],
               onChanged: (_) => setState(() => _hint = null),
+              // 칸 이름과 차례를 문장 추가 창과 맞춘다(12-28). 전에는 여기만
+              // '문장 *' → 발음 → 뜻이었다. 추가 창과 단어 창은 모두 원문(단어) →
+              // 뜻 → 발음이다.
               decoration: filledInputDecoration(context,
-                  label: requiredFieldLabel('문장')),
+                  label: requiredFieldLabel('원문')),
             )),
             SwitchLanguageChips(
               text: _text,
@@ -2454,34 +2457,35 @@ class _SentenceEditDialogState extends State<SentenceEditDialog> {
               }),
             ),
             const SizedBox(height: AppSpacing.sm),
-            TextField(
-              key: const ValueKey('edit-sentence-pron'),
-              controller: _pron,
-              autofocus: widget.startAtPronunciation,
-              // 발음 다음에 뜻 칸이 있다. '완료'면 Enter가 거기서 멈췄다.
+            EnterMovesOn(
+                child: TextField(
+              key: const ValueKey('edit-sentence-meaning'),
+              controller: _meaning,
+              maxLines: 3,
+              minLines: 1,
+              // 뜻 다음에 발음 칸이 있다.
               textInputAction: TextInputAction.next,
+              inputFormatters: const [PastedLineJoiner()],
               onChanged: (_) => setState(() => _hint = null),
-              decoration: filledInputDecoration(
-                context,
-                label: wordPronunciationLabel,
-                hint: pronunciationHint(_language),
-              ),
-            ),
+              decoration:
+                  filledInputDecoration(context, label: wordMeaningLabel),
+            )),
             const SizedBox(height: AppSpacing.sm),
             // 마지막 칸이다. Enter를 다음으로 넘기면 초점이 아래 '생성' 단추로
             // 가서, 한 번 더 누르면 생성이 돈다.
             EnterMovesOn(
                 last: true,
                 child: TextField(
-                  key: const ValueKey('edit-sentence-meaning'),
-                  controller: _meaning,
-                  maxLines: 3,
-                  minLines: 1,
+                  key: const ValueKey('edit-sentence-pron'),
+                  controller: _pron,
+                  autofocus: widget.startAtPronunciation,
                   textInputAction: TextInputAction.done,
-                  inputFormatters: const [PastedLineJoiner()],
                   onChanged: (_) => setState(() => _hint = null),
-                  decoration:
-                      filledInputDecoration(context, label: wordMeaningLabel),
+                  decoration: filledInputDecoration(
+                    context,
+                    label: wordPronunciationLabel,
+                    hint: pronunciationHint(_language),
+                  ),
                 )),
             const SizedBox(height: AppSpacing.sm),
             SentenceTopicChips(
