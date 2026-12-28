@@ -483,10 +483,6 @@ class _SentenceCollectionPreviewState extends State<SentenceCollectionPreview>
   bool isMine(SharedSentence sentence) =>
       accountId != 'guest' && sentence.authorId == accountId;
 
-  bool isParrotActive(SharedSentence sentence) =>
-      isSaved(sentence) &&
-      (activities[communityId(sentence)]?.routineEnabled ?? true);
-
   /// 가져간 사람 수를 올린다. 세지 못해도 저장은 그대로 두고 조용히 넘어간다.
   Future<void> countImport(SharedSentence sentence) async {
     final repo = repository;
@@ -571,42 +567,6 @@ class _SentenceCollectionPreviewState extends State<SentenceCollectionPreview>
           authorId: sentence.authorId,
         ),
       );
-
-  Future<void> toggleParrot(SharedSentence sentence) async {
-    try {
-      if (!isSaved(sentence)) {
-        final added = await MySentenceStore.add(
-          accountId,
-          language: sentence.language,
-          text: sentence.text,
-          translation: sentence.translation,
-          pronunciation: sentence.pronunciation,
-          topic: sentence.topic,
-          author: sentence.authorName,
-          authorId: sentence.authorId,
-          sourceSharedId: sentence.id,
-        );
-        if (added) unawaited(countImport(sentence));
-        await keepSharedLike(accountId, _now(sentence));
-        // 저장하면 내 문장에 새 id가 생기니, 그 id로 루틴을 켠다.
-        final saved = await MySentenceStore.findByText(
-            accountId, sentence.language, sentence.text);
-        if (saved != null) {
-          await SentenceActivityStore.setRoutineEnabled(
-              accountId, saved.id, true);
-        }
-        if (mounted) toast('앵무새에게 보냈어요.');
-        await reload();
-        return;
-      }
-      final next = !isParrotActive(sentence);
-      await SentenceActivityStore.setRoutineEnabled(
-          accountId, communityId(sentence), next);
-      if (mounted) toast(next ? '앵무새가 다시 말해줘요.' : '앵무새 루틴에서 뺐어요.');
-    } catch (_) {
-      if (mounted) toast(settingsSaveFailedMessage);
-    }
-  }
 
   Future<void> addMySentence() async {
     try {
@@ -1151,12 +1111,10 @@ class _SentenceCollectionPreviewState extends State<SentenceCollectionPreview>
                             sentence: sentence,
                             mine: sentence.authorId == accountId,
                             saved: isSaved(sentence),
-                            active: isParrotActive(sentence),
                             onLike: () => unawaited(
                                 setSharedLiked(sentence, !sentence.liked)
                                     .catchError((Object _) {})),
                             onSave: () => toggleSave(sentence),
-                            onParrot: () => toggleParrot(sentence),
                             onOpen: () => openCommunityDetails(sentence),
                           ),
                         )),
@@ -1368,10 +1326,8 @@ class _SentenceCard extends StatelessWidget {
     required this.sentence,
     required this.mine,
     required this.saved,
-    required this.active,
     required this.onLike,
     required this.onSave,
-    required this.onParrot,
     required this.onOpen,
   });
 
@@ -1380,10 +1336,8 @@ class _SentenceCard extends StatelessWidget {
   /// 보는 사람이 이 문장을 올린 사람인지. 주제 이름을 고를 때 쓴다(5차 337).
   final bool mine;
   final bool saved;
-  final bool active;
   final VoidCallback onLike;
   final VoidCallback onSave;
-  final VoidCallback onParrot;
   final VoidCallback onOpen;
 
   @override
@@ -1510,8 +1464,8 @@ class _SentenceCard extends StatelessWidget {
                                 color: sentence.liked
                                     ? context.collectionTokens.liked
                                     : null)),
-                        // 인기 문장은 두 수가 다 커진다. 좁은 폰에서 '앵무새에게 보내기'를
-                        // 카드 밖으로 밀지 않게 수만 줄인다(손님 눈 목록 26 고2, 12-25).
+                        // 인기 문장은 두 수가 다 커진다. 좁은 폰에서 책갈피를 카드
+                        // 밖으로 밀지 않게 수만 줄인다(손님 눈 목록 26 고2, 12-25).
                         Expanded(
                           child: Align(
                             alignment: Alignment.centerLeft,
@@ -1546,6 +1500,8 @@ class _SentenceCard extends StatelessWidget {
                             ),
                           ),
                         ),
+                        // 옆에 '앵무새에게 보내기'가 또 있었다. 저장하면 앵무새가
+                        // 말하므로 두 단추가 같은 일을 했다(군더더기 덜기, 12-29).
                         IconButton(
                             tooltip: saveToMineTooltip(saved: saved),
                             visualDensity: VisualDensity.compact,
@@ -1557,16 +1513,6 @@ class _SentenceCard extends StatelessWidget {
                                     ? Icons.bookmark_rounded
                                     : Icons.bookmark_border_rounded,
                                 color: saved ? colors.primary : null)),
-                        IconButton(
-                            tooltip: '앵무새에게 보내기',
-                            visualDensity: VisualDensity.compact,
-                            iconSize: 20,
-                            color: colors.onSurfaceVariant,
-                            onPressed: onParrot,
-                            icon: Icon(Icons.record_voice_over_rounded,
-                                color: active
-                                    ? context.collectionTokens.voiceActive
-                                    : null)),
                       ]),
                     ]),
               ),
@@ -1716,15 +1662,12 @@ class _MySentenceTile extends StatelessWidget {
         ..showSnackBar(SnackBar(content: Text(message)));
 
   Future<void> _toggleRoutine(BuildContext context) async {
-    final next = !activity.routineEnabled;
     try {
+      // 끈 문장에는 줄에 표시가 붙는다. 따로 말하지 않는다.
       await SentenceActivityStore.setRoutineEnabled(
-          accountId, sentence.id, next);
-      if (context.mounted) {
-        _toast(context, next ? '앵무새가 이 문장을 말해요.' : '앵무새 순서에서 뺐어요.');
-      }
+          accountId, sentence.id, !activity.routineEnabled);
     } catch (_) {
-      if (context.mounted) _toast(context, '루틴 설정을 저장하지 못했어요.');
+      if (context.mounted) _toast(context, settingsSaveFailedMessage);
     }
   }
 
@@ -1930,6 +1873,18 @@ class _MySentenceTile extends StatelessWidget {
                   ],
                 ),
               ),
+              // 앵무새를 끈 문장은 밀어 보기 전에는 알 수 없었다(12-29).
+              if (!activity.routineEnabled) ...[
+                Tooltip(
+                  message: sentenceParrotOffLabel,
+                  child: Icon(Icons.voice_over_off_rounded,
+                      key: const ValueKey('sentence-parrot-off-mark'),
+                      size: 16,
+                      semanticLabel: sentenceParrotOffLabel,
+                      color: colors.onSurfaceVariant),
+                ),
+                const SizedBox(width: 6),
+              ],
               // 상세에서 누르는 하트가 저장만 되고 어디에도 안 보였다. 눌러도
               // 달라지는 게 없어서 아무 일도 안 하는 단추처럼 보였다(5차).
               if (activity.liked) ...[
@@ -3190,7 +3145,7 @@ class _SentenceDetailSheetState extends State<_SentenceDetailSheet>
     } catch (_) {
       if (mounted) {
         setState(() => activity = before);
-        showNotice('루틴 설정을 저장하지 못했어요.');
+        showNotice(settingsSaveFailedMessage);
       }
     } finally {
       if (mounted) setState(() => changingRoutine = false);
@@ -3902,3 +3857,6 @@ class _HistoryLine extends StatelessWidget {
 
 /// 문장 상세의 스위치 이름. 켜 두면 홈 앵무새가 이 문장을 말한다.
 const String sentenceRoutineSwitchLabel = '앵무새가 말하기';
+
+/// 그 스위치를 끈 문장에 붙는 표시의 이름.
+const String sentenceParrotOffLabel = '앵무새가 말하지 않는 문장';

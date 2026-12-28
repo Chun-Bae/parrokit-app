@@ -19,7 +19,6 @@ class CollectionTokens extends ThemeExtension<CollectionTokens> {
     required this.tintLabel,
     required this.tintSurface,
     required this.liked,
-    required this.voiceActive,
     required this.goldBackground,
     required this.goldBorder,
   });
@@ -51,9 +50,6 @@ class CollectionTokens extends ThemeExtension<CollectionTokens> {
   /// 좋아요를 누른 하트.
   final Color liked;
 
-  /// 앵무새에게 보내기가 켜진 상태의 아이콘.
-  final Color voiceActive;
-
   /// 친밀도 최고 단계 카드의 배경 그라디언트.
   final List<Color> goldBackground;
 
@@ -70,7 +66,6 @@ class CollectionTokens extends ThemeExtension<CollectionTokens> {
     tintLabel: CollectionColors.packLabel,
     tintSurface: Color(0xFFFFFFFF),
     liked: CollectionColors.liked,
-    voiceActive: CollectionColors.voiceActive,
     goldBackground: CollectionColors.goldBackground,
     goldBorder: CollectionColors.goldBorder,
   );
@@ -85,7 +80,6 @@ class CollectionTokens extends ThemeExtension<CollectionTokens> {
     tintLabel: CollectionColors.packLabelDark,
     tintSurface: Color(0xFF2A3038),
     liked: CollectionColors.likedDark,
-    voiceActive: CollectionColors.voiceActiveDark,
     goldBackground: CollectionColors.goldBackgroundDark,
     goldBorder: CollectionColors.goldBorderDark,
   );
@@ -108,7 +102,6 @@ class CollectionTokens extends ThemeExtension<CollectionTokens> {
     Color? tintLabel,
     Color? tintSurface,
     Color? liked,
-    Color? voiceActive,
     List<Color>? goldBackground,
     List<Color>? goldBorder,
   }) =>
@@ -122,7 +115,6 @@ class CollectionTokens extends ThemeExtension<CollectionTokens> {
         tintLabel: tintLabel ?? this.tintLabel,
         tintSurface: tintSurface ?? this.tintSurface,
         liked: liked ?? this.liked,
-        voiceActive: voiceActive ?? this.voiceActive,
         goldBackground: goldBackground ?? this.goldBackground,
         goldBorder: goldBorder ?? this.goldBorder,
       );
@@ -140,7 +132,6 @@ class CollectionTokens extends ThemeExtension<CollectionTokens> {
       tintLabel: Color.lerp(tintLabel, other.tintLabel, t)!,
       tintSurface: Color.lerp(tintSurface, other.tintSurface, t)!,
       liked: Color.lerp(liked, other.liked, t)!,
-      voiceActive: Color.lerp(voiceActive, other.voiceActive, t)!,
       goldBackground: _lerpList(goldBackground, other.goldBackground, t),
       goldBorder: _lerpList(goldBorder, other.goldBorder, t),
     );

@@ -9,6 +9,7 @@ import 'package:parrokit/core/content/default_conversation_sentences.dart';
 import 'package:parrokit/core/content/my_sentence_store.dart';
 import 'package:parrokit/core/content/my_word_store.dart';
 import 'package:parrokit/core/content/sentence_activity_store.dart';
+import 'package:parrokit/core/content/sentence_share_text.dart';
 import 'package:parrokit/core/content/shared_sentence_repository.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/sentence_collection_preview.dart';
 import 'package:parrokit/features/collection/library/presentation/widgets/swipe_action_tile.dart';
@@ -216,55 +217,24 @@ void main() {
         findsWidgets);
   });
 
-  // 저장한 공유 문장의 앵무새 단추는 루틴을 껐다 켰다 한다. 켜진 것을 다시
-  // 켜면 '뺐어요'라고 하면서 실제로는 그대로 남는다(정리 잡 반복 767, 부정 빼기).
-  testWidgets('둘러보기 앵무새 단추는 저장한 문장의 루틴을 껐다 켠다', (tester) async {
+  // 카드에 책갈피와 '앵무새에게 보내기'가 따로 있었는데, 저장만 해도 앵무새가
+  // 말하므로 같은 일을 했다(군더더기 덜기, 12-29).
+  testWidgets('둘러보기에서 저장하면 앵무새도 그 문장을 말한다', (tester) async {
     await seedShared();
     await tester.pumpWidget(exploreApp());
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('Could I get this to go?'), 300,
         scrollable: find.byType(Scrollable).first);
+    expect(find.byTooltip('앵무새에게 보내기'), findsNothing);
     await tester.ensureVisible(find.byTooltip('내 문장에 저장').first);
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('내 문장에 저장').first);
     await tester.pumpAndSettle();
     final saved = (await MySentenceStore.findByText(
         'guest', '영어', 'Could I get this to go?'))!;
-    Future<bool> routine() async =>
-        (await SentenceActivityStore.load('guest', saved.id)).routineEnabled;
-    expect(await routine(), isTrue, reason: '저장하면 루틴에 들어간다');
-
-    await tester.tap(find.byTooltip('앵무새에게 보내기').first);
-    await tester.pumpAndSettle();
-    expect(await routine(), isFalse);
-    expect(find.text('앵무새 루틴에서 뺐어요.'), findsOneWidget);
-
-    await tester.pump(const Duration(seconds: 4));
-    await tester.tap(find.byTooltip('앵무새에게 보내기').first);
-    await tester.pumpAndSettle();
-    expect(await routine(), isTrue);
-  });
-
-  // 저장하지 않은 문장에서 앵무새를 누르면 먼저 내 문장에 저장하고 루틴을 켠다.
-  // 저장 여부를 뒤집으면 저장 없이 '다시 말해줘요'만 알린다(정리 잡 반복 769).
-  testWidgets('저장하지 않은 문장에 앵무새를 누르면 저장하고 루틴을 켠다', (tester) async {
-    await seedShared();
-    await tester.pumpWidget(exploreApp());
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Could I get this to go?'), 300,
-        scrollable: find.byType(Scrollable).first);
-    await tester.ensureVisible(find.byTooltip('앵무새에게 보내기').first);
-    await tester.pumpAndSettle();
-    expect(await MySentenceStore.load('guest'), isEmpty);
-
-    await tester.tap(find.byTooltip('앵무새에게 보내기').first);
-    await tester.pumpAndSettle();
-
-    final saved = (await MySentenceStore.findByText(
-        'guest', '영어', 'Could I get this to go?'))!;
     expect((await SentenceActivityStore.load('guest', saved.id)).routineEnabled,
         isTrue);
-    expect(find.text('앵무새에게 보냈어요.'), findsOneWidget);
+    expect(find.text(sentenceSavedToMineMessage), findsOneWidget);
   });
 
   // 상세에서 문장을 고친 결과(정리 잡 반복 780, 부정 빼기). 고치면 알리고 창을
@@ -1269,6 +1239,8 @@ void main() {
     // (군더더기 덜기, 12-28).
     final parrotCount = find.textContaining(RegExp(r'앵무새 \d+/\d+'));
     expect(parrotCount, findsNothing);
+    final offMark = find.byKey(const ValueKey('sentence-parrot-off-mark'));
+    expect(offMark, findsNothing);
 
     await tester.drag(find.text('Swipe me'), const Offset(-300, 0));
     await tester.pumpAndSettle();
@@ -1278,6 +1250,9 @@ void main() {
         isFalse);
     // 하나라도 끄면 몇 개가 켜져 있는지 보인다.
     expect(parrotCount, findsOneWidget);
+    // 어느 문장을 껐는지는 줄의 표시로 안다. 말로는 알리지 않는다.
+    expect(offMark, findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
 
     await tester.drag(find.text('Swipe me'), const Offset(-300, 0));
     await tester.pumpAndSettle();

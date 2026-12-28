@@ -66,12 +66,6 @@ abstract final class CollectionColors {
   /// 다크에서 좋아요 하트. 어두운 배경에서 더 밝게 떠야 한다.
   static const Color likedDark = Color(0xFFFF8FA1);
 
-  /// 앵무새에게 보내기가 켜진 상태의 아이콘.
-  static const Color voiceActive = Color(0xFF6D9890);
-
-  /// 다크에서 보내기 켜짐.
-  static const Color voiceActiveDark = Color(0xFF8FBDB3);
-
   // ── 친밀도 최고 단계 카드 ─────────────────────────────────────
 
   /// 최고 단계 카드의 연한 황금빛 배경 그라디언트.
