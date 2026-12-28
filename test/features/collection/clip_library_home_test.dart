@@ -25,6 +25,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:parrokit/features/collection/library/presentation/widgets/clip_storage_chip.dart';
 import 'package:parrokit/core/app/router/app_routes.dart';
 import 'package:parrokit/core/content/recent_clips_label.dart';
 import 'package:parrokit/core/domain/collection_clip/data/constants/clip_storage_constants.dart';
@@ -402,6 +403,14 @@ void main() {
 
       // 기기 클립뿐이면 위치 칩도, Drive 알림도, 최근 줄도 없다.
       expect(chip('이 기기에만'), findsNothing);
+      // 넷이 다 같은 자리라 줄마다 적지 않고 제목 옆에 한 번만 적는다(12-28).
+      expect(find.byType(ClipStorageChip), findsOneWidget);
+      expect(find.text('이 기기에만'), findsOneWidget);
+      expect(
+          (tester.getCenter(find.byType(ClipStorageChip)).dy -
+                  tester.getCenter(find.text('모든 클립')).dy)
+              .abs(),
+          lessThan(4));
       expect(
           find.byKey(const ValueKey('drive-migration-notice')), findsNothing);
       expect(find.text(recentClipsTitle), findsNothing);
@@ -632,6 +641,8 @@ void main() {
 
       expect(chip('이 기기에만'), findsOneWidget);
       expect(chip('Drive에 있음'), findsOneWidget);
+      // 자리가 섞였으면 줄마다 적는다.
+      expect(find.byType(ClipStorageChip), findsNWidgets(5));
       // 클립이 없는 자리(서버)는 칩으로 나오지 않는다.
       expect(chip('백업됨'), findsNothing);
 

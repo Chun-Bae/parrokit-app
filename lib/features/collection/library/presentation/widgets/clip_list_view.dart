@@ -1,9 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:parrokit/core/domain/collection_clip/data/constants/clip_storage_constants.dart';
 import 'package:parrokit/features/collection/library/presentation/widgets/clip_backup_action.dart';
-import 'storage_state_label.dart';
+import 'clip_storage_chip.dart';
 import 'package:parrokit/core/shared/theme/app_spacing.dart';
 import 'package:go_router/go_router.dart';
 import 'package:parrokit/data/local/app_database.dart' show Tag;
@@ -34,6 +33,7 @@ class ClipListView extends StatelessWidget {
     this.onToggleSelection,
     this.resolveThumb,
     this.showHeader = true,
+    this.showStorage = true,
     this.folderGoneWith,
     this.onAddClip,
   });
@@ -48,75 +48,16 @@ class ClipListView extends StatelessWidget {
   /// 위에 '클립' 제목을 붙일지. 새 클립 화면은 자기 제목이 있어 끈다.
   final bool showHeader;
 
+  /// 줄마다 어디에 있는 클립인지 붙일지. 다 같은 자리에 있으면 위 제목이 한 번만
+  /// 말하고 여기서는 끈다(12-28).
+  final bool showStorage;
+
   final List<ClipItem> items;
   final ValueChanged<ClipItem> onOpen;
   final bool selectionMode;
   final Set<int> selectedClipIds;
   final ValueChanged<ClipItem>? onToggleSelection;
   final ImageProvider<Object>? Function(ClipItem item)? resolveThumb;
-
-  /// 저장 상태. 위치 이름 대신 '이 기기에만 / 백업됨 / 서버에만'으로 적는다(5차).
-  Widget? _buildStorageChip(BuildContext context, ClipItem item) {
-    final storageMode = item.clip.storageMode;
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-
-    final label = storageStateLabel(storageMode, onDevice: item.onDevice);
-
-    if (label == null) return null;
-
-    final isCloud = storageMode == ClipStorageConstants.storageModeGoogleDrive;
-
-    final background = switch (storageMode) {
-      ClipStorageConstants.storageModeLocal =>
-        cs.secondaryContainer.withValues(alpha: 0.55),
-      ClipStorageConstants.storageModeServer =>
-        cs.tertiaryContainer.withValues(alpha: 0.55),
-      _ when isCloud => cs.primaryContainer.withValues(alpha: 0.55),
-      _ => cs.secondaryContainer.withValues(alpha: 0.55),
-    };
-
-    final foreground = switch (storageMode) {
-      ClipStorageConstants.storageModeLocal =>
-        cs.onSecondaryContainer.withValues(alpha: 0.9),
-      ClipStorageConstants.storageModeServer =>
-        cs.onTertiaryContainer.withValues(alpha: 0.9),
-      _ when isCloud => cs.onPrimaryContainer.withValues(alpha: 0.9),
-      _ => cs.onSecondaryContainer.withValues(alpha: 0.9),
-    };
-
-    // 글자만 든 네모였는데, 줄마다 떠 있어 눈에 거슬렸다. 아이콘을 붙이고
-    // 면을 낮춰 상태 표시로 읽히게 한다(5차 565, 사용자 요청).
-    final icon = switch (storageMode) {
-      ClipStorageConstants.storageModeLocal => Icons.phone_iphone_rounded,
-      ClipStorageConstants.storageModeServer =>
-        item.onDevice ? Icons.cloud_done_rounded : Icons.cloud_outlined,
-      _ when isCloud => Icons.cloud_rounded,
-      _ => Icons.phone_iphone_rounded,
-    };
-
-    return Container(
-      padding: const EdgeInsets.fromLTRB(6, 3, 8, 3),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(AppRadius.full),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 12, color: foreground),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: theme.textTheme.labelSmall?.copyWith(
-              fontWeight: FontWeight.w700,
-              color: foreground,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 
   Future<void> _refreshClipListAfterStorageChange(
     ClipProvider provider,
@@ -330,7 +271,10 @@ class ClipListView extends StatelessWidget {
             } else if (resolveThumb != null) {
               thumbProvider = resolveThumb!(item);
             }
-            final storageChip = _buildStorageChip(ctx, item);
+            final storageChip =
+                showStorage && ClipStorageChip.labelOf(item) != null
+                    ? ClipStorageChip(item)
+                    : null;
 
             // ⬇️ 여기서 아이템만 애니메이션 적용
             return _FadeSlideIn(

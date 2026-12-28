@@ -56,7 +56,7 @@ void main() {
     // 228부터 위치 이름이 아니라 상태로 적는다. 말이 한 곳(storageStateLabel)에
     // 모여 있어야 화면마다 어긋나지 않는다.
     for (final path in [
-      'lib/features/collection/library/presentation/widgets/clip_list_view.dart',
+      'lib/features/collection/library/presentation/widgets/clip_storage_chip.dart',
       'lib/features/collection/library/presentation/clip_library_home.dart',
     ]) {
       final code = _code(path);

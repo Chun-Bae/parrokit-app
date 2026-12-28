@@ -10,6 +10,7 @@
 // 데이터는 바꾸지 않는다. 예전 화면은 그대로 있고, 더보기 > 앱 >
 // "새 클립 화면"을 끄면 돌아간다(AppConfig.newClipLibrary).
 
+import 'package:parrokit/features/collection/library/presentation/widgets/clip_storage_chip.dart';
 import 'package:parrokit/core/shared/widgets/sound_cover.dart';
 import 'package:parrokit/core/content/typed_tags.dart';
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
@@ -529,6 +530,12 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
 
     final items = _filtered;
     final tags = _tagsHere;
+    // 다 같은 자리에 있으면 줄마다 '이 기기에만'이 되풀이됐다. 제목 옆에 한 번만
+    // 적는다. 거르는 칩도 자리가 섞였을 때만 나온다(12-28).
+    final storage = ClipStorageChip.sameFor(_clips) &&
+            ClipStorageChip.labelOf(_clips.first) != null
+        ? ClipStorageChip(_clips.first)
+        : null;
 
     final slivers = <Widget>[
       if (_openFolder != null) ...[
@@ -538,6 +545,7 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
         if (_openFolder!.totalCount > 0)
           SliverToBoxAdapter(
             child: _sectionTitle(context, '이 폴더의 클립',
+                chip: storage,
                 trailing: filteredCountLabel(
                     shown: items.length,
                     all: _openFolder!.directCount,
@@ -557,6 +565,7 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
             // 태그로 거르면 아래 목록은 줄어드는데 이 숫자는 전체를 세고
             // 있었다(5차 483). 단어 탭에서 고친 것과 같은 결함이다.
             child: _sectionTitle(context, '모든 클립',
+                chip: storage,
                 trailing: filteredCountLabel(
                     shown: items.length,
                     all: _clips.length,
@@ -609,6 +618,7 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
         ...ClipListView(
           items: items,
           showHeader: false,
+          showStorage: storage == null,
           folderGoneWith: _folderGoneWith,
           onOpen: (ci) => _openClip(ci.clip.id),
           // 폴더 안에서는 그 폴더가 골라진 채로 연다.
@@ -658,16 +668,23 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
   }
 
   Widget _sectionTitle(BuildContext context, String text,
-      {String? trailing, Widget? action}) {
+      {Widget? chip, String? trailing, Widget? action}) {
     final cs = Theme.of(context).colorScheme;
     return Padding(
       padding: EdgeInsets.fromLTRB(20, action == null ? 18 : 8, 12, 10),
       child: Row(
         children: [
           Expanded(
-            child: Text(text,
-                style: context.texts.titleMedium.copyWith(
-                    color: cs.onSurface, fontWeight: FontWeight.w700)),
+            child: Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(text,
+                    style: context.texts.titleMedium.copyWith(
+                        color: cs.onSurface, fontWeight: FontWeight.w700)),
+                if (chip != null) chip,
+              ],
+            ),
           ),
           if (trailing != null)
             Padding(
