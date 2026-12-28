@@ -90,7 +90,7 @@ class _StorageCacheManagementScreenState
       AppLogger.e('기기 보관 목록 불러오기 실패', error: e, stackTrace: stack);
       if (!mounted) return;
       setState(() {
-        _error = '목록을 불러오지 못했어요. 아래로 당겨 다시 해 주세요.';
+        _error = '목록을 불러오지 못했어요.';
         _isLoading = false;
         _isRefreshing = false;
       });
@@ -414,11 +414,24 @@ class _StorageCacheManagementScreenState
                 )
               else if (_error != null)
                 CardContainer(
-                  child: Text(
-                    _error!,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: cs.error,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _error!,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: cs.error,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      // 전에는 "아래로 당겨 다시 해 주세요"라고 손짓을 글로
+                      // 시켰다(12-28). 당겨도 된다.
+                      FilledButton.tonal(
+                        key: const ValueKey('cached-retry'),
+                        onPressed: () => _load(),
+                        child: const Text('다시 불러오기'),
+                      ),
+                    ],
                   ),
                 )
               else if (_items.isEmpty && (_notKept.isNotEmpty || _wasKeeping))

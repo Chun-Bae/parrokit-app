@@ -187,7 +187,8 @@ void main() {
     testWidgets('못 읽으면 사람 말로 알리고 빈 안내는 띄우지 않는다', (tester) async {
       clips.loadFails = true;
       await open(tester);
-      expect(find.text('목록을 불러오지 못했어요. 아래로 당겨 다시 해 주세요.'), findsOneWidget);
+      expect(find.text('목록을 불러오지 못했어요.'), findsOneWidget);
+      expect(find.text('다시 불러오기'), findsOneWidget);
       expect(find.text(cachedEmptyTitle), findsNothing);
       expect(find.textContaining('DB를 못 읽었다'), findsNothing);
     });

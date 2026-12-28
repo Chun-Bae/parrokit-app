@@ -1,8 +1,8 @@
 // 받아 둔 영상 화면의 당겨서 다시 읽기·썸네일·모르는 저장 자리(정리 잡 반복 531).
 //
 // 목록·지우기는 `storage_cache_management_screen_test`가 본다. 남은 것:
-// - 못 읽었을 때 '아래로 당겨 다시 해 주세요'라고 하니, 당기면 정말 다시
-//   읽어 목록을 보인다(당겨도 아무 일 없으면 안내가 거짓말이 된다)
+// - 못 읽었을 때 '다시 불러오기' 단추를 누르거나 당기면 정말 다시 읽어 목록을
+//   보인다. 전에는 "아래로 당겨 다시 해 주세요"라고 손짓을 글로 시켰다(12-28)
 // - 썸네일이 있으면 그 그림, 없으면 재생 그림
 // - 서버·Drive가 아닌 자리는 '원격'으로 적는다
 //
@@ -133,7 +133,8 @@ void main() {
   testWidgets('못 읽었으면 당겨서 다시 읽고, 그러면 목록이 나온다', (tester) async {
     clips.loadFails = true;
     await open(tester);
-    expect(find.textContaining('아래로 당겨 다시 해 주세요'), findsOneWidget);
+    expect(find.text('목록을 불러오지 못했어요.'), findsOneWidget);
+    expect(find.textContaining('당겨'), findsNothing);
 
     clips
       ..loadFails = false
@@ -141,7 +142,32 @@ void main() {
     await pull(tester);
     expect(clips.calls.where((c) => c == 'fetch'), hasLength(2));
     expect(find.text('여행 영상'), findsOneWidget);
-    expect(find.textContaining('아래로 당겨 다시 해 주세요'), findsNothing);
+    expect(find.text('목록을 불러오지 못했어요.'), findsNothing);
+  });
+
+  testWidgets('못 읽었으면 단추로 다시 읽고, 그러면 목록이 나온다', (tester) async {
+    clips.loadFails = true;
+    await open(tester);
+
+    clips
+      ..loadFails = false
+      ..items = [_item(1, '여행 영상')];
+    await tester.tap(find.byKey(const ValueKey('cached-retry')));
+    await tester.pumpAndSettle();
+    expect(clips.calls.where((c) => c == 'fetch'), hasLength(2));
+    expect(find.text('여행 영상'), findsOneWidget);
+    expect(find.text('목록을 불러오지 못했어요.'), findsNothing);
+    expect(find.byKey(const ValueKey('cached-retry')), findsNothing);
+  });
+
+  testWidgets('다시 읽어도 못 읽으면 단추가 그대로 있다', (tester) async {
+    clips.loadFails = true;
+    await open(tester);
+    await tester.tap(find.byKey(const ValueKey('cached-retry')));
+    await tester.pumpAndSettle();
+    expect(clips.calls.where((c) => c == 'fetch'), hasLength(2));
+    expect(find.text('목록을 불러오지 못했어요.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('cached-retry')), findsOneWidget);
   });
 
   testWidgets('목록이 있어도 당기면 다시 읽는다', (tester) async {
