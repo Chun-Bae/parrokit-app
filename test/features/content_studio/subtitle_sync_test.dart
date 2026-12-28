@@ -124,14 +124,17 @@ void main() {
       result = null;
     });
 
-    Future<void> open(WidgetTester tester, {int toClipMs = 0}) async {
+    Future<void> open(WidgetTester tester,
+        {int toClipMs = 0, int? take}) async {
       await tester.pumpWidget(MaterialApp(
         theme: AppTheme.light,
         home: Builder(
           builder: (context) => TextButton(
             onPressed: () async => result = await openSubtitleSync(context,
                 player: player,
-                lines: readSubtitle(_english),
+                lines: take == null
+                    ? readSubtitle(_english)
+                    : readSubtitle(_english).take(take).toList(),
                 toClipMs: toClipMs,
                 lengthMs: 10000),
             child: const Text('열기'),
@@ -206,6 +209,20 @@ void main() {
       await use(tester);
       expect(result, isNull);
       expect(find.text(subtitleSyncTitle), findsOneWidget);
+    });
+
+    // 세 줄짜리 자막에도 찾는 칸이 있었다. 몇 줄이면 한눈에 다 보인다
+    // (에뮬레이터, 12-28).
+    testWidgets('줄이 몇 없으면 찾는 칸을 두지 않는다', (tester) async {
+      await open(tester, take: 3);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('말이 시작될 때 멈추고 그 줄을 누르세요.'), findsOneWidget);
+      expect(find.byKey(const ValueKey('subtitle-sync-use')), findsOneWidget);
+    });
+
+    testWidgets('줄이 많으면 찾는 칸이 있다', (tester) async {
+      await open(tester);
+      expect(find.byType(TextField), findsOneWidget);
     });
 
     testWidgets('찾는 말이 없으면 알리고, 지우면 다 나온다', (tester) async {

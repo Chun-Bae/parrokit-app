@@ -406,6 +406,11 @@ class _SubtitleSyncScreenState extends State<SubtitleSyncScreen> {
     );
   }
 
+  /// 줄이 이보다 많을 때만 찾는 칸을 둔다. 몇 줄이면 한눈에 다 보인다. 전에는
+  /// 세 줄짜리 자막에도 찾는 칸이 있었다(에뮬레이터, 12-28). 문장 공유 창과
+  /// 같은 수다.
+  static const _manyLines = 8;
+
   Widget _searchField(TextTheme texts, {required bool guide}) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
         child: Column(
@@ -417,26 +422,27 @@ class _SubtitleSyncScreenState extends State<SubtitleSyncScreen> {
                 child:
                     Text('말이 시작될 때 멈추고 그 줄을 누르세요.', style: texts.labelMedium),
               ),
-            TextField(
-              controller: _query,
-              onChanged: _search,
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                isDense: true,
-                hintText: '말이나 시각으로 찾기',
-                prefixIcon: const Icon(Icons.search_rounded),
-                suffixIcon: _query.text.isEmpty
-                    ? null
-                    : IconButton(
-                        tooltip: '지우기',
-                        onPressed: () {
-                          _query.clear();
-                          _search('');
-                        },
-                        icon: const Icon(Icons.close_rounded),
-                      ),
+            if (widget.lines.length > _manyLines)
+              TextField(
+                controller: _query,
+                onChanged: _search,
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: '말이나 시각으로 찾기',
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  suffixIcon: _query.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: '지우기',
+                          onPressed: () {
+                            _query.clear();
+                            _search('');
+                          },
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                ),
               ),
-            ),
           ],
         ),
       );
