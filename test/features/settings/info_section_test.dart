@@ -1,8 +1,7 @@
 // 더보기 '정보' 칸(정리 잡 반복 492).
 //
-// 앱 정보 줄의 판·빌드 번호와 '이용 안내'가 테스트에 없었다(25줄 중 24줄 안 돎).
-// 판 번호는 테스터가 어느 빌드를 쓰는지 알려 주는 유일한 자리다. 이용 안내는
-// 처음 한 번 저절로 뜬 뒤에도 여기서는 언제든 다시 열려야 한다.
+// 앱 정보 줄의 판·빌드 번호가 테스트에 없었다(25줄 중 24줄 안 돎). 판 번호는
+// 테스터가 어느 빌드를 쓰는지 알려 주는 유일한 자리다.
 // (개인정보 처리방침·약관은 웹 보기 화면이 플랫폼 WebView를 만들어 여기서 열지 않는다.)
 //
 // 실행: flutter test test/features/settings/info_section_test.dart
@@ -10,7 +9,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
-import 'package:parrokit/core/shared/widgets/tip_dialog.dart';
 import 'package:parrokit/features/settings/more/presentation/sections/info_section.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -40,16 +38,11 @@ void main() {
     expect(find.text('2.0.0 (134)'), findsOneWidget);
   });
 
-  testWidgets('이용 안내는 이미 한 번 본 뒤에도 누르면 다시 열린다', (tester) async {
-    // 처음 한 번 저절로 보여 준 것으로 만든다(그 표시가 기기에 있다).
-    SharedPreferences.setMockInitialValues({'tip_dialog_auto_shown_v1': true});
-    expect(await shouldShowTip(), isFalse);
+  // 도움말로 가는 줄이 둘이었다. 사이트를 여는 것만 남겼다(사용자 요청 12-28).
+  testWidgets('도움말로 가는 줄은 하나다', (tester) async {
     await open(tester);
-
-    await tester.tap(find.text('이용 안내'));
-    await tester.pumpAndSettle();
-    expect(find.byType(Dialog), findsOneWidget);
-    expect(find.text('확인'), findsOneWidget);
+    expect(find.text('이용 안내'), findsNothing);
+    expect(find.text('자주 묻는 질문·문의'), findsOneWidget);
   });
 
   // 앱 어디에도 오픈소스 라이선스를 보는 곳이 없었다(안드로이드 점검 140).

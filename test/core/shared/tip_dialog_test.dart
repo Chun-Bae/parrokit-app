@@ -3,17 +3,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/shared/widgets/tip_dialog.dart';
 import 'package:parrokit/features/content-studio/captioning/data/constants/edit_strings.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 Widget app() => MaterialApp(
       home: Builder(
         builder: (context) => TextButton(
-          onPressed: () => showTipDialog(context, force: true),
+          onPressed: () => showTipDialog(context),
           child: const Text('열기'),
         ),
       ),
     );
 
 void main() {
+  // 처음 켠 폰. 이 창은 설치 뒤 한 번만 뜬다.
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
   testWidgets('이용 안내는 서버 저장이 생긴 지금에 맞는 백업 안내를 한다', (tester) async {
     await tester.pumpWidget(app());
     await tester.tap(find.text('열기'));

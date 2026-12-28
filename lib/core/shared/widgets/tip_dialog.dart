@@ -30,13 +30,10 @@ Future<void> _markTipShown() async {
 
 /// 이용 안내 다이얼로그를 표시합니다.
 ///
-/// 자동 호출은 설치 뒤 처음 한 번만 보여준다. [force]가 true면(더보기 >
-/// 도움말) 언제든 보여준다.
-Future<void> showTipDialog(BuildContext context, {bool force = false}) async {
-  if (!force) {
-    if (!await shouldShowTip()) return;
-    await _markTipShown();
-  }
+/// 설치 뒤 처음 한 번만 보여준다.
+Future<void> showTipDialog(BuildContext context) async {
+  if (!await shouldShowTip()) return;
+  await _markTipShown();
   if (!context.mounted) return;
 
   await showDialog<void>(

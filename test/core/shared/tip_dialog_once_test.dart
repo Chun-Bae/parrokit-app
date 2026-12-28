@@ -2,8 +2,7 @@
 //
 // 안내 글은 `tip_dialog_test`가 본다. 남은 것: 홈이 부르는 자동 열기는 설치 뒤
 // 처음 한 번만 띄우고 그 사실을 적는다. 전에는 '오늘 하루 보지 않기'를 누르기
-// 전까지 홈 탭에 올 때마다 떠서 화면을 막았다. 더보기 '이용 안내'(force)는
-// 언제든 띄우고, 자동 열기 기록을 건드리지 않는다. '확인'으로 닫힌다.
+// 전까지 홈 탭에 올 때마다 떠서 화면을 막았다. '확인'으로 닫힌다.
 //
 // 실행: flutter test test/core/shared/tip_dialog_once_test.dart
 import 'package:flutter/material.dart';
@@ -14,11 +13,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  Future<void> open(WidgetTester tester, {bool force = false}) async {
+  Future<void> open(WidgetTester tester) async {
     await tester.pumpWidget(MaterialApp(
       home: Builder(
         builder: (context) => TextButton(
-          onPressed: () => showTipDialog(context, force: force),
+          onPressed: () => showTipDialog(context),
           child: const Text('열기'),
         ),
       ),
@@ -49,22 +48,8 @@ void main() {
     expect(dialog(), findsNothing, reason: '두 번째부터는 저절로 안 뜬다');
   });
 
-  testWidgets('더보기에서 열면 이미 봤어도 띄운다', (tester) async {
-    await open(tester);
-    await close(tester);
-    await open(tester, force: true);
-    expect(dialog(), findsOneWidget);
-  });
-
-  testWidgets('더보기에서 열어도 자동 열기 기록은 건드리지 않는다', (tester) async {
-    await open(tester, force: true);
-    await close(tester);
-    expect(await tester.runAsync(shouldShowTip), isTrue,
-        reason: '홈의 첫 안내는 그대로 한 번 뜬다');
-  });
-
   testWidgets('창 바깥을 눌러도 닫힌다', (tester) async {
-    await open(tester, force: true);
+    await open(tester);
     await tester.tapAt(const Offset(5, 5));
     await tester.pumpAndSettle();
     expect(dialog(), findsNothing);

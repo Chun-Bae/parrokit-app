@@ -10,7 +10,6 @@ import 'package:flutter/material.dart';
 import 'package:parrokit/core/app/navigation/push_screen.dart';
 import 'package:parrokit/core/shared/legal_links.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:parrokit/core/shared/widgets/tip_dialog.dart';
 
 import '../widgets/nav_tile.dart';
 import '../web_document_screen.dart';
@@ -75,13 +74,9 @@ class _InfoSectionState extends State<InfoSection> {
               ],
             ),
           ),
-          NavTile(
-            icon: Icons.help_outline,
-            // '도움말'이라는 이름에 견주면 내용이 안내 세 가지뿐이라, 사용법
-            // 도움말을 기대하고 누르면 어긋났다. 창 제목과 같은 말로 둔다(5차).
-            title: '이용 안내',
-            onTap: () => showTipDialog(context, force: true),
-          ),
+          // 여기 처음 켤 때 뜨는 안내 창을 다시 여는 '이용 안내' 줄이 있었다. 아래
+          // 줄이 도움말 사이트를 열어 도움말로 가는 길이 둘이라 뺐다(사용자 요청
+          // 12-28).
           NavTile(
             // 앱 어디에도 물어볼 곳이 없었다. 정지된 계정 안내는 '문의해 주세요'라고
             // 하는데 문의할 길이 없었다(안드로이드 점검 12-23).
