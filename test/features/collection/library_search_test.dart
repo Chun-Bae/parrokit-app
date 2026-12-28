@@ -276,7 +276,8 @@ void main() {
 
     testWidgets('치면 종류별로 결과가 나오고, 없으면 안내한다', (tester) async {
       await open(tester);
-      expect(find.text('내 문장·메모·단어와 클립의 제목·폴더·태그·자막에서 찾아요.'), findsOneWidget);
+      // 찾는 범위는 못 찾았을 때만 적는다(12-29).
+      expect(find.textContaining('에서 찾아요'), findsNothing);
 
       await tester.enterText(
           find.byKey(const ValueKey('library-search-field')), 'meet');

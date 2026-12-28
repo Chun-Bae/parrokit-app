@@ -24,7 +24,7 @@ import 'widgets/word_collection_preview.dart';
 
 /// 검색이 어디를 뒤지는지(5차 485).
 ///
-/// 빈 칸일 때만 적고 있었다. 결과가 하나도 없을 때는 '검색 결과가 없어요.'
+/// 전에는 빈 칸일 때만 적고 있었다. 결과가 하나도 없을 때는 '검색 결과가 없어요.'
 /// 한 줄뿐이라, 무엇을 더 해 볼지도 어디까지 찾은 것인지도 알 수 없었다.
 /// 커뮤니티 글은 여기서 찾지 않는데 그것도 알 길이 없었다.
 const String librarySearchScopeHint = '내 문장·메모·단어와 클립의 제목·폴더·태그·자막에서 찾아요.';
@@ -551,7 +551,9 @@ class _LibrarySearchSheetState extends State<LibrarySearchSheet> {
           child: Padding(
               padding: EdgeInsets.all(24), child: CircularProgressIndicator()));
     } else if (query.trim().isEmpty) {
-      body = Text(librarySearchScopeHint, style: muted);
+      // 무엇을 찾는지는 칸 안에 적혀 있다. 자세한 범위는 못 찾았을 때만
+      // 적는다(12-29).
+      body = const SizedBox.shrink();
     } else if (results.isEmpty) {
       // 한 줄만 적어 두면 무엇을 더 해 볼지 알 수 없었다. 다른 빈 화면처럼
       // 할 일과 찾는 범위를 함께 적는다(5차 485).
