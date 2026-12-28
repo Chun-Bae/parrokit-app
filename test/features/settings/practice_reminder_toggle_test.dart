@@ -138,8 +138,7 @@ void main() {
       expect(switchOn(tester), isTrue);
 
       final settings = await PracticeReminder.load();
-      expect(find.text('${settings.whenLabel} ${settings.pick.hint}'),
-          findsOneWidget);
+      expect(find.text(settings.whenLabel), findsOneWidget);
     });
 
     // 로그인 안 했으면 손님(`guest`) 문장을 알림에 싣는다. 계정을 잘못 고르면
@@ -310,14 +309,14 @@ void main() {
   });
 
   // 앱에서는 켜 뒀는데 휴대폰에서 알림이 꺼져 있으면(설정에서 끔, 백업으로 새
-  // 폰에 옮겨 옴) 알림이 영영 안 온다. 전에는 '오전 8:00에 … 알려 줘요'라고만
+  // 폰에 옮겨 옴) 알림이 영영 안 온다. 전에는 언제 오는지만
   // 했다(안드로이드 점검 192번).
   group('켜 뒀는데 휴대폰 알림이 꺼져 있으면', () {
     testWidgets('줄에 오지 않는다고 적고, 켜고 돌아오면 다시 언제 오는지 적는다', (tester) async {
       phoneEnabled = false;
       await open(tester, enabled: true);
       final settings = await PracticeReminder.load();
-      final when = find.text('${settings.whenLabel} ${settings.pick.hint}');
+      final when = find.text(settings.whenLabel);
       expect(find.text(reminderBlockedHint), findsOneWidget);
       expect(when, findsNothing);
       expect(switchOn(tester), isTrue, reason: '적어 둔 설정은 그대로다');

@@ -122,19 +122,18 @@ class PracticeReminder {
 /// 어떤 문장을 어떤 차례로 알릴지.
 enum ReminderPick {
   /// 저장한 차례대로 하나씩.
-  inOrder('in_order', '저장한 순서대로', '저장한 차례대로 하나씩 알려 줘요'),
+  inOrder('in_order', '저장한 순서대로'),
 
   /// 섞어서. 예약할 때 한 번 섞고 그 차례를 쓴다.
-  random('random', '랜덤', '문장을 섞어서 번갈아 알려 줘요'),
+  random('random', '랜덤'),
 
   /// 따라 말한 횟수가 적은 문장부터.
-  leastPracticed('least_practiced', '덜 익숙한 순', '따라 말한 횟수가 적은 문장부터 알려 줘요');
+  leastPracticed('least_practiced', '덜 익숙한 순');
 
-  const ReminderPick(this.key, this.label, this.hint);
+  const ReminderPick(this.key, this.label);
 
   final String key;
   final String label;
-  final String hint;
 }
 
 ReminderPick reminderPickFromKey(String? key) {
@@ -239,7 +238,7 @@ class PracticeReminderSettings {
         endMinute: endMinute ?? this.endMinute,
       );
 
-  /// 언제 받는지 한 줄로. '오후 8:00에' 또는 '오전 9:00~오후 10:00, 2시간마다'.
+  /// 언제 받는지 한 줄로. '매일 오후 8:00' 또는 '오전 9:00~오후 10:00, 2시간마다'.
   String get whenLabel => whenLabelFor(use24: false);
 
   /// '오후 8:00'처럼 보여 준다.
@@ -252,7 +251,7 @@ class PracticeReminderSettings {
   String whenLabelFor({required bool use24}) => repeats && endsAfterStart
       ? '${labelFor(use24: use24)}~${endLabelFor(use24: use24)}, '
           '${reminderIntervalLabel(intervalMinutes)}'
-      : '${labelFor(use24: use24)}에';
+      : '매일 ${labelFor(use24: use24)}';
 
   String labelFor({required bool use24}) =>
       reminderTimeLabel(hour, minute, use24: use24);

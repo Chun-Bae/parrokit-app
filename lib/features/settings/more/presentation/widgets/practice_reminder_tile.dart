@@ -215,7 +215,10 @@ class _PracticeReminderTileState extends State<PracticeReminderTile>
         : blocked
             ? reminderBlockedHint
             : settings.enabled
-                ? '${settings.whenLabelFor(use24: MediaQuery.alwaysUse24HourFormatOf(context))} ${_words ? reminderWordsHint : settings.pick.hint}'
+                // 언제 오는지만 적는다. 어떤 문장을 어떤 차례로 알리는지까지
+                // 적으니 두 줄이 됐고, 그것은 창 안의 칸에 있다(12-29).
+                ? settings.whenLabelFor(
+                    use24: MediaQuery.alwaysUse24HourFormatOf(context))
                 : null;
     // 같은 '앱' 칸의 테마·새 클립 화면 줄과 똑같이 그린다. 예전에는 이 줄만
     // ListTile이라 아이콘과 글자가 오른쪽으로 더 들어가 있었다(5차).
@@ -317,7 +320,7 @@ class _PracticeReminderSheetState extends State<PracticeReminderSheet>
     with WidgetsBindingObserver, _PhoneNotificationCheck {
   Set<String> _chosen = const {};
 
-  /// 고른 끝 시각을 못 쓸 때 설명 줄에 대신 띄우는 말. 알림 막대는 이 창 뒤에
+  /// 고른 끝 시각을 못 쓸 때 스위치 아래에 띄우는 말. 알림 막대는 이 창 뒤에
   /// 가려서 안 보인다.
   String? _endProblem;
 
@@ -496,10 +499,12 @@ class _PracticeReminderSheetState extends State<PracticeReminderSheet>
               ])
             // 꺼져 있을 때는 '켜면 정한 때에 따라 말할 문장을 알려 줘요'라고
             // 적었다. 이름과 아래 네 칸이 하는 말이라 뺐다(군더더기 덜기, 12-28).
-            else if (settings.enabled)
+            // 켜져 있을 때의 '오전 9:00~오후 10:00, 3시간마다 …'도 아래 칸을
+            // 그대로 옮긴 말이라 뺐다(12-29). 단어만 모으는 사람에게는 무엇을
+            // 알리는지 적은 칸이 없어 한 줄을 둔다.
+            else if (settings.enabled && (_endProblem != null || _words))
               Text(
-                _endProblem ??
-                    '${settings.whenLabelFor(use24: MediaQuery.alwaysUse24HourFormatOf(context))} ${_words ? reminderWordsHint : settings.pick.hint}',
+                _endProblem ?? reminderWordsHint,
                 style: context.texts.bodySmall.copyWith(
                     color:
                         _endProblem != null ? cs.error : cs.onSurfaceVariant),

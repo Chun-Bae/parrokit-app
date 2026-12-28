@@ -422,7 +422,7 @@ void main() {
 
     test('언제 받는지 한 줄로 말한다', () {
       const once = PracticeReminderSettings(enabled: true, hour: 20, minute: 0);
-      expect(once.whenLabel, '오후 8:00에');
+      expect(once.whenLabel, '매일 오후 8:00');
       expect(
           once.copyWith(hour: 9, intervalMinutes: 120, endHour: 22).whenLabel,
           '오전 9:00~오후 10:00, 2시간마다');
@@ -434,7 +434,7 @@ void main() {
       expect(reminderTimeLabel(0, 5, use24: true), '00:05');
       expect(reminderTimeLabel(9, 30, use24: true), '09:30');
       expect(reminderTimeLabel(12, 0, use24: true), '12:00');
-      expect(once.whenLabelFor(use24: true), '20:00에');
+      expect(once.whenLabelFor(use24: true), '매일 20:00');
       expect(
           once
               .copyWith(hour: 9, intervalMinutes: 120, endHour: 22)
@@ -456,7 +456,7 @@ void main() {
       const late = PracticeReminderSettings(
           enabled: true, hour: 22, minute: 48, intervalMinutes: 60);
       expect(late.endsAfterStart, isFalse);
-      expect(late.whenLabel, '오후 10:48에');
+      expect(late.whenLabel, '매일 오후 10:48');
       expect(late.withRoomToRepeat.whenLabel, '오후 10:48~오후 11:59, 1시간마다');
 
       // 자리가 있거나 하루 한 번이면 고른 대로 둔다.

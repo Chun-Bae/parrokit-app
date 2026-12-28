@@ -115,11 +115,13 @@ void main() {
       .evaluate()
       .isNotEmpty;
 
-  testWidgets('켜져 있으면 지금 설정을 보여 준다', (tester) async {
+  // 전에는 스위치 아래에 '매일 오후 8:00에 저장한 차례대로 …'라고 아래 칸을
+  // 그대로 옮긴 줄이 있었다(12-29).
+  testWidgets('켜져 있으면 지금 설정을 칸에만 보여 준다', (tester) async {
     await open(tester);
     final settings = await saved();
-    expect(find.text('${settings.whenLabel} ${settings.pick.hint}'),
-        findsOneWidget);
+    expect(find.textContaining(settings.whenLabel), findsNothing);
+    expect(find.text(settings.label), findsOneWidget);
     expect(find.text('받는 시각'), findsOneWidget);
     expect(find.text('하루 한 번'), findsOneWidget);
     expect(find.text('내 문장 전부'), findsOneWidget);
@@ -138,7 +140,7 @@ void main() {
 
     expect(scheduled, isNotEmpty);
     expect(scheduled, everyElement(contains('오늘 단어 복습')));
-    expect(find.textContaining(reminderWordsHint), findsOneWidget);
+    expect(find.text(reminderWordsHint), findsOneWidget);
     expect(find.text('어떤 문장'), findsNothing);
     expect(find.text('어떤 차례로'), findsNothing);
     expect(find.text('얼마나 자주'), findsOneWidget);
@@ -150,10 +152,8 @@ void main() {
     addTearDown(tester.platformDispatcher.clearAlwaysUse24HourTestValue);
     await open(tester);
     final settings = await saved();
-    final when = settings.whenLabelFor(use24: true);
-    expect(when, isNot(contains('오후')));
-    expect(when, isNot(contains('오전')));
-    expect(find.text('$when ${settings.pick.hint}'), findsOneWidget);
+    expect(find.textContaining('오후'), findsNothing);
+    expect(find.textContaining('오전'), findsNothing);
     expect(
         tester
             .widget<Text>(find.descendant(
@@ -164,7 +164,7 @@ void main() {
   });
 
   group('어떤 차례로', () {
-    testWidgets('바꾸면 기기에 적고, 알림을 지우고 다시 깔고, 요약을 고친다', (tester) async {
+    testWidgets('바꾸면 기기에 적고, 알림을 지우고 다시 깔고, 칸의 값을 고친다', (tester) async {
       await open(tester);
       await choose(tester, 'practice-reminder-pick', ReminderPick.random.label);
 
@@ -172,7 +172,8 @@ void main() {
       expect(count('zonedSchedule'), greaterThan(0));
       expect(
           plugin.indexOf('cancel'), lessThan(plugin.indexOf('zonedSchedule')));
-      expect(find.textContaining(ReminderPick.random.hint), findsOneWidget);
+      expect(find.text(ReminderPick.random.label), findsOneWidget);
+      expect(find.text(ReminderPick.inOrder.label), findsNothing);
     });
 
     testWidgets('지금 값을 다시 고르면 아무 일도 없다', (tester) async {
@@ -208,7 +209,8 @@ void main() {
       expect(find.text('받는 시각'), findsNothing);
       expect(
           find.byKey(const ValueKey('practice-reminder-end')), findsOneWidget);
-      expect(find.textContaining(settings.whenLabel), findsOneWidget);
+      expect(find.text(settings.label), findsOneWidget);
+      expect(find.text(settings.endLabel), findsOneWidget);
     });
 
     testWidgets('지금 값을 다시 고르면 아무 일도 없다', (tester) async {
@@ -262,7 +264,7 @@ void main() {
       expect(after.hour, (before.hour + 1) % 24);
       expect(after.minute, before.minute);
       expect(count('zonedSchedule'), greaterThan(0));
-      expect(find.textContaining(after.whenLabel), findsOneWidget);
+      expect(find.text(after.label), findsOneWidget);
     });
 
     testWidgets('취소하면 아무것도 바꾸지 않는다', (tester) async {
