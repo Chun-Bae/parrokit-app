@@ -256,7 +256,7 @@ void main() {
         ..commentsFailure = Exception('unavailable')
         ..comments = [];
       await open(tester);
-      expect(find.textContaining('첫 댓글을 남겨 보세요'), findsNothing);
+      expect(find.text('댓글 0'), findsNothing);
       expect(find.text(loadFailedMessage), findsOneWidget);
 
       repo.commentsFailure = null;
@@ -264,7 +264,18 @@ void main() {
       await tester.tap(find.text('다시 불러오기'));
       await tester.pumpAndSettle();
       expect(find.text(loadFailedMessage), findsNothing);
-      expect(find.textContaining('첫 댓글을 남겨 보세요'), findsOneWidget);
+      expect(find.text('댓글 0'), findsOneWidget);
+    });
+
+    // 전에는 '첫 댓글을 남겨 보세요'와 '댓글 쓰기' 단추가 있었다. 위 '댓글 0'과
+    // 아래 입력칸이 같은 말을 하고, 단추는 그 입력칸을 눌러 줄 뿐이었다(12-28).
+    testWidgets('댓글이 없으면 개수와 입력칸만 있다', (tester) async {
+      repo.comments = [];
+      await open(tester);
+      expect(find.text('댓글 0'), findsOneWidget);
+      expect(find.textContaining('첫 댓글'), findsNothing);
+      expect(find.text('댓글 쓰기'), findsNothing);
+      expect(inputHint(tester), '댓글을 남겨 보세요');
     });
 
     testWidgets('끊겨서 못 연 글은 지워졌다고 하지 않고, 다시 부르면 열린다', (tester) async {

@@ -8,9 +8,6 @@
 /// 머리말. 질문에 바로 달린 답변 수만 센다(답글은 각 답변 아래 붙는다).
 String questionAnswerCountLabel(int answerCount) => '답변 $answerCount';
 
-/// 아직 아무도 답하지 않았을 때.
-const String questionNoAnswersMessage = '아직 답변이 없어요.\n첫 답변을 남겨 주세요.';
-
 /// 차단한 사람의 답변 자리.
 const String questionBlockedAnswerMessage = '차단한 사람의 답변이에요.';
 

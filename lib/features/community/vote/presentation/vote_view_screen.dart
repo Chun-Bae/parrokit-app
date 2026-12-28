@@ -223,20 +223,10 @@ class _VoteViewScreenState extends State<VoteViewScreen>
                     ),
                   ),
 
-                  // List of comments
+                  // List of comments. 없으면 아무것도 그리지 않는다 - 위 '댓글 0'과
+                  // 아래 입력칸이 '첫 댓글을 남겨 보세요.'와 같은 말을 한다(12-28).
                   if (provider.commentsFailedIn(widget.voteId))
                     CommentsLoadFailed(postId: widget.voteId)
-                  else if (provider.commentsOf(widget.voteId).isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 40.0),
-                      child: Center(
-                        child: Text(
-                          '첫 댓글을 남겨 보세요.',
-                          style: context.texts.bodyMedium
-                              .copyWith(color: colorScheme.onSurfaceVariant),
-                        ),
-                      ),
-                    )
                   else
                     ..._buildStructuredComments(
                         provider.commentsOf(widget.voteId), voteItem.authorId),

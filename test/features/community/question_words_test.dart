@@ -27,7 +27,6 @@ void main() {
 
   test('안내 글이 앱 말투다', () {
     for (final message in [
-      questionNoAnswersMessage,
       questionBlockedAnswerMessage,
       questionAcceptMessage(30),
     ]) {
@@ -50,7 +49,8 @@ void main() {
     final code = _code(
         'lib/features/community/question/presentation/question_view_screen.dart');
     expect(code, contains('questionAcceptMessage('));
-    expect(code, contains('questionNoAnswersMessage'));
+    // 답변이 없을 때의 안내 글은 뺐다(12-28).
+    expect(code, isNot(contains('첫 답변을 남겨')));
     expect(code, contains('questionBlockedAnswerMessage'));
     expect(code, isNot(contains('채택하시겠습니까')));
     expect(code, isNot(contains('첫 번째 답변을 남겨보세요')));

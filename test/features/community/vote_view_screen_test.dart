@@ -278,11 +278,13 @@ void main() {
           lessThanOrEqualTo(440));
     });
 
-    testWidgets('댓글이 없으면 첫 댓글을 남기라고 한다', (tester) async {
+    // 그 밑의 '첫 댓글을 남겨 보세요.'는 뺐다. 아래 입력칸이 같은 말을
+    // 한다(12-28).
+    testWidgets('댓글이 없으면 0개라고만 한다', (tester) async {
       repo.comments = [];
       await open(tester);
       expect(find.text('댓글 0'), findsOneWidget);
-      expect(find.text('첫 댓글을 남겨 보세요.'), findsOneWidget);
+      expect(find.textContaining('첫 댓글'), findsNothing);
     });
 
     // 손님 눈 목록 28 '포2': 터널에서 열면 댓글이 여섯 개인 글도 '댓글 0'이었다.
@@ -292,7 +294,6 @@ void main() {
         ..comments = [];
       await open(tester);
       expect(find.text('댓글 0'), findsNothing);
-      expect(find.text('첫 댓글을 남겨 보세요.'), findsNothing);
       expect(find.text(loadFailedMessage), findsOneWidget);
 
       repo.commentsFailure = null;

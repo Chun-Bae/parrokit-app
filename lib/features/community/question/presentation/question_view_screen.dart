@@ -484,17 +484,10 @@ class _QuestionViewScreenState extends State<QuestionViewScreen>
     if (context.read<CommunityProvider>().commentsFailedIn(widget.questionId)) {
       return CommentsLoadFailed(postId: widget.questionId);
     }
-    if (answers.isEmpty) {
-      return Padding(
-        padding: EdgeInsets.symmetric(vertical: 40),
-        child: Center(
-          child: Text(questionNoAnswersMessage,
-              textAlign: TextAlign.center,
-              style: context.texts.bodyMedium
-                  .copyWith(color: context.tokens.textDisabled)),
-        ),
-      );
-    }
+    // 답변이 없으면 아무것도 그리지 않는다. 위 '답변 0'과 아래 입력칸('답변을
+    // 남겨 보세요')이 '아직 답변이 없어요. 첫 답변을 남겨 주세요.'와 같은 말을
+    // 한다(12-28).
+    if (answers.isEmpty) return const SizedBox.shrink();
 
     // 채택된 답변을 맨 위로 올린다. 답글은 제 답변을 따라간다.
     final threads = threadComments(answers)

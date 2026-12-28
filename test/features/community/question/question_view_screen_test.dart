@@ -264,10 +264,14 @@ void main() {
           lessThanOrEqualTo(440));
     });
 
-    testWidgets('답변이 없으면 첫 답변을 남기라고 한다', (tester) async {
+    // 그 밑의 '아직 답변이 없어요. 첫 답변을 남겨 주세요.'는 뺐다. 위 개수와
+    // 아래 입력칸이 같은 말을 한다(12-28).
+    testWidgets('답변이 없으면 0개라고만 한다', (tester) async {
       repo.comments = [];
       await open(tester);
-      expect(find.text(questionNoAnswersMessage), findsOneWidget);
+      expect(find.text(questionAnswerCountLabel(0)), findsOneWidget);
+      expect(find.textContaining('첫 답변'), findsNothing);
+      expect(find.textContaining('아직 답변이 없어요'), findsNothing);
     });
 
     testWidgets('채택된 답변이 맨 위로 오고 답글은 제 답변을 따라간다', (tester) async {
@@ -312,7 +316,6 @@ void main() {
         ..commentsFailure = Exception('unavailable')
         ..comments = [];
       await open(tester);
-      expect(find.textContaining('아직 답변이 없어요'), findsNothing);
       expect(find.text(loadFailedMessage), findsOneWidget);
 
       repo.commentsFailure = null;
@@ -320,7 +323,7 @@ void main() {
       await tester.tap(find.text('다시 불러오기'));
       await tester.pumpAndSettle();
       expect(find.text(loadFailedMessage), findsNothing);
-      expect(find.textContaining('아직 답변이 없어요'), findsOneWidget);
+      expect(find.text(questionAnswerCountLabel(0)), findsOneWidget);
     });
 
     testWidgets('끊겨서 못 연 글은 지워졌다고 하지 않고, 다시 부르면 열린다', (tester) async {

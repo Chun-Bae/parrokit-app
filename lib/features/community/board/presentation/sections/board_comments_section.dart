@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/data/models/comment.dart';
 import 'package:parrokit/features/community/board/presentation/widgets/board_comment_item.dart';
-import 'package:parrokit/features/community/board/presentation/widgets/board_comments_empty_state.dart';
 import 'package:parrokit/features/community/shared/presentation/comment_threads.dart';
 import 'package:parrokit/features/community/shared/presentation/widgets/comments_load_failed.dart';
 import 'package:parrokit/features/community/shell/presentation/providers/community_provider.dart';
@@ -48,11 +47,12 @@ class BoardCommentsSection extends StatelessWidget {
                 .copyWith(color: context.tokens.textTertiary),
           ),
         ),
+        // 댓글이 없으면 아무것도 그리지 않는다. 전에는 '첫 댓글을 남겨 보세요'와
+        // '댓글 쓰기' 단추가 있었는데, 위 '댓글 0'과 아래 입력칸('댓글을 남겨
+        // 보세요')이 같은 말을 하고 단추는 그 입력칸을 눌러 줄 뿐이었다(12-28).
         if (failed) ...[
           CommentsLoadFailed(postId: postId),
-        ] else if (comments.isEmpty) ...[
-          BoardCommentsEmptyState(onTap: onFocusCommentInput),
-        ] else ...[
+        ] else if (comments.isNotEmpty) ...[
           const SizedBox(height: 8),
           ..._buildStructuredComments(context),
         ],
