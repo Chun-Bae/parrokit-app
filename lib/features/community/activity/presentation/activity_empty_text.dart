@@ -1,58 +1,11 @@
-// 내 활동 화면이 비었을 때 아래에 적는 한 줄.
+// 내 활동 화면의 글귀.
 //
-// 전에는 게시판·질문·투표가 모두 같은 말을 썼다. 답변 목록에도 '글에 남긴
-// 말이 여기에 모여요'라고 적혀 있었고, 댓글 좋아요 목록은 '글'이라고 했다.
-// 220에서 정한 대로 질문에 바로 다는 것은 '답변', 답변에 다는 것은
-// '답글'이다(5차).
+// 비었을 때 아래에 적던 한 줄("공감한 글이 여기에 모여요." 같은 것)은 12-28에
+// 뺐다. 화면 이름 '게시판 - 공감한 글'과 '아직 공감한 글이 없어요.'가 이미 같은
+// 말을 한다. 지금은 목록 위의 개수 줄만 여기서 만든다.
 
 import 'package:parrokit/features/community/activity/domain/entities/activity_item.dart';
 import 'package:parrokit/data/models/post.dart';
-
-String activityEmptyDescription(String boardType, String activityType) {
-  switch (activityType) {
-    case writtenActivity:
-    case writtenPostedActivity:
-      if (boardType == votePostType) {
-        // 투표는 '쓰는' 것이 아니라 만들거나 참여하는 것이다(5차).
-        return activityType == writtenActivity
-            ? '마음에 드는 투표에 참여해 보세요.'
-            : '첫 투표를 만들면 여기에 모여요.';
-      }
-      return boardType == questionPostType
-          ? '첫 질문을 올리면 여기에 모여요.'
-          : '첫 글을 남기면 여기에 모여요.';
-    case commentedActivity:
-      switch (boardType) {
-        case questionPostType:
-          return '질문에 남긴 답변이 여기에 모여요.';
-        case votePostType:
-          return '투표에 남긴 댓글이 여기에 모여요.';
-        default:
-          return '글에 남긴 댓글이 여기에 모여요.';
-      }
-    case commentedReplyActivity:
-      return boardType == questionPostType
-          ? '답변에 남긴 답글이 여기에 모여요.'
-          : '댓글에 남긴 답글이 여기에 모여요.';
-    case likedActivity:
-      return boardType == questionPostType ? '공감한 질문이 여기에 모여요.' : '공감한 글이 여기에 모여요.';
-    case likedCommentActivity:
-      return boardType == questionPostType
-          ? '좋아요한 답변과 답글이 여기에 모여요.'
-          : '좋아요한 댓글이 여기에 모여요.';
-    case scrapedActivity:
-      // 다른 갈래는 모두 묶음에 따라 '글·질문·투표'로 갈리는데 여기만
-      // 늘 '글'이었다. 제목은 '질문 - 스크랩'인데 아래는 '다시 볼 글을
-      // 스크랩해 두세요'라 무엇을 담는 곳인지 어긋났다(5차 480).
-      return switch (boardType) {
-        questionPostType => '나중에 다시 볼 질문을 스크랩해 두세요.',
-        votePostType => '나중에 다시 볼 투표를 스크랩해 두세요.',
-        _ => '나중에 다시 볼 글을 스크랩해 두세요.',
-      };
-    default:
-      return '커뮤니티에서 한 일이 여기에 모여요.';
-  }
-}
 
 /// 목록 맨 위에 적는 '총 ○○ N개'(5차 407).
 ///

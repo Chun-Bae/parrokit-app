@@ -54,10 +54,6 @@ class _CommunityActivityScreenState extends State<CommunityActivityScreen> {
     return '아직 ${iGa(title)} 없어요.';
   }
 
-  /// 왜 비었는지, 무엇을 하면 채워지는지 한 줄.
-  String _emptyDescription() =>
-      activityEmptyDescription(widget.boardType, widget.activityType);
-
   /// 쓰기 활동이면 글쓰기 화면 경로. 그 밖에는 null(버튼을 두지 않는다).
   String? _writePath() {
     if (widget.activityType != writtenActivity &&
@@ -206,7 +202,6 @@ class _CommunityActivityScreenState extends State<CommunityActivityScreen> {
               return AppEmptyState(
                 icon: Icons.inbox_rounded,
                 title: _emptyText(),
-                description: _emptyDescription(),
                 actionLabel: writePath == null ? null : _writeLabel(),
                 onAction:
                     writePath == null ? null : () => context.push(writePath),

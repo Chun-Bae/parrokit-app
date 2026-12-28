@@ -434,5 +434,13 @@ void main() {
         expect(find.text('글쓰기'), findsNothing, reason: type);
       }
     });
+
+    // 전에는 그 밑에 "공감한 글이 여기에 모여요." 같은 설명이 한 줄 더
+    // 있었다. 화면 이름과 같은 말이라 뺐다(12-28).
+    testWidgets('무엇이 없는지 한 줄만 적는다', (tester) async {
+      await open(tester, activityType: 'liked');
+      expect(find.text('아직 공감한 글이 없어요.'), findsOneWidget);
+      expect(find.textContaining('모여요'), findsNothing);
+    });
   });
 }

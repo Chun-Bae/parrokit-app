@@ -96,15 +96,11 @@ void main() {
   });
 
   // 화면 쪽 글귀가 종류마다 제 갈래를 둔다. 값이 어긋나면 `default`로 떨어져
-  // '커뮤니티에서 한 일이…'·'총 활동 N개'가 뜬다 - 깨지지 않으니 조용하다.
-  test('빈 목록 글귀와 개수 이름이 종류마다 제 갈래를 쓴다', () {
-    final fallbackDescription = activityEmptyDescription(boardPostType, 'x');
+  // '총 활동 N개'가 뜬다 - 깨지지 않으니 조용하다.
+  test('개수 이름이 종류마다 제 갈래를 쓴다', () {
     final fallbackCount = activityCountLabel(boardPostType, 'x', 1);
     for (final board in [boardPostType, questionPostType, votePostType]) {
       for (final type in activityTypes) {
-        expect(activityEmptyDescription(board, type),
-            isNot(fallbackDescription),
-            reason: '$board/$type');
         expect(activityCountLabel(board, type, 1), isNot(fallbackCount),
             reason: '$board/$type');
       }
