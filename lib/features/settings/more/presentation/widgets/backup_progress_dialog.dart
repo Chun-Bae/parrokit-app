@@ -77,22 +77,14 @@ String backupProgressMergeNotice(BackupParts parts) {
   return '$subject 지금 것과 합쳐요.';
 }
 
-/// 확인 창에 적을 안내. 고른 것만 말한다(5차 521).
+/// 불러오기 전에 묻는 창에 적을 안내. 고른 것만 말한다(5차 521).
 ///
 /// 순수 함수로 둬서 조합마다 글을 테스트로 지킬 수 있게 한다.
-String backupDialogDescription({
-  required BackupDialogType type,
-  required BackupParts parts,
-}) {
+///
+/// 백업 쪽 안내("앞에서 고른 것을 파일 하나로 묶어 둬요…")는 없앴다(12-28).
+/// 백업은 지워지는 것이 없어 묻지 않고 바로 시작한다.
+String restoreDialogDescription(BackupParts parts) {
   final lines = <String>[];
-  if (type == BackupDialogType.backup) {
-    lines.add('앞에서 고른 것을 파일 하나로 묶어 둬요.');
-    lines.add("묶은 파일은 앱 밖에 저장돼서, 나중에 '불러오기'로 다시 넣을 수 있어요.");
-    if (parts.clips) {
-      lines.add('클립과 자막은 영상 파일까지 담아서 파일이 커요.');
-    }
-    return lines.join('\n\n');
-  }
   lines.add('백업해 둔 파일(.zip)에서 앞에서 고른 것만 불러와요.');
   if (parts.needsStudyFile) {
     lines.add('문장과 단어는 없는 것만 더해요(같은 것은 건너뛰어요).');
@@ -191,6 +183,21 @@ class _BackupProgressDialogState extends State<BackupProgressDialog> {
   /// 발생한 에러 메시지
   String? _errorMessage;
 
+  @override
+  void initState() {
+    super.initState();
+    // 백업은 지워지는 것이 없다. 고르는 창에서 '백업하기'를 누르면 바로
+    // 시작한다. 전에는 '데이터 백업' 창이 "앞에서 고른 것을 파일 하나로 묶어
+    // 둬요…"라고 풀이하며 '백업 시작'을 한 번 더 누르게 했다(12-28).
+    // 불러오기는 지금 것이 바뀔 수 있어 먼저 알리고 묻는다.
+    if (widget.type == BackupDialogType.backup) {
+      _step = 1;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _handleStart();
+      });
+    }
+  }
+
   // ─────────────────────────────────────────────────────────────────
   // UI Helpers
   // ─────────────────────────────────────────────────────────────────
@@ -211,11 +218,10 @@ class _BackupProgressDialogState extends State<BackupProgressDialog> {
   /// 같은 글이라, 단어만 담는데도 '클립과 자막은 영상 파일까지 담아서 파일이
   /// 커요'가 떴다. 불러오는 쪽은 더 나빠서, 문장만 불러오는 사람도 '지금
   /// 기기의 클립과 자막은 모두 지워지고'를 읽었다.
-  String get _description =>
-      backupDialogDescription(type: widget.type, parts: widget.parts);
+  String get _description => restoreDialogDescription(widget.parts);
 
-  String get _startLabel =>
-      widget.type == BackupDialogType.backup ? '백업 시작' : '불러오기 시작';
+  /// 묻는 단계는 불러오기에만 있다.
+  static const String _startLabel = '불러오기 시작';
 
   String get _headerLabel =>
       widget.type == BackupDialogType.backup ? '백업하는 중' : '불러오는 중';
@@ -253,6 +259,12 @@ class _BackupProgressDialogState extends State<BackupProgressDialog> {
     } on BackupCancelled {
       // 사용자가 파일 고르기·저장 창을 닫은 것이다. 실패 화면 대신 처음
       // 단계로 돌려놓아 다시 해 볼 수 있게 한다(5차 362).
+      if (!mounted) return;
+      // 백업은 묻는 단계가 없다. 저장 창을 닫았으면 이 창도 닫는다.
+      if (widget.type == BackupDialogType.backup) {
+        Navigator.of(context).pop();
+        return;
+      }
       if (mounted) {
         setState(() {
           _step = 0;

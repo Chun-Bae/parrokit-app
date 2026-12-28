@@ -64,16 +64,25 @@ void main() {
       ),
     ));
     await tester.tap(find.text('더보기'));
-    await tester.pumpAndSettle();
+    // 백업은 뜨자마자 돈다(12-28). 도는 표시가 끝없이 돌아 settle은 못 쓴다.
+    if (type == BackupDialogType.backup) {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+    } else {
+      await tester.pumpAndSettle();
+    }
     expect(find.byType(BackupProgressDialog), findsOneWidget);
   }
 
-  /// 시작을 눌러 도는 단계로 간다. 도는 표시가 끝없이 돌아 settle은 못 쓴다.
+  /// 도는 단계로 간다. 백업은 묻지 않고 바로 돌고, 불러오기는 시작을 눌러야
+  /// 돈다. 도는 표시가 끝없이 돌아 settle은 못 쓴다.
   Future<void> run(WidgetTester tester,
       {BackupDialogType type = BackupDialogType.backup}) async {
     await open(tester, type: type);
-    await tester.tap(find.byType(FilledButton));
-    await tester.pump();
+    if (type == BackupDialogType.restore) {
+      await tester.tap(find.byType(FilledButton));
+      await tester.pump();
+    }
   }
 
   Future<bool> back(WidgetTester tester) async {
@@ -237,8 +246,18 @@ void main() {
   });
 
   group('닫기', () {
-    testWidgets('취소를 누르면 시작하지 않고 닫는다', (tester) async {
+    // 묻는 단계는 불러오기에만 있다(12-28). 백업은 고르면 바로 시작한다.
+    testWidgets('백업은 묻지 않고 바로 시작한다', (tester) async {
       await open(tester);
+      expect(job.starts, 1);
+      expect(find.text('백업 시작'), findsNothing);
+      expect(find.widgetWithText(TextButton, '취소'), findsNothing);
+      expect(find.text('백업하는 중'), findsOneWidget);
+    });
+
+    testWidgets('취소를 누르면 시작하지 않고 닫는다', (tester) async {
+      await open(tester, type: BackupDialogType.restore);
+      expect(find.text('불러오기 시작'), findsOneWidget);
       await tester.tap(find.widgetWithText(TextButton, '취소'));
       await tester.pumpAndSettle();
 
@@ -247,7 +266,7 @@ void main() {
     });
 
     testWidgets('시작 전에는 뒤로가기로 닫힌다', (tester) async {
-      await open(tester);
+      await open(tester, type: BackupDialogType.restore);
       expect(await back(tester), isTrue);
       expect(find.byType(BackupProgressDialog), findsNothing);
       expect(job.starts, 0);
@@ -315,22 +334,31 @@ void main() {
     });
   });
 
+  // 묻는 단계가 있는 불러오기에서 본다. 백업은 저장 창을 닫으면 이 창도 닫힌다.
   testWidgets('그만둔 뒤 다시 시작하면 지난 단계와 용량이 남지 않는다', (tester) async {
-    await run(tester);
-    job.report(BackupProgressState.saving, total: 35 * _mb);
+    await run(tester, type: BackupDialogType.restore);
+    job.report(BackupProgressState.extracting, total: 35 * _mb);
     await tester.pump();
     expect(find.text('35.0 MB'), findsOneWidget);
 
-    // 저장 창을 닫았다.
+    // 파일 고르는 창을 닫았다.
     job.fail(const BackupCancelled());
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(FilledButton, '백업 시작'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, '불러오기 시작'), findsOneWidget);
 
     await tester.tap(find.byType(FilledButton));
     await tester.pump();
     expect(job.starts, 2);
     expect(find.textContaining('MB'), findsNothing);
-    expect(statuses(tester, backupLabels), ['기다림', '기다림', '기다림']);
+    expect(statuses(tester, restoreLabels), ['기다림', '기다림', '기다림']);
+  });
+
+  testWidgets('백업은 저장 창을 닫으면 이 창도 닫힌다', (tester) async {
+    await run(tester);
+    job.fail(const BackupCancelled());
+    await tester.pumpAndSettle();
+    expect(find.byType(BackupProgressDialog), findsNothing);
+    expect(job.starts, 1);
   });
 
   // 불러오기는 끝에 앱을 다시 띄운다. 창이 먼저 사라진 뒤에 보고나 결과가 온다.

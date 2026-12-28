@@ -8,6 +8,7 @@
 // 실행: flutter test test/features/collection/clip_list_view_backup_test.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/features/settings/more/presentation/widgets/backup_progress_dialog.dart';
 import 'package:parrokit/core/domain/collection_clip/data/constants/clip_storage_constants.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
@@ -222,8 +223,12 @@ void main() {
         .value!;
     expect([on('sentences'), on('words'), on('clips')], [false, false, true]);
     await tester.tap(find.byKey(const ValueKey('backup-parts-confirm')));
-    await tester.pumpAndSettle();
-    expect(find.text('백업 시작'), findsOneWidget);
+    // 백업은 묻지 않고 바로 시작한다(12-28). 도는 표시가 있어 settle은 못 쓴다.
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(find.byType(BackupProgressDialog), findsOneWidget);
+    expect(find.text('백업 시작'), findsNothing);
   });
 
   testWidgets('서버에 백업은 구독 화면을 연다', (tester) async {

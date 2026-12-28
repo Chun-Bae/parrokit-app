@@ -116,9 +116,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('backup-part-clips')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('backup-parts-confirm')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('백업 시작'));
+    // 백업은 묻지 않고 바로 시작한다(12-28). 도는 표시가 있어 settle은 못 쓴다.
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('백업 시작'), findsNothing);
     await settle(tester, () => find.text('확인').evaluate().isNotEmpty);
 
     final zips = Directory('${root.path}/downloads')

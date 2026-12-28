@@ -29,13 +29,15 @@ Future<String> _descriptionOf(
 }
 
 void main() {
-  testWidgets('백업 안내는 고른 것을 담는다고 말하고, 클립이 큰 것도 알린다', (tester) async {
+  // 백업은 지워지는 것이 없어 묻지 않고 바로 시작한다(12-28). 전에는 '데이터
+  // 백업' 창이 "앞에서 고른 것을 파일 하나로 묶어 둬요…"라고 풀이하며 '백업
+  // 시작'을 한 번 더 누르게 했다. 클립이 크다는 말은 고르는 창의 줄에 있다.
+  testWidgets('백업은 풀이 없이 바로 진행을 보인다', (tester) async {
     final text = await _descriptionOf(tester, BackupDialogType.backup);
-    expect(text, contains('고른 것'));
-    expect(text, contains('클립과 자막'));
-    // 예전 글: '지금 앱에 있는 것(클립, 자막 등)', '문장과 단어는 묶지 않아요'
-    expect(text.contains('지금 앱에 있는 것'), isFalse);
-    expect(text.contains('문장과 단어는 따로 저장돼서 묶지 않아요'), isFalse);
+    expect(text, isEmpty);
+    expect(find.text('백업 시작'), findsNothing);
+    expect(find.textContaining('고른 것'), findsNothing);
+    await tester.pumpAndSettle();
   });
 
   testWidgets('불러오기 안내는 문장·단어는 더하고 클립은 바뀐다고 말한다', (tester) async {
@@ -50,13 +52,7 @@ void main() {
   // '지금 기기의 클립과 자막은 모두 지워지고'를 읽었다.
   test('고르지 않은 것은 안내에 적지 않는다', () {
     const words = BackupParts(clips: false, sentences: false, words: true);
-    final backup =
-        backupDialogDescription(type: BackupDialogType.backup, parts: words);
-    expect(backup, contains('고른 것'));
-    expect(backup.contains('클립'), isFalse);
-
-    final restore =
-        backupDialogDescription(type: BackupDialogType.restore, parts: words);
+    final restore = restoreDialogDescription(words);
     expect(restore, contains('없는 것만 더해요'));
     expect(restore.contains('클립'), isFalse);
     expect(restore.contains('다시 시작'), isFalse);
@@ -64,14 +60,9 @@ void main() {
 
   test('클립만 불러오면 문장·단어 이야기를 하지 않는다', () {
     const clips = BackupParts(clips: true, sentences: false, words: false);
-    final restore =
-        backupDialogDescription(type: BackupDialogType.restore, parts: clips);
+    final restore = restoreDialogDescription(clips);
     expect(restore, contains('모두 지워지고'));
     expect(restore.contains('없는 것만 더해요'), isFalse);
-
-    final backup =
-        backupDialogDescription(type: BackupDialogType.backup, parts: clips);
-    expect(backup, contains('파일이 커요'));
   });
 
   // 한 흐름을 두 이름으로 부르던 것(5차 487). 여는 단추와 진행 창은
@@ -110,10 +101,7 @@ void main() {
   // 전에는 진도를 백업 때의 것으로 덮어쓰고 '그 뒤에 쌓은 것은 사라져요'라고
   // 알렸다. 지금은 합치므로 그 말이 남아 있으면 겁만 준다(손님 눈 목록 29 '루2').
   group('불러오기가 진도를 지금 것과 합친다고 알린다', () {
-    String restoreText(BackupParts parts) => backupDialogDescription(
-          type: BackupDialogType.restore,
-          parts: parts,
-        );
+    String restoreText(BackupParts parts) => restoreDialogDescription(parts);
 
     test('문장과 단어를 다 고르면 둘 다 적는다', () {
       final text = restoreText(
@@ -161,14 +149,6 @@ void main() {
     test('클립만 고르면 진도 이야기는 없다', () {
       final text = restoreText(
           const BackupParts(sentences: false, words: false, clips: true));
-      expect(text, isNot(contains('사라져요')));
-    });
-
-    test('백업하는 쪽에는 이 경고가 없다', () {
-      final text = backupDialogDescription(
-        type: BackupDialogType.backup,
-        parts: const BackupParts(sentences: true, words: true, clips: true),
-      );
       expect(text, isNot(contains('사라져요')));
     });
   });

@@ -11,23 +11,35 @@ Future<void> _pumpDialog(
   WidgetTester tester,
   Future<void> Function(Function(BackupProgress)) onStart,
 ) async {
+  // 앱에서처럼 창으로 띄운다. 백업은 뜨자마자 시작한다(12-28).
   await tester.pumpWidget(MaterialApp(
     home: Scaffold(
-      body: BackupProgressDialog(
-        type: BackupDialogType.backup,
-        onStart: onStart,
+      body: Builder(
+        builder: (context) => TextButton(
+          onPressed: () => showDialog<void>(
+            context: context,
+            barrierDismissible: false,
+            builder: (_) => BackupProgressDialog(
+              type: BackupDialogType.backup,
+              onStart: onStart,
+            ),
+          ),
+          child: const Text('열기'),
+        ),
       ),
     ),
   ));
-  await tester.pump();
-  await tester.tap(find.text('백업 시작'));
+  await tester.tap(find.text('열기'));
   await tester.pumpAndSettle();
 }
 
 void main() {
-  testWidgets('그만두면 처음 단계로 돌아간다', (tester) async {
+  // 전에는 '백업 시작'이 있는 처음 단계로 돌아갔다. 백업에는 그 단계가 없다
+  // (12-28) - 저장 창을 닫았으면 이 창도 닫는다.
+  testWidgets('저장 창을 닫으면 이 창도 닫힌다', (tester) async {
     await _pumpDialog(tester, (_) async => throw const BackupCancelled());
-    expect(find.text('백업 시작'), findsOneWidget);
+    expect(find.byType(BackupProgressDialog), findsNothing);
+    expect(find.text('열기'), findsOneWidget);
     expect(find.text('안 됐어요'), findsNothing);
     expect(find.text('백업하지 못했어요.'), findsNothing);
   });

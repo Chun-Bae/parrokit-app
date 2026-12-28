@@ -100,8 +100,9 @@ void main() {
       BackupProgressDialog(
           type: BackupDialogType.backup, onStart: (_) => done.future),
     );
-    await tester.tap(find.text('백업 시작'));
+    // 백업은 묻지 않고 뜨자마자 시작한다(12-28).
     await tester.pump();
+    expect(find.text('백업 시작'), findsNothing);
     expect(on, isTrue);
     done.completeError(Exception('disk'));
     await tester.pump();
