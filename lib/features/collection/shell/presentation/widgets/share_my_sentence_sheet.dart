@@ -235,6 +235,7 @@ class _ShareMySentenceSheetState extends State<ShareMySentenceSheet> {
                 ],
             isEmpty: (found) => found.isEmpty) ??
         pool;
+    final line = note ?? (_guest ? sentenceShareNeedsLogin : null);
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
@@ -247,17 +248,19 @@ class _ShareMySentenceSheetState extends State<ShareMySentenceSheet> {
               Text(shareMySentenceLabel,
                   style: context.texts.titleLarge
                       .copyWith(fontWeight: FontWeight.w900)),
-              const SizedBox(height: 4),
-              Text(
-                  note ??
-                      (_guest
-                          ? sentenceShareNeedsLogin
-                          : '고른 문장이 둘러보기에 올라가요. 언제든 다시 눌러 내릴 수 있어요.'),
-                  key: const ValueKey('share-sheet-note'),
-                  style: context.texts.bodySmall.copyWith(
-                      color: note != null
-                          ? (noteBad ? colors.error : context.tokens.primary)
-                          : (_guest ? colors.error : colors.onSurfaceVariant))),
+              // 전에는 늘 "고른 문장이 둘러보기에 올라가요. 언제든 다시 눌러 내릴 수
+              // 있어요."가 적혀 있었다. '공유'를 누르면 뜨는 창이 같은 말을 더
+              // 자세히 한다(12-28). 알릴 것(로그인, 결과, 못 한 까닭)이 있을 때만
+              // 이 줄이 생긴다.
+              if (line != null) ...[
+                const SizedBox(height: 4),
+                Text(line,
+                    key: const ValueKey('share-sheet-note'),
+                    style: context.texts.bodySmall.copyWith(
+                        color: note != null
+                            ? (noteBad ? colors.error : context.tokens.primary)
+                            : colors.error)),
+              ],
             ],
           ),
           field: Column(
@@ -343,9 +346,14 @@ class _ShareMySentenceSheetState extends State<ShareMySentenceSheet> {
             style:
                 context.texts.bodyLarge.copyWith(fontWeight: FontWeight.w700)),
         // 둘러보기는 언어별로 보여 주므로 어떤 언어로 올라가는지 함께
-        // 적는다(5차 341).
-        subtitle: Text('${sentence.language} · ${sentence.translation}',
-            maxLines: 1, overflow: TextOverflow.ellipsis),
+        // 적는다(5차 341). 뜻을 안 적은 문장은 '영어 · '처럼 가운뎃점만 남았다.
+        subtitle: Text(
+            [
+              sentence.language,
+              if (sentence.translation.trim().isNotEmpty) sentence.translation,
+            ].join(' · '),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis),
         trailing: working == sentence.id
             ? const SizedBox.square(
                 dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))

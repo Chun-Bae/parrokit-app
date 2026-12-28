@@ -120,6 +120,29 @@ void main() {
     expect(button('First one.', '공유'), findsOneWidget);
   });
 
+  // 뜻을 안 적은 문장은 '영어 · '처럼 가운뎃점만 남았다(에뮬레이터, 12-28).
+  testWidgets('뜻이 없는 문장은 언어만 적는다', (tester) async {
+    await MySentenceStore.add(me,
+        language: '영어', text: 'No meaning.', translation: '');
+    await open(tester);
+
+    expect(find.text('영어'), findsOneWidget);
+    expect(find.textContaining('·'), findsNothing);
+  });
+
+  // 전에는 늘 "고른 문장이 둘러보기에 올라가요. 언제든 다시 눌러 내릴 수 있어요."가
+  // 적혀 있었다. '공유'를 누르면 뜨는 창이 같은 말을 더 자세히 한다(12-28).
+  testWidgets('알릴 것이 없으면 제목 아래에 안내 줄이 없고, 누르면 뜨는 창이 알린다', (tester) async {
+    await seed(me);
+    await open(tester);
+    expect(find.byKey(const ValueKey('share-sheet-note')), findsNothing);
+    expect(find.textContaining('둘러보기에 올라가요'), findsNothing);
+
+    await tap(tester, button('First one.', '공유'));
+    expect(find.text(sentenceShareTitle(published: false)), findsOneWidget);
+    expect(find.textContaining('언제든 공유를 취소할 수 있어요'), findsOneWidget);
+  });
+
   testWidgets('내 문장이 없으면 먼저 추가하라고 적는다', (tester) async {
     await open(tester);
 
@@ -286,6 +309,7 @@ void main() {
 
   // 반복 715: 안내 줄 색(`note != null`이면 알림 색, 아니면 기본 안내 색)을
   // `==`로 바꿔도 통과했다. 그러면 기본 안내가 성공 색(primary)으로 뜬다.
+  // 12-28부터 기본 안내는 로그인하지 않았을 때만 있다(경고 색).
   group('안내 줄 색', () {
     Color? noteColor(WidgetTester tester) => tester
         .widget<Text>(find.byKey(const ValueKey('share-sheet-note')))
@@ -294,10 +318,10 @@ void main() {
     ColorScheme scheme(WidgetTester tester) =>
         Theme.of(tester.element(find.byType(ShareMySentenceSheet))).colorScheme;
 
-    testWidgets('처음엔 흐린 안내 색, 공유하면 성공 색', (tester) async {
+    testWidgets('처음엔 안내 줄이 없고, 공유하면 성공 색', (tester) async {
       await seed(me);
       await open(tester);
-      expect(noteColor(tester), scheme(tester).onSurfaceVariant);
+      expect(find.byKey(const ValueKey('share-sheet-note')), findsNothing);
 
       await tap(tester, button('First one.', '공유'));
       await tap(tester, find.byKey(const ValueKey('share-sentence-confirm')));

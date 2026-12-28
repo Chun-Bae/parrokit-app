@@ -28,16 +28,14 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    final before =
-        tester.widget<Text>(find.byKey(const ValueKey('share-sheet-note')));
-    expect(before.data, contains('둘러보기에 올라가요'));
+    // 알릴 것이 없을 때는 줄이 없다(12-28).
+    expect(find.byKey(const ValueKey('share-sheet-note')), findsNothing);
 
     // 공유할 수 없는 때(테스트에는 서버가 없다)에도 까닭이 시트 안에 뜬다.
     await tester.tap(find.text('공유'));
     await tester.pump();
     final note =
         tester.widget<Text>(find.byKey(const ValueKey('share-sheet-note')));
-    expect(note.data, isNot(before.data));
     expect(note.data, contains('공유할 수 없어요'));
     expect(find.byType(SnackBar), findsNothing);
   });
