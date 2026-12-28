@@ -131,13 +131,13 @@ void main() {
   testWidgets('날짜를 누르면 그날 문장이 나오고, 누르면 문장 상세가 열린다', (tester) async {
     await open(tester);
     expect(find.text('Sentence 0'), findsNothing);
-    await tapDay(tester, '11월 20일, 3번 연습');
+    await tapDay(tester, '11월 20일, 따라 말하기 3번');
     expect(find.text('Sentence 0'), findsOneWidget);
     expect(find.text('Sentence 1'), findsOneWidget);
     expect(find.text('94점'), findsNWidgets(2));
     expect(find.text('지운 문장 1개'), findsOneWidget);
 
-    await tapDay(tester, '11월 19일, 1번 연습');
+    await tapDay(tester, '11월 19일, 따라 말하기 1번');
     expect(find.text('Sentence 0'), findsOneWidget);
     expect(find.text('Sentence 1'), findsNothing);
     expect(find.text('90점'), findsOneWidget);
@@ -152,7 +152,7 @@ void main() {
   testWidgets('문장이 하나뿐인 날에도 그 줄만 단추로 읽힌다', (tester) async {
     final handle = tester.ensureSemantics();
     await open(tester);
-    await tapDay(tester, '11월 19일, 1번 연습');
+    await tapDay(tester, '11월 19일, 따라 말하기 1번');
 
     // 줄이 하나면 캘린더 카드의 글과 합쳐져 카드 전체가 단추 하나가 됐다.
     final row = tester.getSemantics(find.text('Sentence 0'));
@@ -169,16 +169,16 @@ void main() {
     const line = ValueKey('calendar-day-line');
     expect(find.byKey(line), findsNothing);
     expect(find.textContaining('날짜를 누르면'), findsNothing);
-    await tapDay(tester, '11월 20일, 3번 연습');
+    await tapDay(tester, '11월 20일, 따라 말하기 3번');
     expect(find.byKey(line), findsOneWidget);
-    await tapDay(tester, '11월 20일, 3번 연습');
+    await tapDay(tester, '11월 20일, 따라 말하기 3번');
     expect(find.text('Sentence 0'), findsNothing);
     expect(find.byKey(line), findsNothing);
   });
 
   testWidgets('많이 연습한 날은 다섯 줄만 보이고 펼칠 수 있다', (tester) async {
     await open(tester, sentences: 8);
-    await tapDay(tester, '11월 20일, 3번 연습');
+    await tapDay(tester, '11월 20일, 따라 말하기 3번');
     expect(find.textContaining('Sentence '), findsNWidgets(5));
     await tester.tap(find.text('3개 더 보기'));
     await tester.pumpAndSettle();

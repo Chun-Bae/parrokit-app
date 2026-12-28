@@ -24,17 +24,12 @@ String practiceRemainingLabel(int remaining) =>
 /// 지금까지 쌓인 전체.
 String practiceTotalLabel(int total) => '지금까지 총 $total$practiceCountUnit 연습했어요';
 
-/// 학습 캘린더 머리의 수(5차 501).
+/// 학습 캘린더가 세는 따라 말하기 수. 펼친 달의 합이나 고른 날의 수다.
 ///
-/// 전에는 '누적 N번'이라 처음부터 지금까지를 적었다. 그런데 그 값은 캘린더가
-/// 따로 들고 있는 누계라, 같은 화면 위쪽 '내 문장 기록 · 따라 말하기 N회'와
-/// 어긋났다(3번 vs 6번). 기록을 쌓기 시작한 때가 달라서인데, 보는 사람은
-/// 같은 것을 세는 두 숫자가 다른 이유를 알 길이 없었다.
-///
-/// 그래서 캘린더가 **스스로 아는 것**, 곧 지금 펼친 달의 합을 적는다.
-/// 날짜를 눌러 더해 보면 맞는 수라 어긋날 수 없다.
-String practiceCalendarMonthLabel(int month, int total) =>
-    '$month월 $total$practiceCountUnit';
+/// 전에는 '누적 N번'이라 처음부터 지금까지를 적었다. 그 값은 캘린더가 따로
+/// 들고 있는 누계라 '내 문장 기록'의 수와 어긋났다(5차 501). 그 뒤 '12월 1번'이라
+/// 적었는데, 무엇이 한 번인지 알 수 없었다(12-29).
+String practiceCalendarLabel(String count) => '따라 말하기 $count';
 
 /// 하루 목표를 정하는 창.
 const String dailyGoalDialogTitle = '오늘의 연습 목표';
@@ -42,10 +37,6 @@ const String dailyGoalDialogTitle = '오늘의 연습 목표';
 /// 단어 복습이 세는 단위(사용자 요청). 따라 말하기의 '번'과 가른다.
 const String wordReviewCountUnit = '개';
 
-/// 학습 캘린더 머리 옆에 적는 그달 단어 복습 수. 0이면 적지 않는다.
-String? wordReviewMonthLabel(int total) =>
-    total <= 0 ? null : '단어 $total$wordReviewCountUnit';
-
-/// 날짜를 눌렀을 때 그날 복습한 단어 수. 0이면 적지 않는다.
-String? wordReviewDayLabel(int count) =>
-    count <= 0 ? null : '단어 $count$wordReviewCountUnit';
+/// 학습 캘린더에 적는 단어 복습 수(그달이나 그날). 0이면 적지 않는다.
+String? wordReviewLabel(int count) =>
+    count <= 0 ? null : '단어 복습 $count$wordReviewCountUnit';

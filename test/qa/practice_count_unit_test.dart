@@ -17,7 +17,7 @@ void main() {
     expect(practiceOfGoalLabel(2, 5), '2 / 5번');
     expect(practiceRemainingLabel(3), '3번 남음');
     expect(practiceTotalLabel(12), contains('12번'));
-    expect(practiceCalendarMonthLabel(11, 12), '11월 12번');
+    expect(practiceCalendarLabel(practiceOfGoalLabel(2, 5)), '따라 말하기 2 / 5번');
   });
 
   test('목표와 캘린더 화면이 횟수를 문장이라 적지 않는다', () {

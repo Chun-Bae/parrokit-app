@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:parrokit/core/shared/widgets/wrapping_header.dart';
 
 import 'package:parrokit/core/shared/utils/new_day_on_resume.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
@@ -26,8 +25,7 @@ class StudyGardenPreview extends StatefulWidget {
 
   /// 날짜(yyyy-MM-dd) → 그날 복습한 단어 수(사용자 요청).
   ///
-  /// 칸 색과 '목표 완료'는 따라 말한 수만 본다. 단어 복습은 그 옆에
-  /// 나란히 적기만 한다.
+  /// 칸 색과 '목표 완료'는 따라 말한 수만 본다. 단어를 복습한 날에는 점을 찍는다.
   final Map<String, int> wordReviewCounts;
 
   /// 고른 날의 문장을 찾을 계정. 비우면 횟수만 보인다.
@@ -116,20 +114,15 @@ class _StudyGardenPreviewState extends State<StudyGardenPreview>
     final cells = ((offset + days + 6) ~/ 7) * 7;
     final monthDates =
         List.generate(days, (i) => DateTime(month.year, month.month, i + 1));
-    final activeDays = monthDates.where((date) => countFor(date) > 0).length;
-    final completedDays =
-        monthDates.where((date) => countFor(date) >= goalFor(date)).length;
-    // 머리의 수는 지금 펼친 달의 합이다. 날짜를 더해 보면 맞는다(5차 501).
+    // 아래의 수는 지금 펼친 달의 합이다. 날짜를 더해 보면 맞는다(5차 501).
     final monthTotal =
         monthDates.fold<int>(0, (sum, date) => sum + countFor(date));
-    final monthWordTotal =
-        monthDates.fold<int>(0, (sum, date) => sum + wordCountFor(date));
-    final monthWordLabel = wordReviewMonthLabel(monthWordTotal);
+    final monthWordLabel = wordReviewLabel(
+        monthDates.fold<int>(0, (sum, date) => sum + wordCountFor(date)));
     final isCurrentMonth =
         month.year == today.year && month.month == today.month;
-    final selectedCount = selected == null ? null : countFor(selected!);
     final selectedWordLabel =
-        selected == null ? null : wordReviewDayLabel(wordCountFor(selected!));
+        selected == null ? null : wordReviewLabel(wordCountFor(selected!));
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -140,47 +133,10 @@ class _StudyGardenPreviewState extends State<StudyGardenPreview>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          WrappingHeader(
-            leading: [
-              Text(
-                '학습 캘린더',
-                softWrap: false,
-                style: context.texts.headlineSmall.copyWith(color: ink),
-              ),
-            ],
-            trailing: [
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: palette.surfaceAlt,
-                  borderRadius: BorderRadius.circular(AppRadius.md),
-                ),
-                child: Text(
-                  practiceCalendarMonthLabel(month.month, monthTotal),
-                  style: context.texts.labelSmall.copyWith(color: ink),
-                ),
-              ),
-              if (monthWordLabel != null) ...[
-                const SizedBox(width: 6),
-                Container(
-                  key: const ValueKey('calendar-month-words'),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: palette.surfaceAlt,
-                    borderRadius: BorderRadius.circular(AppRadius.md),
-                  ),
-                  child: Text(
-                    monthWordLabel,
-                    style: context.texts.labelSmall.copyWith(color: ink),
-                  ),
-                ),
-              ],
-            ],
+          Text(
+            '학습 캘린더',
+            style: context.texts.headlineSmall.copyWith(color: ink),
           ),
-          // "연습한 문장이 많을수록 날짜가 진해져요" 부제는 아래 범례
-          // (안 한 날~목표 완료)와 같은 말이라 지웠다.
           const SizedBox(height: 16),
           Row(
             children: [
@@ -242,12 +198,15 @@ class _StudyGardenPreviewState extends State<StudyGardenPreview>
               final current = date == today;
               final chosen = date == selected;
               final complete = count >= goal;
-              final wordLabel = wordReviewDayLabel(wordCountFor(date));
+              final wordLabel = wordReviewLabel(wordCountFor(date));
               final label = future
                   ? '${date.month}월 $day일, 아직 오지 않은 날'
-                  : '${date.month}월 $day일, $count$practiceCountUnit 연습'
-                      '${wordLabel == null ? '' : ', $wordLabel 복습'}'
-                      '${complete ? ', 목표 완료' : ''}';
+                  : [
+                      '${date.month}월 $day일',
+                      practiceCalendarLabel('$count$practiceCountUnit'),
+                      if (wordLabel != null) wordLabel,
+                      if (complete) '목표 완료',
+                    ].join(', ');
 
               return Semantics(
                 label: label,
@@ -269,24 +228,36 @@ class _StudyGardenPreviewState extends State<StudyGardenPreview>
                     child: InkWell(
                       borderRadius: BorderRadius.circular(AppRadius.md),
                       onTap: future ? null : () => pick(date),
-                      child: Center(
-                        child: complete
-                            ? const Icon(Icons.check_rounded,
-                                size: 16, color: Colors.white)
-                            : Text(
-                                '$day',
-                                style: context.texts.bodySmall.copyWith(
-                                  color: level >= 3
-                                      ? Colors.white
-                                      : ink.withValues(
-                                          alpha: future ? 0.3 : 1,
-                                        ),
-                                  fontWeight: current
-                                      ? FontWeight.w800
-                                      : FontWeight.w500,
+                      child: Stack(children: [
+                        Center(
+                          child: complete
+                              ? const Icon(Icons.check_rounded,
+                                  size: 16, color: Colors.white)
+                              : Text(
+                                  '$day',
+                                  style: context.texts.bodySmall.copyWith(
+                                    color: level >= 3
+                                        ? Colors.white
+                                        : ink.withValues(
+                                            alpha: future ? 0.3 : 1,
+                                          ),
+                                    fontWeight: current
+                                        ? FontWeight.w800
+                                        : FontWeight.w500,
+                                  ),
                                 ),
-                              ),
-                      ),
+                        ),
+                        // 단어만 복습한 날은 칸 색이 옅은 채라 아무것도 안 한
+                        // 날처럼 보였다(12-29 아이폰).
+                        if (wordLabel != null && !future)
+                          Align(
+                            alignment: Alignment.bottomCenter,
+                            child: Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: _WordDot(level >= 3 ? Colors.white : ink),
+                            ),
+                          ),
+                      ]),
                     ),
                   ),
                 ),
@@ -294,29 +265,17 @@ class _StudyGardenPreviewState extends State<StudyGardenPreview>
             },
           ),
           const SizedBox(height: 16),
+          // 칸 색과 점이 무엇인지와 그달에 한 양을 한 번에 적는다. 전에는 위의 칩
+          // '12월 1번'·'단어 13개'와 아래의 '따라 말한 날 1일 · 목표 완료 0일', '안 한
+          // 날 ~ 목표 완료'로 갈려 있어 무엇을 센 것인지 알 수 없었다(12-29).
           Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            spacing: 14,
+            spacing: 18,
             runSpacing: 8,
             children: [
-              // 이 수는 따라 말한 날만 센다(칸 색·목표와 같다). 전에는 '학습 N일'
-              // 이라 적어 단어만 복습한 날도 센 것처럼 읽혔다(손님 눈 목록 9
-              // '수', 12-24 에뮬레이터). 무엇을 센 것인지 적는다.
-              Text(
-                '따라 말한 날 $activeDays일 · 목표 완료 $completedDays일',
-                style: context.texts.bodySmall.copyWith(color: ink),
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // 첫 칸은 '연습 안 한 날' 색이고 마지막 칸은 그날 목표를
-                  // 다 채운 날이다. '적게~완료'로는 무엇의 눈금인지 알기
-                  // 어려웠다(5차).
-                  Text('안 한 날',
-                      style: context.texts.labelSmall.copyWith(color: muted)),
-                  const SizedBox(width: 5),
-                  ...levels.map(
-                    (color) => Container(
+              _LegendItem(
+                marks: [
+                  for (final (i, color) in levels.indexed)
+                    Container(
                       width: 12,
                       height: 12,
                       margin: const EdgeInsets.only(right: 3),
@@ -324,12 +283,21 @@ class _StudyGardenPreviewState extends State<StudyGardenPreview>
                         color: color,
                         borderRadius: BorderRadius.circular(AppRadius.xs),
                       ),
+                      // 목표를 다 채운 날의 칸과 같은 표시다.
+                      child: i == levels.length - 1
+                          ? const Icon(Icons.check_rounded,
+                              size: 10, color: Colors.white)
+                          : null,
                     ),
-                  ),
-                  Text('목표 완료',
-                      style: context.texts.labelSmall.copyWith(color: muted)),
                 ],
+                text: practiceCalendarLabel('$monthTotal$practiceCountUnit'),
               ),
+              if (monthWordLabel != null)
+                _LegendItem(
+                  key: const ValueKey('calendar-month-words'),
+                  marks: [_WordDot(ink)],
+                  text: monthWordLabel,
+                ),
             ],
           ),
           // 날짜를 고르기 전에는 '날짜를 누르면 … 볼 수 있어요'라고 적혀 있었다.
@@ -337,10 +305,12 @@ class _StudyGardenPreviewState extends State<StudyGardenPreview>
           if (selected != null) ...[
             const SizedBox(height: 12),
             Text(
-              '${selected!.month}월 ${selected!.day}일 · '
-              '${practiceOfGoalLabel(selectedCount!, goalFor(selected!))}'
-              '${selectedWordLabel == null ? '' : ' · $selectedWordLabel'}'
-              '${selectedCount >= goalFor(selected!) ? ' · 목표 완료' : ''}',
+              [
+                '${selected!.month}월 ${selected!.day}일',
+                practiceCalendarLabel(practiceOfGoalLabel(
+                    countFor(selected!), goalFor(selected!))),
+                if (selectedWordLabel != null) selectedWordLabel,
+              ].join(' · '),
               key: const ValueKey('calendar-day-line'),
               style:
                   context.texts.labelSmall.copyWith(color: muted, height: 1.5),
@@ -352,4 +322,38 @@ class _StudyGardenPreviewState extends State<StudyGardenPreview>
       ),
     );
   }
+}
+
+/// 단어를 복습한 날의 점.
+class _WordDot extends StatelessWidget {
+  const _WordDot(this.color);
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: 4,
+        height: 4,
+        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+      );
+}
+
+/// 표시가 무엇인지와 그달에 한 양.
+class _LegendItem extends StatelessWidget {
+  const _LegendItem({super.key, required this.marks, required this.text});
+
+  final List<Widget> marks;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ...marks,
+          const SizedBox(width: 5),
+          Text(text,
+              style: context.texts.labelSmall
+                  .copyWith(color: HomeTokens.of(context).ink)),
+        ],
+      );
 }

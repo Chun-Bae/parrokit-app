@@ -36,7 +36,7 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    expect(labelOf(tester, '11월 17일'), '11월 17일, 3번 연습');
+    expect(labelOf(tester, '11월 17일'), '11월 17일, 따라 말하기 3번');
   });
 
   testWidgets('앞으로 올 날은 아직 오지 않은 날이라고 말한다', (tester) async {
@@ -60,7 +60,7 @@ void main() {
       counts: {'2026-11-18': 2},
     ));
     await tester.pumpAndSettle();
-    expect(labelOf(tester, '11월 18일'), '11월 18일, 2번 연습');
+    expect(labelOf(tester, '11월 18일'), '11월 18일, 따라 말하기 2번');
   });
 
   // 달의 날수와 1일이 놓이는 요일 칸(정리 잡 반복 836, `+ 1`↔`- 1` 바꾸기).
