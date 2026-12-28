@@ -149,13 +149,13 @@ void main() {
   }
 
   group('누가 무엇을 할 수 있나', () {
-    testWidgets('내 글: 수정·지우기만', (tester) async {
+    testWidgets('내 글: 고치기·지우기만', (tester) async {
       await openSheet(tester, _post());
-      expect(find.text('수정'), findsOneWidget);
+      expect(find.text('고치기'), findsOneWidget);
       expect(find.text('지우기'), findsOneWidget);
       expect(find.text('차단'), findsNothing);
       expect(find.text('신고'), findsNothing);
-      expect(tester.getTopLeft(find.text('수정')).dy,
+      expect(tester.getTopLeft(find.text('고치기')).dy,
           lessThan(tester.getTopLeft(find.text('지우기')).dy));
     });
 
@@ -163,24 +163,24 @@ void main() {
       await openSheet(tester, _post(author: 'them'));
       expect(find.text('차단'), findsOneWidget);
       expect(find.text('신고'), findsOneWidget);
-      expect(find.text('수정'), findsNothing);
+      expect(find.text('고치기'), findsNothing);
       expect(find.text('지우기'), findsNothing);
     });
 
     testWidgets('로그인하지 않았으면 남의 글로 본다', (tester) async {
       user.user = null;
       await openSheet(tester, _post());
-      expect(find.text('수정'), findsNothing);
+      expect(find.text('고치기'), findsNothing);
       expect(find.text('지우기'), findsNothing);
       expect(find.text('신고'), findsOneWidget);
     });
   });
 
   // 셋(글·투표·질문) 다 같은 글쓰기 화면을 고치기로 연다.
-  testWidgets('수정을 누르면 그 글을 담아 글쓰기 화면을 연다', (tester) async {
+  testWidgets('고치기를 누르면 그 글을 담아 글쓰기 화면을 연다', (tester) async {
     final post = _post();
     await openSheet(tester, post);
-    await tester.tap(find.text('수정'));
+    await tester.tap(find.text('고치기'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 

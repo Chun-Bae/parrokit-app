@@ -43,7 +43,7 @@ Future<void> showPostOptionsSheet({
     actions: [
       if (isMyPost)
         CommunityOptionAction(
-          label: '수정',
+          label: '고치기',
           onTap: () => _editPost(context, post),
         ),
       if (isMyPost)

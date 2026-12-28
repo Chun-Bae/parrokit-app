@@ -121,7 +121,7 @@ void main() {
 
     testWidgets('답글이면 답글이라고 부른다', (tester) async {
       await openDialog(tester, content: '무언가', reply: true);
-      expect(find.text('답글 수정'), findsOneWidget);
+      expect(find.text('답글 고치기'), findsOneWidget);
       await tester.enterText(
           find.byKey(const ValueKey('comment-edit-input')), '');
       await tester.pumpAndSettle();
@@ -244,14 +244,14 @@ void main() {
       // 공용 시트가 다섯 가지를 다 갖는다.
       final sheet = source(
           'lib/features/community/shared/presentation/widgets/comment_options_sheet.dart');
-      expect(sheet, contains("label: '수정'"));
+      expect(sheet, contains("label: '고치기'"));
       expect(sheet, contains("label: '지우기'"));
       expect(sheet, contains('buildCommunityBlockAction('));
       expect(sheet, contains('buildCommunityReportAction('));
       expect(sheet, contains('showCommentEditDialog('));
       expect(sheet, contains('confirmDeleteComment('));
       // 수정이 지우기보다 앞이다(글 옵션과 같은 차례).
-      expect(sheet.indexOf("label: '수정'"),
+      expect(sheet.indexOf("label: '고치기'"),
           lessThan(sheet.indexOf("label: '지우기'")));
       // 내 댓글인지는 시트가 센다. 부르는 쪽이 세면 한 화면만 다를 수 있다.
       expect(sheet, contains('comment.authorId == currentUser.id'));

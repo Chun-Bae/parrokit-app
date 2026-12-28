@@ -83,7 +83,7 @@ class _CommentEditDialogState extends State<_CommentEditDialog> {
       key: const ValueKey('comment-edit-dialog'),
       shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.lg)),
-      title: Text('${widget.kind} 수정',
+      title: Text('${widget.kind} 고치기',
           style: const TextStyle(fontWeight: FontWeight.bold)),
       content: Column(
         mainAxisSize: MainAxisSize.min,

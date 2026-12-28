@@ -33,7 +33,8 @@ Future<void> _open(
 void main() {
   testWidgets('취소하면 false, 지우기를 누르면 true', (tester) async {
     await _open(tester, confirmDeleteComment);
-    expect(find.byKey(const ValueKey('delete-comment-confirm')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('delete-comment-confirm')), findsOneWidget);
     expect(find.text('이 댓글을 지울까요?\n지우면 되돌릴 수 없어요.'), findsOneWidget);
 
     await tester.tap(find.text('취소'));
@@ -125,13 +126,13 @@ void main() {
   test('공용 글 옵션 시트가 네 가지를 다 갖는다', () {
     final sheet = _code(
         'lib/features/community/shared/presentation/widgets/post_options_sheet.dart');
-    expect(sheet, contains("label: '수정'"));
+    expect(sheet, contains("label: '고치기'"));
     expect(sheet, contains("label: '지우기'"));
     expect(sheet, contains('buildCommunityBlockAction('));
     expect(sheet, contains('buildCommunityReportAction('));
     // 수정이 지우기보다 앞이다.
-    expect(sheet.indexOf("label: '수정'"),
-        lessThan(sheet.indexOf("label: '지우기'")));
+    expect(
+        sheet.indexOf("label: '고치기'"), lessThan(sheet.indexOf("label: '지우기'")));
     // 내 글인지는 시트가 센다.
     expect(sheet, contains('post.authorId == currentUser.id'));
     // 지운 뒤에는 그 화면을 닫는다.

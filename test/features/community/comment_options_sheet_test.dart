@@ -114,15 +114,15 @@ void main() {
   }
 
   group('누가 무엇을 할 수 있나', () {
-    testWidgets('내 댓글: 수정·지우기만', (tester) async {
+    testWidgets('내 댓글: 고치기·지우기만', (tester) async {
       await openSheet(tester, _comment());
-      expect(find.text('수정'), findsOneWidget);
+      expect(find.text('고치기'), findsOneWidget);
       expect(find.text('지우기'), findsOneWidget);
       expect(find.text('차단'), findsNothing);
       expect(find.text('신고'), findsNothing);
       expect(find.text('닫기'), findsOneWidget);
       // 글 옵션과 같은 차례다 - 수정이 지우기 위.
-      expect(tester.getTopLeft(find.text('수정')).dy,
+      expect(tester.getTopLeft(find.text('고치기')).dy,
           lessThan(tester.getTopLeft(find.text('지우기')).dy));
     });
 
@@ -130,7 +130,7 @@ void main() {
       await openSheet(tester, _comment(author: 'them'));
       expect(find.text('차단'), findsOneWidget);
       expect(find.text('신고'), findsOneWidget);
-      expect(find.text('수정'), findsNothing);
+      expect(find.text('고치기'), findsNothing);
       expect(find.text('지우기'), findsNothing);
     });
 
@@ -138,7 +138,7 @@ void main() {
     testWidgets('로그인하지 않았으면 남의 댓글로 본다', (tester) async {
       user.user = null;
       await openSheet(tester, _comment());
-      expect(find.text('수정'), findsNothing);
+      expect(find.text('고치기'), findsNothing);
       expect(find.text('지우기'), findsNothing);
       expect(find.text('신고'), findsOneWidget);
     });
@@ -147,13 +147,13 @@ void main() {
     testWidgets('지운 댓글에는 아무것도 열지 않는다', (tester) async {
       await openSheet(tester, _comment(status: 'deleted'));
       expect(find.text('닫기'), findsNothing);
-      expect(find.text('수정'), findsNothing);
+      expect(find.text('고치기'), findsNothing);
     });
 
     testWidgets('닫기를 누르면 닫히고 아무 일도 없다', (tester) async {
       await openSheet(tester, _comment());
       await tapRow(tester, '닫기');
-      expect(find.text('수정'), findsNothing);
+      expect(find.text('고치기'), findsNothing);
       expect(community.calls, isEmpty);
     });
   });
@@ -194,7 +194,7 @@ void main() {
     });
   });
 
-  group('수정', () {
+  group('고치기', () {
     Future<void> editTo(WidgetTester tester, String text) async {
       await tester.enterText(
           find.byKey(const ValueKey('comment-edit-input')), text);
@@ -205,8 +205,8 @@ void main() {
 
     testWidgets('지금 글을 채워서 열고, 고친 글을 그 댓글에 적고 알린다', (tester) async {
       await openSheet(tester, _comment());
-      await tapRow(tester, '수정');
-      expect(find.text('댓글 수정'), findsOneWidget);
+      await tapRow(tester, '고치기');
+      expect(find.text('댓글 고치기'), findsOneWidget);
       expect(find.widgetWithText(TextField, '원래 글'), findsOneWidget);
 
       await editTo(tester, '  고친 글  ');
@@ -217,13 +217,13 @@ void main() {
 
     testWidgets('답글이면 답글이라고 부른다', (tester) async {
       await openSheet(tester, _comment(parentId: 'c0'));
-      await tapRow(tester, '수정');
-      expect(find.text('답글 수정'), findsOneWidget);
+      await tapRow(tester, '고치기');
+      expect(find.text('답글 고치기'), findsOneWidget);
     });
 
     testWidgets('취소하면 고치지 않는다', (tester) async {
       await openSheet(tester, _comment());
-      await tapRow(tester, '수정');
+      await tapRow(tester, '고치기');
       await tapRow(tester, '취소');
       expect(community.calls, isEmpty);
       expect(find.text(commentEditedMessage), findsNothing);
@@ -232,7 +232,7 @@ void main() {
     testWidgets('못 고쳤으면 고쳤다고 하지 않는다', (tester) async {
       community.succeed = false;
       await openSheet(tester, _comment());
-      await tapRow(tester, '수정');
+      await tapRow(tester, '고치기');
       await editTo(tester, '고친 글');
 
       expect(find.text(commentEditFailedMessage), findsOneWidget);

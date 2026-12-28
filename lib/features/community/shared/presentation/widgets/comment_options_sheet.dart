@@ -40,17 +40,16 @@ Future<void> showCommentOptionsSheet({
   if (comment.isDeleted) return;
 
   final currentUser = context.read<UserProvider>().currentUser;
-  final isMyComment =
-      currentUser != null && comment.authorId == currentUser.id;
+  final isMyComment = currentUser != null && comment.authorId == currentUser.id;
 
   await showCommunityOptionsSheet(
     context: context,
     title: '댓글 옵션',
     actions: [
-      // 글 옵션과 같은 차례다 - 수정, 지우기(반복 75).
+      // 글 옵션과 같은 차례다 - 고치기, 지우기(반복 75).
       if (isMyComment)
         CommunityOptionAction(
-          label: '수정',
+          label: '고치기',
           onTap: () => _editComment(context, postId, comment),
         ),
       if (isMyComment)
