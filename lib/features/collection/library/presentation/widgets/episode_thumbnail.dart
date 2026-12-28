@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:parrokit/core/shared/theme/app_spacing.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
+import 'package:parrokit/core/shared/widgets/sound_cover.dart';
 
 /// [역할]
 /// 에피소드 썸네일 표시 위젯.
 ///
-/// [imageProvider]가 없으면 플레이스홀더를 표시합니다.
+/// [imageProvider]가 없으면 플레이스홀더를, 소리로 만든 클립이면 소리 그림을 표시합니다.
 /// 하단에 [duration]을 표시합니다.
 class EpisodeThumbnail extends StatelessWidget {
   const EpisodeThumbnail({
@@ -58,29 +59,41 @@ class EpisodeThumbnail extends StatelessWidget {
 
     return Column(
       children: [
-        Stack(
-          alignment: Alignment.center,
-          children: [
-            thumb,
-            if (imageProvider != null)
-              Container(
-                width: width,
-                height: height,
-                decoration: BoxDecoration(
+        CoverBuilder(
+          bytes: switch (imageProvider) {
+            MemoryImage(:final bytes) => bytes,
+            _ => null,
+          },
+          builder: (context, soundOnly) => soundOnly
+              ? ClipRRect(
                   borderRadius: BorderRadius.circular(AppRadius.sm),
-                  color: Colors.black26,
+                  child: SizedBox(
+                      width: width, height: height, child: const SoundCover()),
+                )
+              : Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    thumb,
+                    if (imageProvider != null)
+                      Container(
+                        width: width,
+                        height: height,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(AppRadius.sm),
+                          color: Colors.black26,
+                        ),
+                      ),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: Colors.black45,
+                        borderRadius: BorderRadius.circular(AppRadius.xl),
+                      ),
+                      padding: const EdgeInsets.all(AppSpacing.xs),
+                      child: const Icon(Icons.play_arrow_rounded,
+                          color: Colors.white, size: 20),
+                    ),
+                  ],
                 ),
-              ),
-            Container(
-              decoration: BoxDecoration(
-                color: Colors.black45,
-                borderRadius: BorderRadius.circular(AppRadius.xl),
-              ),
-              padding: const EdgeInsets.all(AppSpacing.xs),
-              child: const Icon(Icons.play_arrow_rounded,
-                  color: Colors.white, size: 20),
-            ),
-          ],
         ),
         if (duration != null) ...[
           const SizedBox(height: 6),

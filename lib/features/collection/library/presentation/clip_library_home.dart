@@ -10,6 +10,7 @@
 // 데이터는 바꾸지 않는다. 예전 화면은 그대로 있고, 더보기 > 앱 >
 // "새 클립 화면"을 끄면 돌아간다(AppConfig.newClipLibrary).
 
+import 'package:parrokit/core/shared/widgets/sound_cover.dart';
 import 'package:parrokit/core/content/typed_tags.dart';
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
 import 'package:parrokit/core/shared/widgets/app_empty_state.dart';
@@ -737,14 +738,18 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
                         child: AspectRatio(
                           aspectRatio: 16 / 9,
                           child: thumb != null
-                              ? Image.memory(thumb,
-                                  fit: BoxFit.cover,
-                                  // 영상 크기 그대로 풀지 않는다(EpisodeThumbnail과
-                                  // 같은 까닭).
-                                  cacheWidth: (200 *
-                                          MediaQuery.devicePixelRatioOf(
-                                              context))
-                                      .round())
+                              ? CoverBuilder(
+                                  bytes: thumb,
+                                  builder: (context, soundOnly) => soundOnly
+                                      ? const SoundCover(iconSize: 32)
+                                      : Image.memory(thumb,
+                                          fit: BoxFit.cover,
+                                          // 영상 크기 그대로 풀지 않는다
+                                          // (EpisodeThumbnail과 같은 까닭).
+                                          cacheWidth: (200 *
+                                                  MediaQuery.devicePixelRatioOf(
+                                                      context))
+                                              .round()))
                               : Container(
                                   color: cs.surfaceContainerHighest,
                                   child: Icon(Icons.play_arrow_rounded,

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import 'package:parrokit/core/shared/widgets/sound_cover.dart';
 import 'package:parrokit/core/app/router/app_routes.dart';
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
 import 'package:parrokit/features/collection/shell/presentation/collection_shell_screen.dart';
@@ -293,9 +294,14 @@ class _StorageCacheManagementScreenState
                   height: 72,
                   color: cs.surfaceContainerHighest,
                   child: item.thumbnail != null
-                      ? Image.memory(
-                          item.thumbnail!,
-                          fit: BoxFit.cover,
+                      ? CoverBuilder(
+                          bytes: item.thumbnail,
+                          builder: (context, soundOnly) => soundOnly
+                              ? const SoundCover(iconSize: 32)
+                              : Image.memory(
+                                  item.thumbnail!,
+                                  fit: BoxFit.cover,
+                                ),
                         )
                       : Icon(
                           Icons.play_circle_outline_rounded,
