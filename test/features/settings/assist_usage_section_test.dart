@@ -15,6 +15,7 @@ import 'package:parrokit/core/content/example_credits.dart';
 import 'package:parrokit/core/content/sentence_assist.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/core/shared/utils/new_day_on_resume.dart';
+import 'package:parrokit/core/shared/widgets/currency_icon.dart';
 import 'package:parrokit/features/settings/more/presentation/sections/assist_usage_section.dart';
 import 'package:parrokit/features/settings/subscription/domain/subscription_quota.dart';
 import 'package:parrokit/features/settings/subscription/domain/subscription_tier.dart';
@@ -571,6 +572,37 @@ void main() {
 
       expect(assist.refreshCalls, before + 1, reason: '안 읽으면 들어온 몫이 화면에 안 보인다');
     });
+  });
+
+  // '+5'만 적힌 단추를 누르면 묻지 않고 패롯 3개가 나갔다. 값은 아래 줄에
+  // 따로 있었다(12-29). 좁은 폰에서 글씨를 키워도 단추 안에 다 들어와야 한다.
+  testWidgets('사기 단추 안에 드는 패롯 수가 적혀 있다', (tester) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await _pump(
+        tester,
+        _FakeAssist(
+            dailyLimit: 3,
+            remainingToday: 3,
+            exampleDailyLimit: 10,
+            examplesRemainingToday: 10),
+        parrots: 10);
+    for (final (key, cost) in [
+      ('assist-usage-buy-assist', assistCreditCost(1)),
+      ('assist-usage-buy', exampleCreditCost(1)),
+    ]) {
+      final button = find.byKey(ValueKey(key));
+      final price =
+          find.descendant(of: button, matching: find.byType(CurrencyAmount));
+      expect(tester.widget<CurrencyAmount>(price).currency, Currency.parrot);
+      expect(tester.widget<CurrencyAmount>(price).amount, cost);
+      expect(tester.getRect(button).contains(tester.getRect(price).topRight),
+          isTrue);
+    }
+    expect(tester.takeException(), isNull);
   });
 
   // 한쪽만 눌렀는데 두 단추가 함께 돌았다(5차). 둘 다 빙글빙글 도니 두

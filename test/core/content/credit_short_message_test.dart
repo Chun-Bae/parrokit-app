@@ -68,15 +68,15 @@ void main() {
     expect(exampleCreditBlocked(parrots: 4, packs: 2), contains('2개 모자라요'));
   });
 
-  // 지금 두 묶음 값이 같아서 화면은 안내 줄과 막힌 까닭을 **한 번만** 적는다
-  // (`creditPackPriceHint`의 주석, `assist-usage-buy-blocked` 한 줄).
+  // 지금 두 묶음 값이 같아서 화면은 막힌 까닭을 **한 번만** 적는다
+  // (`assist-usage-buy-blocked` 한 줄). 값은 단추마다 제 것을 적는다.
   // 값이 갈라지면 그 한 줄이 한쪽 단추에 거짓이 된다 - 그때 알도록 둔다.
   test('두 묶음 값이 갈라지면 화면도 갈라야 한다', () {
     expect(
       assistCreditPackParrots,
       exampleCreditPackParrots,
-      reason: '두 묶음 값이 갈라졌다. assist_usage_section의 안내 줄'
-          "(creditPackPriceHint)과 막힌 까닭(assist-usage-buy-blocked)을 "
+      reason: '두 묶음 값이 갈라졌다. assist_usage_section의 막힌 까닭'
+          '(assist-usage-buy-blocked)을 '
           '단추마다 따로 적어야 한다. 지금은 예문 값만 적는다',
     );
   });

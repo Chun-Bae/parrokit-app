@@ -6,6 +6,7 @@
 // 실행: flutter test test/features/settings/more_assist_buttons_test.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/core/shared/widgets/currency_icon.dart';
 import 'package:parrokit/core/content/assist_usage_text.dart';
 import 'package:parrokit/core/content/default_conversation_sentences.dart';
 import 'package:parrokit/core/content/my_word_store.dart';
@@ -173,7 +174,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('assist-usage-buy-assist')),
           findsOneWidget);
-      expect(find.text('한 묶음에 패롯 3개예요.'), findsOneWidget);
+      // 드는 패롯은 단추 안에 있다(12-29).
+      expect(find.byType(CurrencyAmount), findsNWidgets(2));
       expect(find.text('패롯 받기'), findsNothing, reason: '패롯이 넉넉하다');
 
       assist.give(5);

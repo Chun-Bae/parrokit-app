@@ -9,6 +9,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:parrokit/core/shared/widgets/assist_icon.dart';
+import 'package:parrokit/core/shared/widgets/currency_icon.dart';
 import 'package:provider/provider.dart';
 
 import 'package:parrokit/core/content/assist_usage_text.dart';
@@ -296,8 +297,9 @@ class _AssistUsageSectionState extends State<AssistUsageSection>
                     .copyWith(color: cs.onSurfaceVariant),
               ),
             const SizedBox(height: 8),
-            // 두 단추를 가로로 나란히 둔다(사용자 요청, 5차 536). 글이 길면
-            // 안 들어가므로 값은 빼고 아래 안내 줄에 한 번만 적는다.
+            // 두 단추를 가로로 나란히 둔다(사용자 요청, 5차 536). 값은 패롯
+            // 그림과 수로 단추 안에 둔다. 아래 줄에 따로 적었을 때는 '+5'만 보고
+            // 누르면 묻지도 않고 패롯이 나갔다(12-29).
             // 살 수 없으면 까닭을 단추 아래에 적는다. 눌리는데 아무 일도
             // 없는 단추를 오늘만 세 번 고쳤다(519·525·526).
             Row(
@@ -314,6 +316,7 @@ class _AssistUsageSectionState extends State<AssistUsageSection>
                             dimension: 16,
                             child: CircularProgressIndicator(strokeWidth: 2))
                         : _buyLabel(AssistKind.meaning, assistCreditBuyLabel(1),
+                            cost: assistCreditCost(1),
                             semantics: assistCreditBuySemantics(1)),
                   ),
                 ),
@@ -329,17 +332,11 @@ class _AssistUsageSectionState extends State<AssistUsageSection>
                             child: CircularProgressIndicator(strokeWidth: 2))
                         : _buyLabel(
                             AssistKind.example, exampleCreditBuyLabel(1),
+                            cost: exampleCreditCost(1),
                             semantics: exampleCreditBuySemantics(1)),
                   ),
                 ),
               ],
-            ),
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(creditPackPriceHint(1),
-                  key: const ValueKey('assist-usage-price'),
-                  style: context.texts.bodySmall
-                      .copyWith(color: cs.onSurfaceVariant)),
             ),
             if (cantBuy != null)
               Padding(
@@ -373,20 +370,26 @@ ButtonStyle _buyButtonStyle(BuildContext context, ColorScheme cs) =>
       textStyle: context.texts.labelLarge.copyWith(fontWeight: FontWeight.w700),
     );
 
-/// 사기 단추 속 그림 + 말. 두 단추가 좁게 나란히 서므로 그림은 작게 둔다.
-Widget _buyLabel(AssistKind kind, String text, {required String semantics}) =>
+/// 사기 단추 속: 무엇이 몇 번 느는지, 패롯이 몇 개 드는지.
+Widget _buyLabel(AssistKind kind, String text,
+        {required int cost, required String semantics}) =>
     Semantics(
       label: semantics,
       // 글은 '+5'뿐이라 눈으로는 옆 그림이 무엇인지 말해 주지만,
       // 읽어 주는 쪽에는 그 그림이 없다(5차 567).
       excludeSemantics: true,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          AssistIcon(kind, size: 16),
-          const SizedBox(width: 6),
-          Flexible(child: Text(text, overflow: TextOverflow.ellipsis)),
-        ],
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AssistIcon(kind, size: 16),
+            const SizedBox(width: 6),
+            Text(text),
+            const SizedBox(width: 16),
+            CurrencyAmount(Currency.parrot, cost, iconSize: 16),
+          ],
+        ),
       ),
     );
 

@@ -40,16 +40,12 @@ int exampleCreditGain(int packs) => exampleCreditPackCredits * packs;
 /// 무엇을 사는지는 단추 안 그림이 말한다. 글은 **몇 번이 느는지**만
 /// 적는다(5차 567, 사용자 요청). 이름까지 넣으면 두 단추가 가로로
 /// 나란히 설 자리에 안 들어가, 실기기에서 글씨가 잘렸다.
-/// 값은 둘 다 같은 3패롯이라 카드 안내 줄에 한 번만 적는다.
+/// 값은 단추 안에 패롯 그림과 수로 붙인다(12-29).
 String exampleCreditBuyLabel(int packs) => '+${exampleCreditGain(packs)}';
 
 /// 그림만으로는 읽어 주지 못하는 곳(스크린 리더)에 쓸 말.
 String exampleCreditBuySemantics(int packs) =>
-    '예문 +${exampleCreditGain(packs)}번';
-
-/// 한 묶음 값. 두 단추가 같은 값이라 안내 줄에 한 번만 적는다.
-String creditPackPriceHint(int packs) =>
-    '한 묶음에 패롯 ${exampleCreditCost(packs)}개예요.';
+    '예문 +${exampleCreditGain(packs)}번, 패롯 ${exampleCreditCost(packs)}개';
 
 int assistCreditCost(int packs) => assistCreditPackParrots * packs;
 int assistCreditGain(int packs) => assistCreditPackCredits * packs;
@@ -58,7 +54,8 @@ String assistCreditBuyLabel(int packs) => '+${assistCreditGain(packs)}';
 
 /// 그림만으로는 읽어 주지 못하는 곳에 쓸 말.
 String assistCreditBuySemantics(int packs) =>
-    '$fillBasicsSubject +${assistCreditGain(packs)}번';
+    '$fillBasicsSubject +${assistCreditGain(packs)}번, '
+    '패롯 ${assistCreditCost(packs)}개';
 
 /// 뜻·발음 몫을 살 수 없을 때. 살 수 있으면 null.
 String? assistCreditBlocked({required int? parrots, int packs = 1}) {
@@ -90,8 +87,7 @@ String assistCreditShortMessage(int have, int packs) =>
     _creditShortMessage(assistCreditCost(packs), have);
 
 /// 응답이 늦을 때. 두 번 깎이지 않는다는 것까지 적는다.
-const String exampleCreditSlowMessage =
-    '응답이 늦어요. 다시 눌러도 두 번 깎이지 않아요.';
+const String exampleCreditSlowMessage = '응답이 늦어요. 다시 눌러도 두 번 깎이지 않아요.';
 
 /// 아까 늦게 간 요청이 이미 반영돼 있었을 때.
 const String exampleCreditAlreadyMessage = '아까 누른 것이 이미 들어가 있었어요.';
@@ -157,10 +153,10 @@ class ExampleCreditsService {
       }).timeout(buyCallTimeout);
       final data = Map<String, dynamic>.from(result.data);
       return ExampleCreditsResult(
-        credits: ((assist ? data['assistCredits'] : data['exampleCredits'])
-                as num?)
-            ?.toInt() ??
-            0,
+        credits:
+            ((assist ? data['assistCredits'] : data['exampleCredits']) as num?)
+                    ?.toInt() ??
+                0,
         bought: (data['boughtCredits'] as num?)?.toInt() ?? 0,
         spent: (data['spentParrots'] as num?)?.toInt() ?? 0,
       );

@@ -92,19 +92,17 @@ void main() {
       expect(assistCreditGain(1) * 2, exampleCreditGain(1));
     });
 
-    // 두 단추를 가로로 두면서 글을 줄였다(5차 536). 값은 둘 다 같은
-    // 3패롯이라 단추마다 되풀이하지 않고 안내 줄에 한 번만 적는다.
+    // 두 단추를 가로로 두면서 글을 줄였다(5차 536). 값은 패롯
+    // 그림과 수로 단추 안에 붙는다(12-29, assist_usage_section_test).
     test('단추 글은 짧고 단위를 가린다', () {
       // 단추가 좁아 '생성'은 떼고 주어만 쓴다(5차 562).
       // 단추 안에는 숫자만. 무엇을 사는지는 옆 그림이 말한다
       // (5차 567, 사용자 요청 - 실기기에서 글씨가 잘렸다).
       expect(assistCreditBuyLabel(1), '+5');
       expect(exampleCreditBuyLabel(1), '+10');
-      // 읽어 주는 쪽에는 이름까지 그대로 준다.
-      expect(assistCreditBuySemantics(1), '뜻·발음·원문 +5번');
-      expect(exampleCreditBuySemantics(1), '예문 +10번');
-      // 값이 어디에도 없으면 안 된다.
-      expect(creditPackPriceHint(1), '한 묶음에 패롯 3개예요.');
+      // 읽어 주는 쪽에는 이름과 값까지 준다.
+      expect(assistCreditBuySemantics(1), '뜻·발음·원문 +5번, 패롯 3개');
+      expect(exampleCreditBuySemantics(1), '예문 +10번, 패롯 3개');
     });
 
     test('패롯이 모자라면 막는다', () {
