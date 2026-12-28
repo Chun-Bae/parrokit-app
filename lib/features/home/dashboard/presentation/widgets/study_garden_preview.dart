@@ -300,9 +300,8 @@ class _StudyGardenPreviewState extends State<StudyGardenPreview>
             runSpacing: 8,
             children: [
               // 이 수는 따라 말한 날만 센다(칸 색·목표와 같다). 전에는 '학습 N일'
-              // 이라 적었는데, 바로 아래 그래프의 '학습 N일'은 단어만 복습한
-              // 날도 세어서 같은 말이 2일과 3일로 달랐다(손님 눈 목록 9 '수',
-              // 12-24 에뮬레이터). 무엇을 센 것인지 적는다.
+              // 이라 적어 단어만 복습한 날도 센 것처럼 읽혔다(손님 눈 목록 9
+              // '수', 12-24 에뮬레이터). 무엇을 센 것인지 적는다.
               Text(
                 '따라 말한 날 $activeDays일 · 목표 완료 $completedDays일',
                 style: context.texts.bodySmall.copyWith(color: ink),

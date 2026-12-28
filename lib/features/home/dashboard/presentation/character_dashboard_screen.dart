@@ -27,7 +27,7 @@ import 'package:parrokit/core/shared/widgets/tip_dialog.dart';
 
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'widgets/study_garden_preview.dart';
-import 'widgets/study_trend_chart.dart';
+import 'widgets/most_practiced_card.dart';
 import 'widgets/other_language_reviews.dart';
 import 'widgets/sentence_history_dashboard.dart';
 import 'widgets/word_history_dashboard.dart';
@@ -456,12 +456,8 @@ class _CharacterDashboardScreenState extends State<CharacterDashboardScreen>
                   wordReviewCounts: wordReviewCounts,
                   dailyGoal: dailyGoal,
                 );
-                // 캘린더는 '어느 날 했는지', 그래프는 '얼마나 했는지'를
-                // 보여 준다. 같은 기록을 읽으므로 수가 어긋나지 않는다.
-                final trendChart = StudyTrendChart(
-                  practiceCounts: practiceCounts,
-                  wordReviewCounts: wordReviewCounts,
-                );
+                final mostPracticed =
+                    MostPracticedCard(accountId: accountId, language: language);
 
                 if (!usesWideDashboard(screen)) {
                   return ListView(
@@ -476,14 +472,13 @@ class _CharacterDashboardScreenState extends State<CharacterDashboardScreen>
                       ...records.map(padded),
                       const SizedBox(height: 30),
                       padded(garden),
-                      const SizedBox(height: 30),
-                      padded(trendChart),
+                      padded(mostPracticed),
                     ],
                   );
                 }
 
                 // 아이패드처럼 넓은 화면은 두 칸으로 나눈다(2026-12-09, 사용자
-                // 요청). 왼쪽은 앵무새 무대·오늘 목표 아래에 학습 캘린더와 그래프,
+                // 요청). 왼쪽은 앵무새 무대·오늘 목표 아래에 학습 캘린더와 문장 순위,
                 // 오른쪽은 기록(문장·단어·공유 문장)이다. 전에는
                 // 아이폰 한 줄 화면을 가로로 늘려서 카드마다 화면 폭을 다 썼다.
                 // 왼쪽은 아이폰 폭쯤으로 두어 무대가 익숙한 모양으로 보이고,
@@ -505,8 +500,7 @@ class _CharacterDashboardScreenState extends State<CharacterDashboardScreen>
                             padded(languageRow),
                             const SizedBox(height: 20),
                             padded(garden),
-                            const SizedBox(height: 30),
-                            padded(trendChart),
+                            padded(mostPracticed),
                           ],
                         ),
                       ),

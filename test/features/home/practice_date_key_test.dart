@@ -1,31 +1,20 @@
 // 대시보드가 연습 달력과 같은 날짜 열쇠로 기록을 찾는다(정리 잡 반복 324).
 //
 // 연습 달력(`PracticeCalendar.dateKey`)이 'yyyy-MM-dd'로 기록을 적는데,
-// 학습 추이 그래프와 학습 정원이 같은 글을 제 손으로 다시 지어 찾았다.
-// 한쪽만 바뀌면(예: 앞 0을 빼면) 기록은 있는데 그래프·정원이 조용히 빈다.
+// 학습 정원이 같은 글을 제 손으로 다시 지어 찾았다.
+// 한쪽만 바뀌면(예: 앞 0을 빼면) 기록은 있는데 정원이 조용히 빈다.
 //
 // 실행: flutter test test/features/home/practice_date_key_test.dart
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/content/practice_calendar.dart';
-import 'package:parrokit/features/home/dashboard/presentation/widgets/study_trend_chart.dart';
 
 void main() {
   test('달력 열쇠는 앞 0을 채운 yyyy-MM-dd다', () {
     expect(PracticeCalendar.dateKey(DateTime(2026, 1, 5)), '2026-01-05');
     expect(PracticeCalendar.dateKey(DateTime(2026, 12, 31, 23, 59)),
         '2026-12-31');
-  });
-
-  test('학습 추이 그래프는 달력 열쇠를 그대로 쓴다', () {
-    for (final d in [
-      DateTime(2026, 1, 5),
-      DateTime(2026, 11, 30),
-      DateTime(999, 2, 3),
-    ]) {
-      expect(studyTrendDateKey(d), PracticeCalendar.dateKey(d));
-    }
   });
 
   test('날짜 열쇠를 손으로 짓는 곳은 달력과 사용자 파일뿐이다', () {
