@@ -334,6 +334,7 @@ class LibrarySearchSheet extends StatefulWidget {
     this.head,
     this.load,
     this.memory,
+    this.showSentence,
   });
 
   /// 있으면 여기 적힌 낱말·종류로 시작하고, 바뀔 때마다 여기에 적는다.
@@ -349,6 +350,10 @@ class LibrarySearchSheet extends StatefulWidget {
 
   /// 테스트에서 데이터를 넣을 때 쓴다. 없으면 기기·계정 저장소와 클립 DB에서 읽는다.
   final Future<LibrarySearchData> Function()? load;
+
+  /// 테스트에서 문장 상세 대신 띄울 것. 없으면 진짜 문장 상세를 연다.
+  final Future<void> Function(
+      BuildContext context, DefaultConversationSentence sentence)? showSentence;
 
   @override
   State<LibrarySearchSheet> createState() => _LibrarySearchSheetState();
@@ -457,14 +462,26 @@ class _LibrarySearchSheetState extends State<LibrarySearchSheet> {
     }
   }
 
+  /// 결과를 열기 전에 검색 칸에서 손을 뗀다. 그대로 두면 상세를 닫고 돌아올
+  /// 때 칸이 다시 잡혀 자판이 올라오고, 보던 결과를 가린다(12-28 에뮬레이터).
+  /// 다시 치려면 칸을 누르면 된다.
+  void _dropKeyboard() => FocusManager.instance.primaryFocus?.unfocus();
+
   Future<void> _openSentence(DefaultConversationSentence sentence) async {
-    await showSentenceDetails(context,
-        sentence: sentence, accountId: widget.accountId);
+    _dropKeyboard();
+    final show = widget.showSentence;
+    if (show != null) {
+      await show(context, sentence);
+    } else {
+      await showSentenceDetails(context,
+          sentence: sentence, accountId: widget.accountId);
+    }
     // 상세에서 지웠을 수 있으니 다시 읽는다.
     if (mounted) await _reload();
   }
 
   Future<void> _openWord(MyWord word) async {
+    _dropKeyboard();
     await showWordDetails(context, word: word, accountId: widget.accountId);
     if (mounted) await _reload();
   }

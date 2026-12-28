@@ -379,6 +379,53 @@ void main() {
       expect(find.byType(LibrarySearchSheet), findsNothing);
     });
 
+    // 결과를 열었다 닫으면 검색 칸이 다시 잡혀 자판이 올라오고, 보던 결과를
+    // 가렸다(에뮬레이터, 12-28). 열 때 칸에서 손을 뗀다.
+    testWidgets('문장을 열었다 닫아도 검색 칸이 다시 잡히지 않는다', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            height: 500,
+            child: LibrarySearchSheet(
+              accountId: 'guest',
+              onOpenClip: (_, {segment}) {},
+              load: () async => _data,
+              showSentence: (context, sentence) => showDialog<void>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  content: Text('상세 ${sentence.text}'),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text('상세 닫기')),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      bool typing() => tester
+          .widget<EditableText>(find.byType(EditableText))
+          .focusNode
+          .hasFocus;
+
+      await tester.enterText(
+          find.byKey(const ValueKey('library-search-field')), 'meet');
+      await tester.pump();
+      expect(typing(), isTrue, reason: '치는 동안은 칸이 잡혀 있다');
+
+      await tester.tap(find.text(_sentence.text));
+      await tester.pumpAndSettle();
+      expect(find.text('상세 닫기'), findsOneWidget);
+
+      await tester.tap(find.text('상세 닫기'));
+      await tester.pumpAndSettle();
+      expect(find.text(_sentence.text), findsOneWidget, reason: '결과는 그대로');
+      expect(typing(), isFalse, reason: '돌아와도 자판을 올리지 않는다');
+    });
+
     // 클립은 검색 창을 닫고 연다. 전에는 클립 하나를 보고 뒤로 누르면 검색이
     // 사라져 다시 열고 낱말을 다시 적어야 했다(에뮬레이터, 12-28). 부르는 쪽이
     // 적은 낱말과 고른 종류를 들고 있다가 같은 내용으로 다시 띄운다.
