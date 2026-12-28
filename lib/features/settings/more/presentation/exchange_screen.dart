@@ -147,7 +147,8 @@ class _ExchangeScreenState extends State<ExchangeScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('환전소', style: TextStyle(fontWeight: FontWeight.bold)),
+        // 들어오는 단추가 '환전'인데 제목만 '환전소'였다(12-28).
+        title: const Text('환전', style: TextStyle(fontWeight: FontWeight.bold)),
         centerTitle: true,
       ),
       // 자리가 남으면 '환전하기'가 맨 아래에 붙고, 모자라면 밀린다. 전에는 밀리지
@@ -237,7 +238,7 @@ class _ExchangeScreenState extends State<ExchangeScreen> {
 
               // 입력 폼
               Text(
-                // 화면 제목('환전소')·버튼('환전하기')과 같은 말을 쓴다.
+                // 화면 제목('환전')·버튼('환전하기')과 같은 말을 쓴다.
                 // 여기만 '교환할'이었다(5차).
                 _isParrotsToCrackers
                     ? '환전할 패롯 수량'

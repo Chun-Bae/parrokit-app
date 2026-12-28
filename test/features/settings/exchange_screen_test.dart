@@ -41,6 +41,18 @@ void main() {
     expect(find.text('환전할 패롯 수량'), findsOneWidget);
   });
 
+  // 더보기의 '환전' 단추로 들어오는데 제목만 '환전소'였다(12-28).
+  testWidgets('제목이 들어온 단추의 이름과 같다', (tester) async {
+    await _open(tester);
+    expect(find.descendant(of: find.byType(AppBar), matching: find.text('환전')),
+        findsOneWidget);
+    expect(find.text('환전소'), findsNothing);
+    final wallet = File('lib/features/settings/more/presentation/sections/'
+            'wallet_section.dart')
+        .readAsStringSync();
+    expect(wallet, contains("Text('환전', maxLines: 1)"));
+  });
+
   // 전에는 '바꿀 수량을 적어 주세요.'라고 적었다. 바로 위의 '환전할 패롯 수량'
   // 칸과 같은 말이라 뺐다(군더더기 덜기, 12-28).
   testWidgets('수량을 넣기 전에는 칸 아래에 아무것도 적지 않는다', (tester) async {
