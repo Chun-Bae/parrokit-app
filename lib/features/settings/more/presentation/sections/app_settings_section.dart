@@ -12,7 +12,6 @@ import 'package:provider/provider.dart';
 import 'package:parrokit/core/shared/theme/app_spacing.dart';
 import 'package:parrokit/core/state/provider/theme_provider.dart';
 import '../widgets/practice_reminder_tile.dart';
-import '../widgets/pronunciation_tile.dart';
 import '../widgets/text_size_tile.dart';
 import '../widgets/theme_tile.dart';
 
@@ -42,7 +41,6 @@ class AppSettingsSection extends StatelessWidget {
             },
           ),
           const SizedBox(height: AppSpacing.xs),
-          const PronunciationTile(),
           const PracticeReminderTile(),
           // '새 클립 화면' 스위치는 없앴다(사용자 결정 2026-11-17).
           // 클립 탭은 새 화면만 쓴다.

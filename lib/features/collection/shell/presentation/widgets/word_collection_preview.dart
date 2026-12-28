@@ -1,4 +1,3 @@
-import 'package:parrokit/core/shared/widgets/pronunciation_line.dart';
 import 'package:parrokit/features/settings/more/presentation/sections/more_assist_buttons.dart';
 import 'package:parrokit/core/shared/utils/study_share.dart';
 import 'package:parrokit/core/shared/widgets/copyable_area.dart';
@@ -1200,20 +1199,18 @@ class _WordDetailSheetState extends State<_WordDetailSheet>
                 // 적지 않았어요'가 세 줄 겹쳤다(12-28). 뜻 줄 하나가 '고치기'
                 // 옆에서 그 말을 한다.
                 if (pronunciation.isNotEmpty)
-                  PronunciationLine(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: CopyableArea(
-                              child: Text(pronunciation,
-                                  key: const ValueKey(
-                                      'word-detail-pronunciation'),
-                                  style: context.texts.bodyMedium.copyWith(
-                                      color: colors.onSurfaceVariant))),
-                        ),
-                      ],
-                    ),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: CopyableArea(
+                            child: Text(pronunciation,
+                                key:
+                                    const ValueKey('word-detail-pronunciation'),
+                                style: context.texts.bodyMedium
+                                    .copyWith(color: colors.onSurfaceVariant))),
+                      ),
+                    ],
                   ),
                 // 도우미도 커뮤니티도 로그인해야 쓸 수 있다.
                 if (widget.accountId != guestAccountId)

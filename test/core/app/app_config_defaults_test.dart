@@ -16,7 +16,6 @@ Map<String, bool> _now() => {
       'loopSegment': AppConfig.loopSegment,
       'showSubtitles': AppConfig.showSubtitles,
       'pauseEachLine': AppConfig.pauseEachLine,
-      'showPronunciation': AppConfig.showPronunciation.value,
       'autoNext': AppConfig.autoNext,
       'shortsShowSubtitles': AppConfig.shortsShowSubtitles,
       'sentenceExplore': AppConfig.sentenceExplore,
@@ -28,7 +27,6 @@ const _defaults = {
   'loopSegment': false,
   'showSubtitles': true,
   'pauseEachLine': false,
-  'showPronunciation': true,
   'autoNext': true,
   'shortsShowSubtitles': true,
   'sentenceExplore': true,
@@ -47,7 +45,6 @@ void main() {
     AppConfig.loopSegment = true;
     AppConfig.showSubtitles = false;
     AppConfig.pauseEachLine = true;
-    AppConfig.showPronunciation.value = false;
     AppConfig.autoNext = false;
     AppConfig.shortsShowSubtitles = false;
     AppConfig.sentenceExplore = false;

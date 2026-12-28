@@ -11,7 +11,6 @@
 // ============================================================================
 
 import 'package:flutter/material.dart';
-import 'package:parrokit/core/shared/widgets/pronunciation_line.dart';
 import 'package:parrokit/data/local/app_database.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/core/shared/theme/video_subtitle_style.dart';
@@ -48,14 +47,12 @@ class ShortsPageSubtitleSection extends StatelessWidget {
 
         // 발음 (옵션)
         if (segment.pron.isNotEmpty)
-          PronunciationLine(
-            child: Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(
-                segment.pron,
-                textAlign: TextAlign.center,
-                style: _pronStyle,
-              ),
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              segment.pron,
+              textAlign: TextAlign.center,
+              style: _pronStyle,
             ),
           ),
 

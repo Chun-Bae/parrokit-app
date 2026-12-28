@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:parrokit/core/shared/theme/video_subtitle_style.dart';
-import 'package:parrokit/core/shared/widgets/pronunciation_line.dart';
 
 class SubtitleOverlay extends StatelessWidget {
   const SubtitleOverlay({
@@ -45,15 +44,13 @@ class SubtitleOverlay extends StatelessWidget {
                 Text(ja, textAlign: TextAlign.center, style: base(18)),
               // 빈 줄에도 사이를 띄워 자막이 위로 떠 보이던 것을 막는다.
               if (pron.isNotEmpty)
-                PronunciationLine(
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      pron,
-                      textAlign: TextAlign.center,
-                      style: base(14,
-                          w: FontWeight.w500, c: videoSubtitlePronColor),
-                    ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    pron,
+                    textAlign: TextAlign.center,
+                    style:
+                        base(14, w: FontWeight.w500, c: videoSubtitlePronColor),
                   ),
                 ),
               if (ko.isNotEmpty) ...[

@@ -7,7 +7,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:parrokit/core/app/config/app_config.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/data/local/app_database.dart';
 import 'package:parrokit/features/collection/clip/player/presentation/clip_time_format.dart';
@@ -67,16 +66,6 @@ void main() {
       .widget<Icon>(find.descendant(
           of: row(original), matching: find.byIcon(Icons.play_arrow_rounded)))
       .color;
-
-  testWidgets("'발음 보기'를 끄면 발음 줄이 없다", (tester) async {
-    addTearDown(() => AppConfig.showPronunciation.value = true);
-    await open(tester);
-    expect(find.text('굿 모닝'), findsOneWidget);
-    AppConfig.showPronunciation.value = false;
-    await tester.pump();
-    expect(find.text('굿 모닝'), findsNothing);
-    expect(find.text('좋은 아침이에요.'), findsOneWidget);
-  });
 
   testWidgets('구간마다 번호·시각·원문이 보이고, 발음·해석은 적은 것만 보인다', (tester) async {
     await open(tester);

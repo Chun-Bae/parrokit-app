@@ -8,7 +8,6 @@
 // 실행: flutter test test/features/collection/shorts_subtitle_section_test.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:parrokit/core/app/config/app_config.dart';
 import 'package:parrokit/core/shared/theme/video_subtitle_style.dart';
 import 'package:parrokit/data/local/app_database.dart';
 import 'package:parrokit/features/collection/clip/shorts/presentation/sections/shorts_page_subtitle_section.dart';
@@ -40,13 +39,6 @@ void main() {
   List<String> lines(WidgetTester tester) => [
         for (final t in tester.widgetList<Text>(find.byType(Text))) t.data!,
       ];
-
-  testWidgets("'발음 보기'를 끄면 원문과 뜻만", (tester) async {
-    addTearDown(() => AppConfig.showPronunciation.value = true);
-    AppConfig.showPronunciation.value = false;
-    await pump(tester, _seg(pron: '헬로', trans: '안녕'));
-    expect(lines(tester), ['Hello', '안녕']);
-  });
 
   testWidgets('원문·발음·뜻을 위에서부터 차례로', (tester) async {
     await pump(tester, _seg(pron: '헬로', trans: '안녕'));

@@ -19,10 +19,6 @@ class AppConfig {
   static double defaultPlaybackRate = 1.0; // 기본 재생 속도
   static bool pauseEachLine = false; // 전체 재생에서 자막 한 줄마다 멈춤
 
-  /// 문장·단어·자막에서 발음 줄을 보일지(손님 눈 목록 45 '초3', 12-27). 떠 있는
-  /// 화면이 바로 따라오게 알림이 있는 값으로 둔다.
-  static final ValueNotifier<bool> showPronunciation = ValueNotifier(true);
-
   /// 단어를 웹에서 찾을 때 어디서 찾을지(5차, 사용자 요청).
   static WordSearchSite wordSearchSite = WordSearchSite.naver;
 
@@ -58,6 +54,9 @@ class AppConfig {
   /// 것이 다 사라진 줄 알았다(손님 눈 목록 38 '테2', 12-26).
   static bool homeLanguageChosen = false;
 
+  // '발음 보기' 스위치는 없앴다(사용자 요청 12-28). 저장해 둔 showPronunciation
+  // 값은 읽지 않는다.
+
   // '새 클립 화면' 스위치는 없앴다(사용자 결정 2026-11-17). 클립 탭은
   // 새 화면만 쓴다. 예전에 저장해 둔 newClipLibrary 값은 읽지 않는다.
 
@@ -73,7 +72,6 @@ class AppConfig {
     showSubtitles = p.getBool('showSubtitles') ?? true;
     defaultPlaybackRate = p.getDouble('defaultPlaybackRate') ?? 1.0;
     pauseEachLine = p.getBool('pauseEachLine') ?? false;
-    showPronunciation.value = p.getBool('showPronunciation') ?? true;
 
     wordSearchSite = WordSearchSite.fromStorage(p.getString('wordSearchSite'));
 
@@ -97,7 +95,6 @@ class AppConfig {
     await p.setBool('showSubtitles', showSubtitles);
     await p.setDouble('defaultPlaybackRate', defaultPlaybackRate);
     await p.setBool('pauseEachLine', pauseEachLine);
-    await p.setBool('showPronunciation', showPronunciation.value);
 
     await p.setString('wordSearchSite', wordSearchSite.storageKey);
 

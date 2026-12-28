@@ -7,7 +7,6 @@ import 'package:parrokit/core/content/word_review_store.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
-import 'package:parrokit/core/shared/widgets/pronunciation_line.dart';
 import 'package:parrokit/core/shared/widgets/second_tap_guard.dart';
 import 'package:parrokit/core/shared/widgets/speak_controls.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/notice_state.dart';
@@ -308,16 +307,12 @@ class _SentenceReviewSheetState extends State<SentenceReviewSheet>
                                     textAlign: TextAlign.center,
                                     style: context.texts.bodyLarge),
                                 if (queue[index].pronunciation.isNotEmpty)
-                                  PronunciationLine(
-                                    child: Padding(
-                                      padding: const EdgeInsets.only(top: 8),
-                                      child: Text(queue[index].pronunciation,
-                                          textAlign: TextAlign.center,
-                                          style: context.texts.bodySmall
-                                              .copyWith(
-                                                  color:
-                                                      colors.onSurfaceVariant)),
-                                    ),
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 8),
+                                    child: Text(queue[index].pronunciation,
+                                        textAlign: TextAlign.center,
+                                        style: context.texts.bodySmall.copyWith(
+                                            color: colors.onSurfaceVariant)),
                                   ),
                               ])
                             // 뜻을 보기 전에는 '뜻을 떠올려 보세요'라고 적혀 있었다.

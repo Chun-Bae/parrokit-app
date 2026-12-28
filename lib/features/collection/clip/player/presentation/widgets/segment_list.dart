@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:parrokit/core/content/sentence_share_text.dart';
-import 'package:parrokit/core/shared/widgets/pronunciation_line.dart';
 import 'package:parrokit/core/shared/theme/app_spacing.dart';
 import 'package:parrokit/data/local/app_database.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
@@ -235,14 +234,12 @@ class _SegmentListState extends State<SegmentList> {
                             fontWeight: FontWeight.w700,
                           )),
                   if (seg.pron.trim().isNotEmpty)
-                    PronunciationLine(
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text(seg.pron,
-                            style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                                  color: cs.onSurfaceVariant,
-                                )),
-                      ),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(seg.pron,
+                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                                color: cs.onSurfaceVariant,
+                              )),
                     ),
                   if (seg.trans.trim().isNotEmpty) ...[
                     const SizedBox(height: 4),

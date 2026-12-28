@@ -10,7 +10,6 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:parrokit/core/app/config/app_config.dart';
 import 'package:parrokit/core/content/default_conversation_sentences.dart';
 import 'package:parrokit/core/content/my_sentence_store.dart';
 import 'package:parrokit/core/content/my_word_store.dart';
@@ -115,25 +114,7 @@ void main() {
     expect(find.byKey(add), findsNothing);
   });
 
-  // 더보기의 '발음 보기'(목록 45 '초3', 12-27).
-  testWidgets("'발음 보기'를 끄면 발음도 추가 단추도 없고, 켜면 바로 돌아온다", (tester) async {
-    addTearDown(() => AppConfig.showPronunciation.value = true);
-    AppConfig.showPronunciation.value = false;
-    await openDetails(tester, pronunciation: '에키와 도코데스카');
-    expect(find.text('駅はどこですか?'), findsWidgets);
-    expect(find.text('에키와 도코데스카'), findsNothing);
-    AppConfig.showPronunciation.value = true;
-    await tester.pumpAndSettle();
-    expect(find.text('에키와 도코데스카'), findsOneWidget);
-    await tester.pumpWidget(const SizedBox.shrink());
-
-    AppConfig.showPronunciation.value = false;
-    await openDetails(tester);
-    expect(find.byKey(add), findsNothing);
-  });
-
-  testWidgets("'발음 보기'를 끄면 단어 상세와 복습의 뜻에도 발음이 없다", (tester) async {
-    addTearDown(() => AppConfig.showPronunciation.value = true);
+  testWidgets('단어 상세와 문장 복습의 뜻에도 발음이 있다', (tester) async {
     late BuildContext page;
     await tester.pumpWidget(MaterialApp(
       theme: AppTheme.light,
@@ -153,9 +134,6 @@ void main() {
             language: '일본어')));
     await tester.pumpAndSettle();
     expect(find.text('에키'), findsOneWidget);
-    AppConfig.showPronunciation.value = false;
-    await tester.pumpAndSettle();
-    expect(find.text('에키'), findsNothing);
     expect(find.text('역'), findsWidgets);
     await tester.pumpWidget(const SizedBox.shrink());
 
@@ -173,9 +151,6 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('reveal-sentence')));
     await tester.pump();
     expect(find.text('역이에요'), findsOneWidget);
-    expect(find.text('에키데스'), findsNothing);
-    AppConfig.showPronunciation.value = true;
-    await tester.pump();
     expect(find.text('에키데스'), findsOneWidget);
   });
 

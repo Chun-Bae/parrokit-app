@@ -1,4 +1,3 @@
-import 'package:parrokit/core/shared/widgets/pronunciation_line.dart';
 import 'package:parrokit/data/models/user.dart' show guestAccountId;
 import 'package:parrokit/features/settings/more/presentation/sections/more_assist_buttons.dart';
 import 'package:parrokit/core/shared/utils/user_error_message.dart';
@@ -3410,30 +3409,26 @@ class _SentenceDetailSheetState extends State<_SentenceDetailSheet>
                   ),
                 ),
                 if (widget.sentence.pronunciation.isNotEmpty)
-                  PronunciationLine(
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: CopyableArea(
-                          child: Text(
-                        widget.sentence.pronunciation,
-                        style: context.texts.bodyMedium
-                            .copyWith(color: context.tokens.primary),
-                      )),
-                    ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: CopyableArea(
+                        child: Text(
+                      widget.sentence.pronunciation,
+                      style: context.texts.bodyMedium
+                          .copyWith(color: context.tokens.primary),
+                    )),
                   )
                 else if (canEdit && widget.sentence.language != '영어')
                   // 못 읽는 글자인데 발음이 비어 있으면 채울 길을 그 자리에
                   // 둔다. 전에는 빈 줄만 남아, 연필을 눌러 봐야 알았다
                   // (손님 눈 목록 24 '서2', 12-25).
-                  PronunciationLine(
-                    child: TextButton.icon(
-                      key: const ValueKey('add-pronunciation'),
-                      onPressed: () => editSentence(startAtPronunciation: true),
-                      style: TextButton.styleFrom(
-                          padding: const EdgeInsets.only(right: 12)),
-                      icon: const Icon(Icons.add_rounded, size: 18),
-                      label: const Text('발음 추가'),
-                    ),
+                  TextButton.icon(
+                    key: const ValueKey('add-pronunciation'),
+                    onPressed: () => editSentence(startAtPronunciation: true),
+                    style: TextButton.styleFrom(
+                        padding: const EdgeInsets.only(right: 12)),
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('발음 추가'),
                   ),
                 const SizedBox(height: 5),
                 CopyableArea(
