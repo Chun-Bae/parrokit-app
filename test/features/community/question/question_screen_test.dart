@@ -369,14 +369,15 @@ void main() {
   });
 
   group('비었을 때', () {
-    testWidgets('질문이 하나도 없으면 첫 질문을 올리라고 한다', (tester) async {
+    testWidgets('질문이 하나도 없으면 없다고만 한다', (tester) async {
       repo.pages = [[]];
       await open(tester);
 
       expect(find.text('아직 질문이 없어요.'), findsOneWidget);
       expect(find.text('고른 조건에 맞는 질문이 없어요.'), findsNothing);
-      // 반복 724: 설명 줄도 '전체'일 때만 첫 질문 이야기를 한다.
-      expect(find.text('첫 질문을 올려 보세요.'), findsOneWidget);
+      // 설명 줄('첫 질문을 올려 보세요.')은 뺐다(12-28). '질문하기' 단추가
+      // 바로 옆에 있다.
+      expect(find.textContaining('올려 보세요'), findsNothing);
       expect(find.text(loadOlderPostsLabel), findsNothing);
     });
 
@@ -389,7 +390,7 @@ void main() {
 
       expect(find.text('고른 조건에 맞는 질문이 없어요.'), findsOneWidget);
       expect(find.text('아직 질문이 없어요.'), findsNothing);
-      expect(find.text('다른 조건을 골라 보거나 직접 질문해 보세요.'), findsOneWidget);
+      expect(find.textContaining('다른 조건을 골라'), findsNothing);
     });
 
     // 거르기는 읽어 온 페이지 안에서만 한다. 더 오래된 쪽에 있을 수 있다.

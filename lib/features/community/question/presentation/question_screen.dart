@@ -91,14 +91,12 @@ class _QuestionScreenState extends State<QuestionScreen> with RefreshAfterAway {
       // 읽는 단추는 PostListEmptyState가 단다.
       return PostListEmptyState(
         icon: Icons.live_help_outlined,
-        // 거르개가 '전체'인데 "다른 조건을 골라 보라"고 하면 할 수 있는 일이
-        // 아니다. 조건을 골라 둔 사람에게만 그 말을 한다(5차).
+        // 조건을 골라 둔 사람에게 '아직 질문이 없어요'는 거짓이라 갈라
+        // 말한다(5차). 그 밑의 '첫 질문을 올려 보세요.'·'다른 조건을 골라
+        // 보거나…'는 뺐다 - 조건 칩과 '질문하기' 단추가 바로 옆에 있다(12-28).
         title: widget.selectedStatus == '전체'
             ? '아직 질문이 없어요.'
             : '고른 조건에 맞는 질문이 없어요.',
-        description: widget.selectedStatus == '전체'
-            ? '첫 질문을 올려 보세요.'
-            : '다른 조건을 골라 보거나 직접 질문해 보세요.',
       );
     }
 

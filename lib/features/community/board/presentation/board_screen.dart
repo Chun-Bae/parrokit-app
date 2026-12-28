@@ -55,10 +55,9 @@ class _BoardScreenState extends State<BoardScreen> with RefreshAfterAway {
       final filtered = widget.selectedFilter != CommunityFilters.defaultBoard;
       return PostListEmptyState(
         icon: Icons.forum_outlined,
+        // 그 밑의 '첫 글을 남겨 보세요.'·'다른 갈래를 골라 보거나…'는 뺐다.
+        // 갈래 칩과 '글쓰기' 단추가 바로 옆에 있다(12-28).
         title: filtered ? '고른 갈래에 맞는 글이 없어요.' : '아직 올라온 글이 없어요.',
-        description: filtered
-            ? '다른 갈래를 골라 보거나 직접 글을 남겨 보세요.'
-            : '첫 글을 남겨 보세요.',
       );
     }
 

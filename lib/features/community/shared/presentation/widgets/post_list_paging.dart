@@ -100,13 +100,16 @@ class PostListEmptyState extends StatelessWidget {
     super.key,
     required this.icon,
     required this.title,
-    required this.description,
+    this.description,
     this.onLoadedMore,
   });
 
   final IconData icon;
   final String title;
-  final String description;
+
+  /// 제목만으로 모자랄 때만 적는다. '첫 글을 남겨 보세요.'처럼 바로 옆 단추가
+  /// 하는 말은 두지 않는다(12-28).
+  final String? description;
 
   /// 새 글이 붙은 뒤 화면이 따로 할 일([loadMorePostsFrom]의 `after`).
   final Future<void> Function()? onLoadedMore;

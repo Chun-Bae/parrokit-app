@@ -90,15 +90,13 @@ class _VoteScreenState extends State<VoteScreen> with RefreshAfterAway {
     if (posts.isEmpty) {
       // 필터마다 비어 있는 이유가 다르다. 전에는 '참여함'·'마감'(예전 '완료'·'만료')에서도
       // "진행 중인 투표가 없습니다"가 나왔다.
-      final (emptyTitle, emptyDescription) = switch (widget.selectedFilter) {
-        final f when f == CommunityFilters.vote[2] => (
-            '참여한 투표가 없어요.',
-            '투표에 참여하면 여기에서 다시 볼 수 있어요.',
-          ),
-        final f when f == CommunityFilters.vote[3] => (
-            '마감된 투표가 없어요.',
-            '기간이 끝난 투표가 여기에 모여요.',
-          ),
+      // 제목과 같은 말을 하던 설명 줄('투표에 참여하면 여기에서 다시 볼 수
+      // 있어요.', '기간이 끝난 투표가 여기에 모여요.', '새 투표를 만들면 여기에
+      // 올라와요.')은 뺐다(12-28). 어디로 가면 되는지 알려 주는 한 줄만 남겼다.
+      final (String emptyTitle, String? emptyDescription) =
+          switch (widget.selectedFilter) {
+        final f when f == CommunityFilters.vote[2] => ('참여한 투표가 없어요.', null),
+        final f when f == CommunityFilters.vote[3] => ('마감된 투표가 없어요.', null),
         // '랜덤'은 아직 참여하지 않은 것만 쌓아 두므로, 다 참여하면 진행
         // 중인 투표가 있는데도 빈다. 없다고 하면 거짓말이다(5차).
         final f
@@ -107,7 +105,7 @@ class _VoteScreenState extends State<VoteScreen> with RefreshAfterAway {
             '참여할 투표를 다 했어요.',
             "진행 중인 투표는 '전체'에서 다시 볼 수 있어요.",
           ),
-        _ => ('진행 중인 투표가 없어요.', '새 투표를 만들면 여기에 올라와요.'),
+        _ => ('진행 중인 투표가 없어요.', null),
       };
       return PostListEmptyState(
         icon: Icons.how_to_vote_outlined,

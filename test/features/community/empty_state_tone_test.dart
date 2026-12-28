@@ -100,10 +100,11 @@ void main() {
   test('질문 빈 화면은 거르개에 따라 다른 말을 한다', () {
     final code = _code(
         'lib/features/community/question/presentation/question_screen.dart');
-    // '전체'인데 "다른 조건을 골라 보라"고 하면 할 수 있는 일이 아니다.
-    expect(code, contains("'첫 질문을 올려 보세요.'"));
+    expect(code, contains("'아직 질문이 없어요.'"));
     expect(code, contains("'고른 조건에 맞는 질문이 없어요.'"));
-    expect(code, contains("'다른 조건을 골라 보거나 직접 질문해 보세요.'"));
+    // 그 밑의 설명 줄은 뺐다(12-28). 조건 칩과 '질문하기' 단추가 옆에 있다.
+    expect(code, isNot(contains('첫 질문을 올려 보세요')));
+    expect(code, isNot(contains('다른 조건을 골라 보거나')));
   });
 
   // 게시판만 거른 사실을 무시했다(5차 493). '꿀팁'으로 걸러 비었을 때도
@@ -112,9 +113,10 @@ void main() {
     final code =
         _code('lib/features/community/board/presentation/board_screen.dart');
     expect(code, contains("'아직 올라온 글이 없어요.'"));
-    expect(code, contains("'첫 글을 남겨 보세요.'"));
     expect(code, contains("'고른 갈래에 맞는 글이 없어요.'"));
-    expect(code, contains("'다른 갈래를 골라 보거나 직접 글을 남겨 보세요.'"));
+    // 그 밑의 설명 줄은 뺐다(12-28). 갈래 칩과 '글쓰기' 단추가 옆에 있다.
+    expect(code, isNot(contains('첫 글을 남겨 보세요')));
+    expect(code, isNot(contains('다른 갈래를 골라 보거나')));
     // 고른 갈래가 '전체'인지로 갈린다.
     expect(code, contains('CommunityFilters.defaultBoard'));
   });
