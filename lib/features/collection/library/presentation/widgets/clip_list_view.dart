@@ -57,15 +57,12 @@ class ClipListView extends StatelessWidget {
     await provider.selectCollection(provider.selectedCollectionId);
   }
 
-  Future<bool> _moveToServer(
+  Future<void> _moveToServer(
     ClipProvider provider,
     ClipItem item,
   ) async {
-    final success = await provider.moveClipToServer(item.clip.id);
-    if (!success) return false;
-
+    if (!await provider.moveClipToServer(item.clip.id)) return;
     await _refreshClipListAfterStorageChange(provider);
-    return true;
   }
 
   /// 저장 위치는 구독이 정한다(5차 5단계). 구독자는 누르면 서버에 백업하고,
@@ -81,10 +78,8 @@ class ClipListView extends StatelessWidget {
       return;
     }
     if (!ensureBackupAllowed(context)) return;
-    final provider = context.read<ClipProvider>();
-    final success = await _moveToServer(provider, item);
-    if (!success) return;
-    showToast(backupDoneMessage(1));
+    // 됐는지 못 됐는지는 덮개(StorageTransferOverlay)가 말한다.
+    await _moveToServer(context.read<ClipProvider>(), item);
   }
 
   Widget _buildSwipeAction({
@@ -125,15 +120,10 @@ class ClipListView extends StatelessWidget {
     final ok = await confirmDeleteClips(context, [item],
         foldersGone: [if (folder != null) folder]);
 
-    if (ok) {
-      if (!context.mounted) return;
-      final ok2 =
-          await context.read<ClipProvider>().deleteClipById(item.clip.id);
-
-      if (!context.mounted) return;
-      // ✅ showToast 사용
-      showToast(ok2 ? '지웠어요.' : '지우지 못했어요. 다시 해 주세요.');
-    }
+    if (!ok || !context.mounted) return;
+    // 지웠는지 못 지웠는지는 덮개(StorageTransferOverlay)가 말한다. 전에는 덮개가
+    // 사라지자마자 같은 말이 아래에 또 떴다.
+    await context.read<ClipProvider>().deleteClipById(item.clip.id);
   }
 
   @override

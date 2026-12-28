@@ -497,12 +497,14 @@ class ClipProvider extends ChangeNotifier with ClipTagMixin, ClipActionMixin {
   @override
   Future<bool> moveClipToServer(int clipId) => _runSingleClipTransfer(
         clipId: clipId,
-        title: '서버로 옮기는 중',
+        // 누른 단추가 '백업'이라 덮개도 같은 말을 쓴다. '옮기는 중'이면 폰에서
+        // 영상이 사라지는 것처럼 들린다.
+        title: '서버에 백업하는 중',
         action: (onProgress) => _clipMigrationRepository.moveClipToServer(
           clipId,
           onProgress: onProgress,
         ),
-        successMessage: '서버 저장을 마쳤어요',
+        successMessage: '서버에 백업했어요',
         failureMessage: serverSaveFailedMessage,
         logTag: 'move-to-server',
       );
@@ -858,7 +860,7 @@ class ClipProvider extends ChangeNotifier with ClipTagMixin, ClipActionMixin {
 
     final title = switch (target) {
       ClipStorageConstants.storageModeLocal => '내 기기로 옮기는 중',
-      ClipStorageConstants.storageModeServer => '서버로 옮기는 중',
+      ClipStorageConstants.storageModeServer => '서버에 백업하는 중',
       ClipStorageConstants.storageModeGoogleDrive => 'Google Drive로 옮기는 중',
       _ => '클립을 옮기는 중',
     };

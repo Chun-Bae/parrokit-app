@@ -25,10 +25,9 @@ void main() {
     expect(code.contains('자동 생성합니다'), isFalse);
   });
 
-  test('클립 목록의 토스트도 앱 말투다', () {
-    final list = _read(
-        'lib/features/collection/library/presentation/widgets/clip_list_view.dart');
-    expect(list, contains('지웠어요.'));
-    expect(list.contains('삭제되었습니다'), isFalse);
+  test('클립을 지운 뒤의 말도 앱 말투다', () {
+    final overlay = _read('lib/core/state/provider/clip_provider.dart');
+    expect(overlay, contains("'지웠어요'"));
+    expect(overlay.contains('삭제되었습니다'), isFalse);
   });
 }

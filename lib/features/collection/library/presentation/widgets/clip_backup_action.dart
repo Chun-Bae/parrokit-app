@@ -28,10 +28,6 @@ const String deviceOnlyClipWarning = '앱을 지우거나 폰을 바꾸면 사�
 /// 이미 서버에 있는 클립을 또 누를 때.
 const String backupAlreadyDoneMessage = '이미 백업돼 있어요.';
 
-/// 백업이 끝났을 때.
-String backupDoneMessage(int count) =>
-    count == 1 ? '서버에 백업했어요.' : '$count개를 서버에 백업했어요.';
-
 /// 이 사람이 서버에 백업할 수 있는지. 구독 중이어야 한다.
 bool canBackUpToServer(SubscriptionTier tier) => tier != SubscriptionTier.free;
 

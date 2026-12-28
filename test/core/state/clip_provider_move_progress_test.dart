@@ -113,13 +113,13 @@ void main() {
         ..hold = Completer<void>();
       final moving = provider.moveClipToServer(7);
       await pumpEventQueue();
-      expect(provider.storageTransferTitle, '서버로 옮기는 중');
+      expect(provider.storageTransferTitle, '서버에 백업하는 중');
       expect(provider.storageTransferTotal, 10);
       expect(provider.storageTransferProgress, 3);
       expect(provider.storageTransferMessage, '서버에 업로드하고 있어요');
       migration.hold!.complete();
       expect(await moving, isTrue);
-      expect(provider.storageTransferMessage, '서버 저장을 마쳤어요');
+      expect(provider.storageTransferMessage, '서버에 백업했어요');
       expect(migration.calls, ['server 7']);
     });
 
@@ -197,7 +197,7 @@ void main() {
       expect(await provider.moveClipsToStorage([4], 'local'), 1);
       expect(migration.calls, ['server 1', 'server 2', 'gdrive 3', 'local 4']);
       expect(titles.toSet(),
-          containsAll(['서버로 옮기는 중', 'Google Drive로 옮기는 중', '내 기기로 옮기는 중']));
+          containsAll(['서버에 백업하는 중', 'Google Drive로 옮기는 중', '내 기기로 옮기는 중']));
     });
 
     // 다 옮긴 뒤 보던 폴더가 있으면 그 폴더를 다시 읽어 목록을 맞춘다

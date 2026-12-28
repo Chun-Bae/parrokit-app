@@ -42,7 +42,7 @@ const String deleteInterruptedMessage = '지우는 중 문제가 생겼어요. $
 const String moveInterruptedMessage = '옮기는 중 문제가 생겼어요. $retryLaterSuffix';
 
 /// 저장 자리를 바꾸지 못했을 때. 어디로 옮기려 했는지 함께 말한다.
-const String serverSaveFailedMessage = '서버에 저장하지 못했어요. $retryLaterSuffix';
+const String serverSaveFailedMessage = '서버에 백업하지 못했어요. $retryLaterSuffix';
 const String driveSaveFailedMessage =
     'Google Drive에 저장하지 못했어요. $retryLaterSuffix';
 const String deviceMoveFailedMessage = '내 기기로 옮기지 못했어요. $retryLaterSuffix';

@@ -143,17 +143,19 @@ void main() {
     expect(clips.deleted, isEmpty);
   });
 
-  testWidgets('확인하면 그 클립만 지우고 지웠다고 알린다', (tester) async {
+  // 지웠다·못 지웠다는 덮개(StorageTransferOverlay)가 말한다. 전에는 덮개가
+  // 사라지자마자 같은 말이 아래에 또 떴다(12-29).
+  testWidgets('확인하면 그 클립만 지우고, 덮개가 한 말을 또 하지 않는다', (tester) async {
     await pump(tester, [_item(1, '도쿄 타워'), _item(2, '교토 골목')]);
     await swipeDelete(tester, '교토 골목');
     await tester.tap(find.widgetWithText(FilledButton, '지우기'));
     await tester.pumpAndSettle();
 
     expect(clips.deleted, [2]);
-    expect(find.text('지웠어요.'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
   });
 
-  testWidgets('못 지우면 지웠다고 하지 않고 다시 하라고 알린다', (tester) async {
+  testWidgets('못 지웠을 때도 덮개가 한 말을 또 하지 않는다', (tester) async {
     clips.succeeds = false;
     await pump(tester, [_item(1, '도쿄 타워')]);
     await swipeDelete(tester, '도쿄 타워');
@@ -161,8 +163,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(clips.deleted, [1]);
-    expect(find.text('지웠어요.'), findsNothing);
-    expect(find.text('지우지 못했어요. 다시 해 주세요.'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
   });
 
   testWidgets('클립이 없으면 만드는 길을 알려 준다', (tester) async {

@@ -19,11 +19,6 @@ void main() {
     expect(canBackUpToServer(SubscriptionTier.pro), isTrue);
   });
 
-  test('백업한 수만큼 말이 달라진다', () {
-    expect(backupDoneMessage(1), '서버에 백업했어요.');
-    expect(backupDoneMessage(3), '3개를 서버에 백업했어요.');
-  });
-
   test('이미 서버에 있는 클립은 다시 올리지 않는다', () {
     expect(isBackedUp(ClipStorageConstants.storageModeServer), isTrue);
     expect(isBackedUp(ClipStorageConstants.storageModeLocal), isFalse);

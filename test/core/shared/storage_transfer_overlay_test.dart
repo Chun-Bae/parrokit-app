@@ -23,7 +23,7 @@ class _Clips extends ChangeNotifier implements ClipProvider {
   @override
   int storageTransferTotal = 0;
   @override
-  String storageTransferTitle = '서버로 옮기는 중';
+  String storageTransferTitle = '서버에 백업하는 중';
   @override
   String storageTransferMessage = '잠시만 기다려 주세요.';
   @override
@@ -78,7 +78,7 @@ void main() {
     clips.shouldShowStorageTransferOverlay = false;
     await pump(tester);
 
-    expect(find.text('서버로 옮기는 중'), findsNothing);
+    expect(find.text('서버에 백업하는 중'), findsNothing);
     await tester.tap(find.text('아래 단추'));
     expect(behindTaps, 1);
   });
@@ -96,7 +96,7 @@ void main() {
       ..storageTransferTotal = 4;
     await pump(tester);
 
-    expect(find.text('서버로 옮기는 중'), findsOneWidget);
+    expect(find.text('서버에 백업하는 중'), findsOneWidget);
     expect(find.text('잠시만 기다려 주세요.'), findsOneWidget);
     expect(bar(tester).value, 0.25);
     expect(find.text('25%'), findsOneWidget);
@@ -137,11 +137,14 @@ void main() {
       ..storageTransferSucceeded = true
       ..storageTransferProgress = 4
       ..storageTransferTotal = 4
-      ..storageTransferTitle = '다 옮겼어요';
+      ..storageTransferTitle = '지우는 중'
+      ..storageTransferMessage = '지웠어요';
     await pump(tester);
 
     expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
-    expect(find.text('다 옮겼어요'), findsOneWidget);
+    expect(find.text('지웠어요'), findsOneWidget);
+    // 확인 표시 아래에 '지우는 중'이 남아 있으면 끝난 건지 알 수 없다(12-29).
+    expect(find.text('지우는 중'), findsNothing);
     expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
@@ -158,7 +161,7 @@ void main() {
     expect(find.text('문제가 생겼어요'), findsOneWidget);
     expect(find.text('서버에 저장하지 못했어요.'), findsOneWidget);
     // 오류일 때는 옮기던 제목·말·막대를 보이지 않는다.
-    expect(find.text('서버로 옮기는 중'), findsNothing);
+    expect(find.text('서버에 백업하는 중'), findsNothing);
     expect(find.text('잠시만 기다려 주세요.'), findsNothing);
     expect(find.byType(LinearProgressIndicator), findsNothing);
 

@@ -102,21 +102,29 @@ class _StorageTransferCard extends StatelessWidget {
                           ),
               ),
               const SizedBox(height: 16),
+              // 마친 뒤에는 한 일만 말한다. 전에는 확인 표시 아래에 '지우는 중'과
+              // '지웠어요'가 함께 있었다.
               Text(
-                isError ? '문제가 생겼어요' : title,
+                isError
+                    ? '문제가 생겼어요'
+                    : succeeded
+                        ? message
+                        : title,
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w800,
                     ),
               ),
-              const SizedBox(height: 6),
-              Text(
-                isError ? error! : message,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-              ),
+              if (!succeeded) ...[
+                const SizedBox(height: 6),
+                Text(
+                  isError ? error! : message,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                ),
+              ],
               if (!isError && isRunning && total > 0) ...[
                 const SizedBox(height: 16),
                 ClipRRect(

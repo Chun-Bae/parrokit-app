@@ -130,12 +130,12 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('구독 중이면 서버로 옮기고, 보던 폴더를 다시 읽고, 백업했다고 알린다', (tester) async {
+  testWidgets('구독 중이면 서버로 옮기고 보던 폴더를 다시 읽는다. 됐다는 말은 덮개가 한다', (tester) async {
     await pump(
         tester, _item(7, '도쿄 타워', ClipStorageConstants.storageModeLocal));
     await swipeBackup(tester, '도쿄 타워');
     expect(clips.calls, ['move 7', 'select 4']);
-    expect(find.text(backupDoneMessage(1)), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
   });
 
   // 백업과 지우기는 줄을 밀어야만 나왔다(손님 눈 목록 32 '으2').
@@ -255,12 +255,12 @@ void main() {
     expect(find.text(deviceOnlyClipTitle), findsNothing);
   });
 
-  testWidgets('옮기지 못하면 목록을 다시 읽지도, 백업했다고 하지도 않는다', (tester) async {
+  testWidgets('옮기지 못하면 목록을 다시 읽지 않는다. 까닭은 덮개가 말한다', (tester) async {
     clips.moveSucceeds = false;
     await pump(
         tester, _item(7, '도쿄 타워', ClipStorageConstants.storageModeLocal));
     await swipeBackup(tester, '도쿄 타워');
     expect(clips.calls, ['move 7']);
-    expect(find.text(backupDoneMessage(1)), findsNothing);
+    expect(find.byType(SnackBar), findsNothing);
   });
 }
