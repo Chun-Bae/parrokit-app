@@ -23,10 +23,26 @@ class WordPlacesSection extends StatefulWidget {
     required this.accountId,
     this.loadSentences,
     this.lineSource,
+    this.initialShown,
+    this.revealLine,
+    this.onBackFromClip,
   });
 
   final MyWord word;
   final String accountId;
+
+  /// 클립을 보고 돌아와 다시 띄울 때, 그때 펴 둔 줄 수. 있으면 그만큼 펴고
+  /// 이 구역이 보이게 내린다.
+  final int? initialShown;
+
+  /// 다시 띄울 때 보이게 내릴 줄(방금 보고 온 클립의 줄). 없으면 구역 머리가
+  /// 보이게 내린다.
+  final ClipSegmentRef? revealLine;
+
+  /// 자막 줄의 클립을 보고 돌아왔을 때 부른다(그때 펴 둔 줄 수와 그 줄을
+  /// 넘긴다). 이 구역이 든 창은 클립을 열 때 닫히므로, 부르는 쪽이 창을 다시
+  /// 띄운다.
+  final void Function(int shown, ClipSegmentRef line)? onBackFromClip;
 
   /// 테스트에서 넣는 자리. 비우면 내 문장과 기기 클립 DB에서 읽는다.
   final Future<List<DefaultConversationSentence>> Function()? loadSentences;
@@ -42,7 +58,7 @@ class WordPlacesSection extends StatefulWidget {
 
 class _WordPlacesSectionState extends State<WordPlacesSection> {
   WordPlaces _places = const WordPlaces();
-  int _shown = WordPlacesSection.firstCount;
+  late int _shown = widget.initialShown ?? WordPlacesSection.firstCount;
 
   /// 늦게 끝난 앞의 찾기가 뒤의 것을 덮지 않게 센다.
   int _asked = 0;
@@ -82,7 +98,30 @@ class _WordPlacesSectionState extends State<WordPlacesSection> {
         .catchError((_) => <DefaultConversationSentence>[]);
     final places = await findWordPlaces(widget.word,
         sentences: await sentences, lines: await lines);
-    if (mounted && asked == _asked) setState(() => _places = places);
+    if (!mounted || asked != _asked) return;
+    setState(() => _places = places);
+    // 클립을 보고 돌아온 때는 보던 자리가 보이게 내린다.
+    if (widget.initialShown != null && !_revealed && places.length > 0) {
+      _revealed = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        // 보고 온 줄이 있으면 그 줄이 가운데쯤 오게, 없으면 구역 머리가 위에
+        // 오게 내린다.
+        final line = _revealKey.currentContext;
+        Scrollable.ensureVisible(line ?? context,
+            alignment: line == null ? 0 : 0.4);
+      });
+    }
+  }
+
+  bool _revealed = false;
+  final _revealKey = GlobalKey();
+
+  bool _isRevealLine(ClipSegmentRef line) {
+    final target = widget.revealLine;
+    return target != null &&
+        target.clipId == line.clipId &&
+        target.startMs == line.startMs;
   }
 
   Future<void> _openSentence(DefaultConversationSentence sentence) async {
@@ -117,11 +156,20 @@ class _WordPlacesSectionState extends State<WordPlacesSection> {
         for (final line in _places.lines
             .take((_shown - _places.sentences.length).clamp(0, _shown)))
           _PlaceTile(
-            key: ValueKey('word-place-${line.clipId}-${line.startMs}'),
+            key: _isRevealLine(line)
+                ? _revealKey
+                : ValueKey('word-place-${line.clipId}-${line.startMs}'),
             icon: Icons.play_circle_outline_rounded,
             text: line.original,
             note: '${line.clipTitle} · ${clipClock(line.startMs)}',
-            onTap: () => openClipLineFromSheet(context, line),
+            // 클립을 보고 뒤로 누르면 이 창으로 돌아온다. 전에는 보관함이 나와
+            // 단어를 다시 열고 줄을 다시 찾아야 했다(12-28).
+            onTap: () {
+              final back = widget.onBackFromClip;
+              final shown = _shown;
+              openClipLineFromSheet(context, line,
+                  onBack: back == null ? null : () => back(shown, line));
+            },
           ),
         if (rest > 0)
           TextButton(

@@ -4,6 +4,8 @@ import 'package:parrokit/core/shared/utils/study_share.dart';
 import 'package:parrokit/core/shared/widgets/copyable_area.dart';
 import 'package:parrokit/core/shared/widgets/enter_moves_on.dart';
 import 'package:parrokit/core/shared/utils/pasted_line_joiner.dart';
+import 'package:parrokit/core/content/clip_sentence_match.dart'
+    show ClipSegmentRef;
 import 'package:parrokit/core/content/meaning_list.dart';
 import 'package:parrokit/core/app/config/app_config.dart';
 import 'package:parrokit/core/shared/widgets/learning_language_picker.dart';
@@ -793,6 +795,8 @@ Future<void> showWordDetails(
   required MyWord word,
   required String accountId,
   SentenceAssist? assist,
+  int? placesShown,
+  ClipSegmentRef? placesLine,
 }) async {
   final reviews = await WordReviewStore.loadAll(accountId);
   if (!context.mounted) return;
@@ -804,6 +808,8 @@ Future<void> showWordDetails(
       review: reviews[word.id],
       accountId: accountId,
       assist: assist,
+      placesShown: placesShown,
+      placesLine: placesLine,
       onDelete: (word) async {
         if (!context.mounted) return;
         if (!await confirmDeleteWord(context, word.word)) return;
@@ -988,11 +994,20 @@ class _WordDetailSheet extends StatefulWidget {
     required this.accountId,
     required this.onDelete,
     this.assist,
+    this.placesShown,
+    this.placesLine,
   });
 
   final MyWord word;
   final WordReview? review;
   final String accountId;
+
+  /// 클립을 보고 돌아와 다시 띄울 때, '나온 문장·클립'에 펴 둔 줄 수. 있으면
+  /// 그 구역이 보이게 내려서 연다.
+  final int? placesShown;
+
+  /// 방금 보고 온 클립의 줄. 다시 띄울 때 그 줄이 보이게 내린다.
+  final ClipSegmentRef? placesLine;
 
   /// 이 창에서 고친 것까지 담은 단어를 넘긴다. 열 때의 것을 쓰면 되돌렸을 때
   /// 고친 뜻이 사라진다.
@@ -1007,6 +1022,29 @@ class _WordDetailSheet extends StatefulWidget {
 
 class _WordDetailSheetState extends State<_WordDetailSheet>
     with NoticeState<_WordDetailSheet> {
+  /// '나온 문장·클립'의 클립을 보고 뒤로 누르면 이 창을 다시 띄우는 일.
+  ///
+  /// 클립은 이 창을 닫고 연다(플레이어가 창 밑에 깔린다). 전에는 뒤로 누르면
+  /// 보관함이 나와, 다음 줄을 보려면 단어를 다시 열고 줄을 다시 찾아야
+  /// 했다(12-28). 창이 닫힌 뒤에 불리므로 맨 위 내비게이터의 자리를 미리
+  /// 잡아 둔다.
+  void Function(int shown, ClipSegmentRef line) _reopenAfterClip() {
+    final host = Navigator.of(context, rootNavigator: true).overlay?.context;
+    final sheet = widget;
+    final word = _current;
+    return (shown, line) {
+      if (host == null || !host.mounted) return;
+      showWordDetails(
+        host,
+        word: word,
+        accountId: sheet.accountId,
+        assist: sheet.assist,
+        placesShown: shown,
+        placesLine: line,
+      );
+    };
+  }
+
   /// 고친 낱말을 바로 보여 주려고 여기에 둔다(6차 반복 70). 목록은
   /// MyWordStore.revision을 듣고 다시 읽지만, 열려 있는 이 창은 아니다.
   late String wordText = widget.word.word;
@@ -1294,7 +1332,13 @@ class _WordDetailSheetState extends State<_WordDetailSheet>
                   ),
                 ],
                 // 이 단어가 나온 내 문장과 클립. 누르면 그리로 간다(12-27).
-                WordPlacesSection(word: _current, accountId: widget.accountId),
+                WordPlacesSection(
+                  word: _current,
+                  accountId: widget.accountId,
+                  initialShown: widget.placesShown,
+                  revealLine: widget.placesLine,
+                  onBackFromClip: _reopenAfterClip(),
+                ),
                 // 이 화면은 보기만 한다(5차 472, 사용자 결정). 고치거나
                 // 자동으로 채우는 것은 '고치기' 창에서 한다.
                 const SizedBox(height: 12),

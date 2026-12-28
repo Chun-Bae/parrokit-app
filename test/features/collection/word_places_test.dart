@@ -229,6 +229,92 @@ void main() {
       expect(find.byKey(const ValueKey('word-places-more')), findsNothing);
     });
 
+    // 클립은 창을 닫고 연다. 전에는 클립을 보고 뒤로 누르면 단어 상세가 사라져
+    // 있어, 다음 줄을 보려면 단어를 다시 열고 줄을 다시 찾아야 했다(12-28).
+    // 돌아왔다고 알려 주면 부르는 쪽이 창을 다시 띄운다.
+    group('클립을 보고 돌아오면', () {
+      Future<GoRouter> openWith(WidgetTester tester,
+          {required void Function(int shown, ClipSegmentRef line)
+              onBack}) async {
+        final router = GoRouter(routes: [
+          GoRoute(
+            path: '/',
+            builder: (_, __) => Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showModalBottomSheet<void>(
+                    context: context,
+                    isScrollControlled: true,
+                    builder: (_) => SingleChildScrollView(
+                      child: WordPlacesSection(
+                        word: _word('coffee'),
+                        accountId: 'guest',
+                        loadSentences: () async => [
+                          for (var i = 0; i < 5; i++) _sentence('Coffee $i'),
+                        ],
+                        lineSource: _Lines([_line('More coffee', line: 4)]),
+                        onBackFromClip: onBack,
+                      ),
+                    ),
+                  ),
+                  child: const Text('단어'),
+                ),
+              ),
+            ),
+          ),
+          GoRoute(
+            path: '/clips/play',
+            builder: (_, state) => Scaffold(body: Text('재생 ${state.uri}')),
+          ),
+        ]);
+        addTearDown(router.dispose);
+        await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+        await tester.tap(find.text('단어'));
+        await tester.pumpAndSettle();
+        return router;
+      }
+
+      testWidgets('펴 둔 줄 수와 함께 알린다', (tester) async {
+        final backs = <(int, int?)>[];
+        final router = await openWith(tester,
+            onBack: (shown, line) => backs.add((shown, line.line)));
+        await tester.tap(find.text('더 보기 3'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('More coffee'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('재생 '), findsOneWidget);
+        expect(backs, isEmpty, reason: '클립을 보는 동안은 부르지 않는다');
+
+        router.pop();
+        await tester.pumpAndSettle();
+        expect(backs, [
+          (WordPlacesSection.firstCount + WordPlacesSection.moreCount, 4),
+        ]);
+      });
+
+      testWidgets('다시 띄울 때는 그만큼 펴서 보인다', (tester) async {
+        await tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: WordPlacesSection(
+                word: _word('coffee'),
+                accountId: 'guest',
+                loadSentences: () async => [
+                  for (var i = 0; i < 5; i++) _sentence('Coffee $i'),
+                ],
+                lineSource: _Lines([_line('More coffee')]),
+                initialShown: 23,
+              ),
+            ),
+          ),
+        ));
+        await tester.pumpAndSettle();
+        expect(find.text('Coffee 4'), findsOneWidget);
+        expect(find.text('More coffee'), findsOneWidget);
+        expect(find.byKey(const ValueKey('word-places-more')), findsNothing);
+      });
+    });
+
     testWidgets('나온 곳이 없으면 아무것도 안 보인다', (tester) async {
       await open(tester, sentences: [_sentence('Tea')], lines: const []);
       expect(find.byKey(const ValueKey('word-places-title')), findsNothing);

@@ -55,7 +55,8 @@ class _ClipSentenceMatchesSectionState
       await search();
       // 결과가 그려진 뒤에 이 구역이 보이게 내린다.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) Scrollable.ensureVisible(context, alignment: 0.3);
+        // 찾은 줄이 많아도 구역 머리부터 보이게 맨 위에 맞춘다.
+        if (mounted) Scrollable.ensureVisible(context);
       });
     });
   }
