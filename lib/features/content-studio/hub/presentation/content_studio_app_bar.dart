@@ -6,7 +6,8 @@ class ContentStudioAppBar extends StatelessWidget
   const ContentStudioAppBar({
     super.key,
     required this.title,
-    required this.coins,
+    this.coins,
+    this.action,
     required this.onBack,
     this.backgroundColor,
     this.onToggleExpand,
@@ -14,7 +15,12 @@ class ContentStudioAppBar extends StatelessWidget
   });
 
   final String title;
-  final int coins;
+
+  /// 가진 패롯. 주지 않으면 안 보인다.
+  final int? coins;
+
+  /// 오른쪽 끝에 둘 단추.
+  final Widget? action;
   final VoidCallback onBack;
   final Color? backgroundColor;
   final VoidCallback? onToggleExpand;
@@ -45,37 +51,43 @@ class ContentStudioAppBar extends StatelessWidget
         onPressed: onBack,
       ),
       actions: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16.0),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(width: 10),
-              // 남은 패롯. 예전엔 🦜 이모지라 앱의 패롯 그림과 달랐다.
-              const CurrencyIcon(Currency.parrot, size: 22),
-              const SizedBox(width: 5),
-              Text(
-                '$coins',
-                style: theme.textTheme.bodyMedium,
-              ),
-              if (onToggleExpand != null) ...[
-                const SizedBox(width: 4),
-                IconButton(
-                  icon: Icon(
-                    isExpanded
-                        ? Icons.keyboard_arrow_up
-                        : Icons.keyboard_arrow_down,
-                    color: theme.colorScheme.onSurface,
-                  ),
-                  tooltip: isExpanded ? '옵션 닫기' : '옵션 열기',
-                  onPressed: onToggleExpand,
-                ),
-              ] else ...[
+        if (coins != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16.0),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
                 const SizedBox(width: 10),
+                // 남은 패롯. 예전엔 🦜 이모지라 앱의 패롯 그림과 달랐다.
+                const CurrencyIcon(Currency.parrot, size: 22),
+                const SizedBox(width: 5),
+                Text(
+                  '$coins',
+                  style: theme.textTheme.bodyMedium,
+                ),
+                if (onToggleExpand != null) ...[
+                  const SizedBox(width: 4),
+                  IconButton(
+                    icon: Icon(
+                      isExpanded
+                          ? Icons.keyboard_arrow_up
+                          : Icons.keyboard_arrow_down,
+                      color: theme.colorScheme.onSurface,
+                    ),
+                    tooltip: isExpanded ? '옵션 닫기' : '옵션 열기',
+                    onPressed: onToggleExpand,
+                  ),
+                ] else ...[
+                  const SizedBox(width: 10),
+                ],
               ],
-            ],
+            ),
           ),
-        ),
+        if (action case final action?)
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: action,
+          ),
       ],
     );
   }

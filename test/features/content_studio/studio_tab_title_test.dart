@@ -20,7 +20,7 @@ void main() {
             'lib/features/content-studio/captioning/presentation/screens/captioning_screen.dart')
         .readAsStringSync();
     // 그 화면은 고치러 들어오면 '클립 편집', 새로 만들면 '새 클립'이다.
-    expect(create, contains("vm.clipId != null ? '클립 편집' : '새 클립'"));
+    expect(create, contains("isEdit ? '클립 편집' : '새 클립'"));
   });
 
   test('TTS 탭 제목은 들어온 입구와 같다', () {

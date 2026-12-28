@@ -11,6 +11,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -23,6 +24,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 import 'package:parrokit/core/shared/theme/app_theme.dart';
+import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/core/state/provider/clip_provider.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/data/models/user.dart';
@@ -119,6 +121,7 @@ void main() {
     WidgetTester tester, {
     bool showAppBar = true,
     String? folder,
+    int? clipId,
     StudioHubProvider? hub,
     bool withOnClose = true,
   }) async {
@@ -136,9 +139,11 @@ void main() {
       ],
       child: MaterialApp(
         theme: AppTheme.light,
+        scaffoldMessengerKey: scaffoldMessengerKey,
         home: CaptioningScreen(
           showAppBar: showAppBar,
           initialCollectionName: folder,
+          clipId: clipId,
           onClose: withOnClose ? (result) async => closed.add(result) : null,
         ),
       ),
@@ -287,6 +292,88 @@ void main() {
       expect(find.text('새 클립'), findsNothing);
       expect(find.byTooltip('뒤로'), findsNothing);
       expect(find.text('영상 고르기'), findsOneWidget);
+    });
+  });
+
+  // 전에는 '저장'이 맨 아래에만 있어, 자막 한 글자를 고쳐도 폴더와 태그를 지나
+  // 끝까지 내려가야 했다(12-29 아이폰).
+  group('고치러 들어온 클립의 저장', () {
+    Future<int> seedClip(WidgetTester tester, {bool inFolder = true}) async {
+      tester.binding.defaultBinaryMessenger.setMockStreamHandler(
+          const EventChannel('flutter.arthenica.com/ffmpeg_kit_event'),
+          MockStreamHandler.inline(onListen: (_, __) {}));
+      final video = File('${root.path}/v.mp4')..writeAsBytesSync([0, 1, 2]);
+      return (await tester.runAsync(() async {
+        final folder = inFolder
+            ? await db
+                .into(db.collections)
+                .insert(CollectionsCompanion.insert(name: '여행'))
+            : null;
+        final id = await db.into(db.clips).insert(ClipsCompanion.insert(
+            title: '도쿄',
+            filePath: video.path,
+            durationMs: 3000,
+            collectionId: Value(folder)));
+        await db.into(db.segments).insert(SegmentsCompanion.insert(
+            clipId: id,
+            startMs: 0,
+            endMs: 1000,
+            original: 'hi',
+            pron: '',
+            trans: '안녕'));
+        return id;
+      }))!;
+    }
+
+    VoidCallback? topSave(WidgetTester tester) => tester
+        .widget<TextButton>(find.descendant(
+            of: find.byType(AppBar), matching: find.byType(TextButton)))
+        .onPressed;
+
+    testWidgets('위쪽에 하나만 있고, 바꾼 것이 있을 때만 켜진다', (tester) async {
+      final closed = await open(tester, clipId: await seedClip(tester));
+      await settle(tester);
+      expect(find.text('클립 편집'), findsOneWidget);
+      expect(find.text('저장'), findsOneWidget);
+      expect(find.text('12'), findsNothing, reason: '남은 패롯은 자동 자막 창에서');
+      expect(topSave(tester), isNull);
+
+      final vm = provider(tester);
+      vm.segmentForms.first.koCtl.text = '안녕하세요';
+      await tester.pump();
+      expect(topSave(tester), isNotNull);
+      vm.segmentForms.first.koCtl.text = '안녕';
+      await tester.pump();
+      expect(topSave(tester), isNull);
+      // '추가'를 안 누른 태그도 저장된다.
+      vm.tagsCtl.text = '여름';
+      await tester.pump();
+      expect(topSave(tester), isNotNull);
+
+      await tester.tap(find.text('저장'));
+      // 컴퓨터가 바쁘면 저장이 오래 걸린다. 끝나면 바로 나온다.
+      for (var i = 0; i < 40 && closed.isEmpty; i++) {
+        await settle(tester);
+      }
+      expect(closed, [true]);
+      final tags = await tester.runAsync(() => db.select(db.tags).get());
+      expect(tags!.single.name, '여름');
+    });
+
+    testWidgets('막히면 까닭을 말하고 적을 칸으로 데려간다', (tester) async {
+      final closed =
+          await open(tester, clipId: await seedClip(tester, inFolder: false));
+      tester.view.physicalSize = const Size(440, 500);
+      await settle(tester);
+      provider(tester).segmentForms.first.koCtl.text = '안녕하세요';
+      await tester.pump();
+      expect(find.text('폴더 *').hitTestable(), findsNothing);
+
+      await tester.tap(find.text('저장'));
+      await settle(tester);
+      expect(closed, isEmpty);
+      expect(find.text(ClipValidator.noFolderMessage), findsOneWidget);
+      expect(find.text('폴더 *').hitTestable(), findsOneWidget);
     });
   });
 

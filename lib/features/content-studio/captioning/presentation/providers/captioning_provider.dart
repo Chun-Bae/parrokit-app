@@ -522,6 +522,7 @@ class CaptioningProvider extends ChangeNotifier
   Listenable get saveWatchables => Listenable.merge([
         titleCtl,
         collectionNameCtl,
+        tagsCtl,
         durationCtl,
         for (final f in segmentForms) ...[
           f.startCtl,
