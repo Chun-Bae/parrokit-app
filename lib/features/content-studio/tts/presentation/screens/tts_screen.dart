@@ -250,7 +250,10 @@ class _TtsScreenContentState extends State<_TtsScreenContent> {
               ),
               child: TextField(
                 controller: _textController,
-                minLines: 7,
+                // 빈 칸이 일곱 줄 높이를 차지해, 흔한 크기의 폰(360×800)에서
+                // 맨 아래 '음성 만들기' 단추가 탭 줄에 반쯤 가려졌다(12-28,
+                // 에뮬레이터). 네 줄에서 시작하고 적는 대로 열 줄까지 늘어난다.
+                minLines: 4,
                 maxLines: 10,
                 maxLength: maxTtsTextLength,
                 onChanged: (val) => _onTextChanged(val, provider),

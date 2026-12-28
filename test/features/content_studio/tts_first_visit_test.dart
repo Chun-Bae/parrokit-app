@@ -11,6 +11,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/features/content-studio/hub/presentation/studio_layout.dart';
 import 'package:parrokit/core/app/config/app_config.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
@@ -337,6 +338,21 @@ void main() {
     // 만들기 전에는 '미리 듣기' 머리말과 빈 재생 칸('아직 만든 음성이 없어요')이
     // 늘 있었다. 그 자리 때문에 처음 열면 '음성 만들기' 단추가 아래 탭 줄 밑에
     // 깔려 있었다(에뮬레이터, 12-28).
+    // 흔한 크기의 폰(360×800)에서 '음성 만들기' 단추가 아래 탭 줄에 반쯤
+    // 가려져 있었다 - 빈 글 칸이 일곱 줄 높이였다(에뮬레이터, 12-28).
+    testWidgets('360×800 폰에서 처음부터 만들기 단추가 탭 줄 위에 다 보인다', (tester) async {
+      await open(tester);
+      // 만들기 화면 위쪽 줄(상태 줄 + 제목 줄)을 뺀 높이로 본다.
+      tester.view.physicalSize = const Size(360, 800 - 76);
+      await tester.pumpAndSettle();
+
+      final make = find.widgetWithText(InkWell, '음성 만들기').last;
+      expect(tester.getRect(make).bottom,
+          lessThanOrEqualTo(800 - 76 - kStudioSwitchBarSpace));
+      expect(
+          tester.widget<TextField>(find.byType(TextField).first).minLines, 4);
+    });
+
     testWidgets('만든 음성이 없으면 미리 듣기 칸을 그리지 않는다', (tester) async {
       await open(tester);
 
