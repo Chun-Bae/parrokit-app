@@ -1225,7 +1225,7 @@ class _SentenceCollectionPreviewState extends State<SentenceCollectionPreview>
                           const PopupMenuItem(
                               value: 'pick-delete',
                               child: ListTile(
-                                  leading: Icon(Icons.checklist_rounded),
+                                  leading: Icon(Icons.delete_outline_rounded),
                                   title: Text(pickDeleteLabel))),
                       ],
                     ),

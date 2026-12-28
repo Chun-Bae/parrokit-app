@@ -487,7 +487,8 @@ class _WordCollectionPreviewState extends State<WordCollectionPreview>
                                   key: const ValueKey('word-pick-delete'),
                                   value: () => pickAndDelete(visible),
                                   child: const ListTile(
-                                      leading: Icon(Icons.checklist_rounded),
+                                      leading:
+                                          Icon(Icons.delete_outline_rounded),
                                       title: Text(pickDeleteLabel))),
                             ],
                           ],
