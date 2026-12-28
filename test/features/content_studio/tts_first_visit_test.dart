@@ -293,7 +293,7 @@ void main() {
       expect(tts.language, 'ko-KR');
       expect(server.asked.last, 'ko-KR');
       expect(find.textContaining('로 바꾸기'), findsNothing);
-      expect(find.text('한국어 (ko-KR)'), findsOneWidget);
+      expect(find.text('한국어'), findsOneWidget);
     });
 
     testWidgets('글을 보고 읽는 엔진에는 바꾸기를 띄우지 않는다', (tester) async {

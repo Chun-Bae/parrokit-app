@@ -306,8 +306,7 @@ class _TtsScreenContentState extends State<_TtsScreenContent> {
                           TtsOptionRow(
                             icon: Icons.language_rounded,
                             title: '언어',
-                            value: getLanguageByTtsCode(provider.language)
-                                .displayName,
+                            value: getLanguageByTtsCode(provider.language).name,
                             accentColor: theme.colorScheme.primary,
                             onTap: () =>
                                 _showLanguageSelectionSheet(context, provider),

@@ -5,18 +5,15 @@ import 'package:parrokit/core/content/text_language.dart';
 class TtsLanguage {
   final String mlKitCode;
   final String ttsCode;
-  final String displayName;
+  final String name;
 
   /// 보이스 미리듣기에 사용하는 짧은 예문.
   final String previewText;
 
-  /// '영어 (en-US)'에서 이름만.
-  String get name => displayName.split(' (').first;
-
   const TtsLanguage({
     required this.mlKitCode,
     required this.ttsCode,
-    required this.displayName,
+    required this.name,
     required this.previewText,
   });
 }
@@ -25,43 +22,43 @@ const List<TtsLanguage> supportedTtsLanguages = [
   TtsLanguage(
     mlKitCode: 'ko',
     ttsCode: 'ko-KR',
-    displayName: '한국어 (ko-KR)',
+    name: '한국어',
     previewText: '안녕하세요, 만나서 반가워요.',
   ),
   TtsLanguage(
     mlKitCode: 'en',
     ttsCode: 'en-US',
-    displayName: '영어 (en-US)',
+    name: '영어',
     previewText: 'Hello, nice to meet you.',
   ),
   TtsLanguage(
     mlKitCode: 'ja',
     ttsCode: 'ja-JP',
-    displayName: '일본어 (ja-JP)',
+    name: '일본어',
     previewText: 'こんにちは、はじめまして。',
   ),
   TtsLanguage(
     mlKitCode: 'zh',
     ttsCode: 'cmn-CN',
-    displayName: '중국어 (cmn-CN)',
+    name: '중국어',
     previewText: '你好，很高兴认识你。',
   ),
   TtsLanguage(
     mlKitCode: 'es',
     ttsCode: 'es-ES',
-    displayName: '스페인어 (es-ES)',
+    name: '스페인어',
     previewText: 'Hola, encantado de conocerte.',
   ),
   TtsLanguage(
     mlKitCode: 'fr',
     ttsCode: 'fr-FR',
-    displayName: '프랑스어 (fr-FR)',
+    name: '프랑스어',
     previewText: 'Bonjour, ravi de vous rencontrer.',
   ),
   TtsLanguage(
     mlKitCode: 'de',
     ttsCode: 'de-DE',
-    displayName: '독일어 (de-DE)',
+    name: '독일어',
     previewText: 'Hallo, schön dich kennenzulernen.',
   ),
 ];

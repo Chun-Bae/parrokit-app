@@ -1,8 +1,8 @@
-// 찾는 창 셋과 자판(손님 눈 목록 20 '며', 12-25).
+// 찾는 창과 자판(손님 눈 목록 20 '며', 12-25).
 //
-// 말하기 스튜디오의 '언어 고르기'는 자판을 피하지 않아 찾은 언어가 그 뒤에
-// 깔렸다. 가로로 눕힌 폰에서는 자판을 피하는 '학습 언어'와 '보관함 검색'도
-// 제목과 검색 칸만으로 자리가 다 차서 찾은 것이 안 보였다.
+// 찾은 것이 자판 뒤에 깔리거나, 가로로 눕힌 폰에서 제목과 검색 칸만으로 자리가
+// 다 차서 찾은 것이 안 보였다. 틀([SheetSearchLayout])만 넣은 창과 진짜 '보관함
+// 검색'으로 본다.
 //
 // 실행: flutter test test/core/shared/widgets/sheet_search_layout_test.dart
 import 'package:flutter/material.dart';
@@ -10,23 +10,50 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/content/default_conversation_sentences.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
+import 'package:parrokit/core/shared/widgets/sheet_search_layout.dart';
 import 'package:parrokit/features/collection/shell/presentation/library_search.dart';
-import 'package:parrokit/features/content-studio/tts/presentation/providers/tts_provider.dart';
-import 'package:parrokit/features/content-studio/tts/presentation/widgets/tts_language_selection_sheet.dart';
 
-class _Tts extends ChangeNotifier implements TtsProvider {
-  @override
-  String language = 'en-US';
+const _names = ['한국어', '영어', '일본어', '중국어', '스페인어', '프랑스어', '독일어'];
 
-  @override
-  void updateLanguage(String newLanguage) => language = newLanguage;
+/// 제목·검색 칸·목록만 있는 창.
+class _Sheet extends StatefulWidget {
+  const _Sheet({required this.onPick});
 
-  @override
-  Future<void> fetchAvailableVoices() async {}
+  final ValueChanged<String> onPick;
 
   @override
-  dynamic noSuchMethod(Invocation i) =>
-      throw UnsupportedError('${i.memberName}');
+  State<_Sheet> createState() => _SheetState();
+}
+
+class _SheetState extends State<_Sheet> {
+  String _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final found = [
+      for (final name in _names)
+        if (name.contains(_query)) name,
+    ];
+    return SafeArea(
+      top: false,
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.8,
+        child: SheetSearchLayout(
+          head: const Text('고르기'),
+          field: TextField(onChanged: (text) => setState(() => _query = text)),
+          results: found.isEmpty
+              ? const Text('검색 결과가 없어요.')
+              : ListView(children: [
+                  for (final name in found)
+                    ListTile(
+                      title: Text(name),
+                      onTap: () => widget.onPick(name),
+                    ),
+                ]),
+        ),
+      ),
+    );
+  }
 }
 
 const _screens = [
@@ -86,8 +113,7 @@ void main() {
       tester,
       const Size(411, 452),
       (context) => showAppSheet<void>(
-          context: context,
-          builder: (_) => TtsLanguageSelectionSheet(provider: _Tts())),
+          context: context, builder: (_) => _Sheet(onPick: (_) {})),
     );
     final field = tester.getRect(find.byType(TextField));
     final row = tester.getRect(find.byType(ListTile).first);
@@ -98,37 +124,33 @@ void main() {
   for (final (name, screen, keyboard) in _screens) {
     final top = screen.height - keyboard;
     group(name, () {
-      testWidgets('말하기 스튜디오 언어 고르기', (tester) async {
-        final provider = _Tts();
+      testWidgets('제목·검색 칸·목록만 있는 창', (tester) async {
+        final picked = <String>[];
         await _open(
           tester,
           screen,
           (context) => showAppSheet<void>(
-              context: context,
-              builder: (_) => TtsLanguageSelectionSheet(provider: provider)),
+              context: context, builder: (_) => _Sheet(onPick: picked.add)),
         );
         await _type(tester, keyboard, '독일');
         _aboveKeyboard(tester, find.byType(TextField), top);
         _aboveKeyboard(tester, find.byType(ListTile), top);
 
-        // 끝에 빈칸이 붙어도 찾고, 없으면 없다고 말한다.
-        await tester.enterText(find.byType(TextField), '독일 ');
-        await tester.pumpAndSettle();
-        expect(find.byType(ListTile), findsOneWidget);
+        // 찾은 것이 없을 때의 말도 자판 위에 있다.
         await tester.enterText(find.byType(TextField), 'zzz');
         await tester.pumpAndSettle();
         _aboveKeyboard(tester, find.text('검색 결과가 없어요.'), top);
 
-        // 다 지우면 마지막 언어까지 밀어서 볼 수 있다.
+        // 다 지우면 마지막 줄까지 밀어서 볼 수 있다.
         await tester.enterText(find.byType(TextField), '');
         await tester.pumpAndSettle();
-        final last = find.text('독일어 (de-DE)');
+        final last = find.text('독일어');
         await tester.dragUntilVisible(
             last, find.byType(ListView), const Offset(0, -40));
         await tester.pumpAndSettle();
         await tester.tap(last);
         await tester.pumpAndSettle();
-        expect(provider.language, 'de-DE');
+        expect(picked, ['독일어']);
       });
 
       testWidgets('보관함 검색', (tester) async {

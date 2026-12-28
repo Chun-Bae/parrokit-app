@@ -15,7 +15,7 @@ class StudioChoiceSheet<T> extends StatelessWidget {
     required this.title,
     required this.items,
     required this.nameOf,
-    required this.descriptionOf,
+    this.descriptionOf,
     required this.isSelected,
     required this.accent,
     required this.onPick,
@@ -24,7 +24,9 @@ class StudioChoiceSheet<T> extends StatelessWidget {
   final String title;
   final List<T> items;
   final String Function(T item) nameOf;
-  final String Function(T item) descriptionOf;
+
+  /// 이름 아래의 작은 글. 이름만으로 되면 비운다.
+  final String Function(T item)? descriptionOf;
 
   /// 그 줄이 지금 고른 것인가. [index]는 목록에서의 자리다(아무것도 안 골랐을
   /// 때 첫 줄을 고른 것으로 보는 창이 있다).
@@ -58,12 +60,15 @@ class StudioChoiceSheet<T> extends StatelessWidget {
               color: selected ? accent : null,
             ),
           ),
-          subtitle: Text(
-            descriptionOf(item),
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: context.tokens.textSecondary,
-            ),
-          ),
+          subtitle: switch (descriptionOf) {
+            null => null,
+            final describe => Text(
+                describe(item),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: context.tokens.textSecondary,
+                ),
+              ),
+          },
           trailing:
               selected ? Icon(Icons.check_circle_rounded, color: accent) : null,
           shape: RoundedRectangleBorder(

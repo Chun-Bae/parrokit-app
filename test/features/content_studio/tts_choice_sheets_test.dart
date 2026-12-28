@@ -259,14 +259,13 @@ void main() {
         handWritten.add(entity.path.split('/').last);
       }
     }
-    // 음성 쪽 셋과 영상 모델 창(반복 382, `video_model_sheet_test`).
-    expect(users, greaterThanOrEqualTo(5), reason: '공용 창과 그것을 쓰는 넷');
+    // 음성 쪽 넷과 영상 모델 창(반복 382, `video_model_sheet_test`).
+    expect(users, greaterThanOrEqualTo(6), reason: '공용 창과 그것을 쓰는 다섯');
     expect(handWritten..sort(), [
       // 공용 창.
       'studio_choice_sheet.dart',
       // 아직 손으로 그리는 것(꼴이 조금씩 다르다 — 다음 조각).
       'tts_elevenlabs_voice_selection_sheet.dart',
-      'tts_language_selection_sheet.dart',
     ]);
   });
 }

@@ -1,8 +1,8 @@
 // 음성 만들기의 언어 고르기 창(정리 잡 반복 383).
 //
-// 언어를 바꾸면 그 언어의 목소리 목록을 서버에서 다시 읽는다. 다른 고르기
-// 창과 달리 검색 칸이 있고, **같은 언어를 다시 누르면 아무 일도 하지 않는다**
-// (목소리를 다시 읽으면 골라 둔 목소리가 풀린다). 화면 테스트가 없었다.
+// 언어를 바꾸면 그 언어의 목소리 목록을 서버에서 다시 읽는다. **같은 언어를
+// 다시 누르면 아무 일도 하지 않는다**(목소리를 다시 읽으면 골라 둔 목소리가
+// 풀린다).
 //
 // 실행: flutter test test/features/content_studio/tts_language_sheet_test.dart
 import 'package:flutter/material.dart';
@@ -45,7 +45,6 @@ void main() {
   TtsLanguage lang(String code) =>
       supportedTtsLanguages.firstWhere((l) => l.ttsCode == code);
   final korean = lang('ko-KR');
-  final english = lang('en-US');
   final japanese = lang('ja-JP');
 
   Future<_Tts> open(WidgetTester tester, {String? chosen}) async {
@@ -80,13 +79,8 @@ void main() {
           (tile.title! as Text).data!,
       ];
 
-  Future<void> search(WidgetTester tester, String query) async {
-    await tester.enterText(find.byType(TextField), query);
-    await tester.pumpAndSettle();
-  }
-
   Future<void> pick(WidgetTester tester, TtsLanguage language) async {
-    await tester.tap(find.text(language.displayName));
+    await tester.tap(find.text(language.name));
     await tester.pumpAndSettle();
   }
 
@@ -121,22 +115,24 @@ void main() {
     await tester.drag(find.byType(ListView), const Offset(0, -3000));
     await tester.pumpAndSettle();
 
-    final last = supportedTtsLanguages.last.displayName;
+    final last = supportedTtsLanguages.last.name;
     final row =
         find.ancestor(of: find.text(last), matching: find.byType(ListTile));
     expect(
         tester.getRect(row).bottom, lessThanOrEqualTo(short.height - navBar));
   });
 
-  testWidgets('제목·검색 칸과 언어가 다 보이고, 화면의 80%까지 찬다', (tester) async {
+  testWidgets('언어가 코드 없이 한눈에 다 보이고, 검색 칸은 없다', (tester) async {
     await open(tester);
 
     expect(find.text(title), findsOneWidget);
-    expect(find.text('언어 검색...'), findsOneWidget);
-    expect(
-        shown(tester), [for (final l in supportedTtsLanguages) l.displayName]);
-    expect(tester.getSize(find.byType(TtsLanguageSelectionSheet)).height,
-        screen.height * 0.8);
+    expect(find.byType(TextField), findsNothing);
+    expect(shown(tester), [for (final l in supportedTtsLanguages) l.name]);
+    expect(shown(tester), contains('영어'));
+    expect(find.textContaining('('), findsNothing);
+    for (final language in supportedTtsLanguages) {
+      expect(find.text(language.name).hitTestable(), findsOneWidget);
+    }
   });
 
   testWidgets('지금 언어에만 체크가 붙고 굵게, 테마의 주 색으로 보인다', (tester) async {
@@ -146,15 +142,15 @@ void main() {
         Theme.of(tester.element(find.text(title))).colorScheme.primary;
     expect(
         find.descendant(
-            of: find.widgetWithText(ListTile, japanese.displayName),
+            of: find.widgetWithText(ListTile, japanese.name),
             matching: find.byIcon(Icons.check_circle_rounded)),
         findsOneWidget);
     final check = tester.widget<Icon>(find.byIcon(Icons.check_circle_rounded));
     expect(check.color, primary);
-    final chosen = tester.widget<Text>(find.text(japanese.displayName)).style!;
+    final chosen = tester.widget<Text>(find.text(japanese.name)).style!;
     expect(chosen.fontWeight, FontWeight.bold);
     expect(chosen.color, primary);
-    final other = tester.widget<Text>(find.text(korean.displayName)).style!;
+    final other = tester.widget<Text>(find.text(korean.name)).style!;
     expect(other.fontWeight, FontWeight.normal);
     expect(other.color, isNot(primary));
   });
@@ -173,62 +169,5 @@ void main() {
 
     expect(provider.calls, isEmpty);
     expect(find.text(title), findsNothing);
-  });
-
-  group('검색', () {
-    testWidgets('이름에 든 글자로 거른다', (tester) async {
-      await open(tester);
-      await search(tester, '일본');
-
-      expect(shown(tester), [japanese.displayName]);
-    });
-
-    testWidgets('코드로도, 대소문자를 가리지 않고 거른다', (tester) async {
-      await open(tester);
-      await search(tester, 'EN-US');
-
-      expect(shown(tester), [english.displayName]);
-    });
-
-    testWidgets('맞는 것이 없으면 목록이 비고, 지우면 다시 다 보인다', (tester) async {
-      await open(tester);
-      await search(tester, '없는 말');
-      expect(shown(tester), isEmpty);
-
-      await search(tester, '');
-      expect(shown(tester), hasLength(supportedTtsLanguages.length));
-    });
-
-    // 다른 검색 칸에는 다 있는데 여기만 지우기 단추가 없었다(12-28).
-    testWidgets('적은 것이 있으면 지우기 단추가 뜨고, 누르면 한 번에 지운다', (tester) async {
-      await open(tester);
-      final clear = find.byKey(const ValueKey('tts-language-search-clear'));
-      expect(clear, findsNothing);
-
-      await search(tester, '없는 말');
-      expect(shown(tester), isEmpty);
-      await tester.tap(clear);
-      await tester.pumpAndSettle();
-
-      expect(shown(tester), hasLength(supportedTtsLanguages.length));
-      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,
-          isEmpty);
-      expect(clear, findsNothing);
-    });
-
-    testWidgets('거른 뒤 누르면 보이는 그 언어가 골라진다', (tester) async {
-      final provider = await open(tester);
-      await search(tester, '영어');
-      await pick(tester, english);
-
-      expect(provider.calls, ['language:en-US', 'voices:en-US']);
-    });
-
-    testWidgets('거른 목록에서도 지금 언어에 체크가 붙는다', (tester) async {
-      await open(tester, chosen: english.ttsCode);
-      await search(tester, '영어');
-
-      expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
-    });
   });
 }
