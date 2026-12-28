@@ -6,14 +6,12 @@ import 'package:parrokit/core/content/sentence_review_store.dart';
 import 'package:parrokit/core/content/word_review_store.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
-import 'package:parrokit/core/shared/utils/short_screen.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
 import 'package:parrokit/core/shared/widgets/pronunciation_line.dart';
 import 'package:parrokit/core/shared/widgets/second_tap_guard.dart';
 import 'package:parrokit/core/shared/widgets/speak_controls.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/notice_state.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/review_split.dart';
-import 'package:parrokit/features/collection/shell/presentation/widgets/sentence_arrange.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/word_collection_preview.dart'
     show
         ReviewButtonLabel,
@@ -101,34 +99,6 @@ class _SentenceReviewSheetState extends State<SentenceReviewSheet>
   int knownCount = 0;
   int round = 0;
 
-  /// 문장을 가리고 소리로만 떠올린다. 켜면 문장마다 스스로 한 번 읽어 준다
-  /// (손님 눈 목록 45 '조3', 12-27). 창을 닫으면 꺼진다 - 켜 둔 채로 두면 다음에
-  /// 조용한 곳에서 열자마자 소리가 난다.
-  bool hideText = false;
-
-  /// 뜻을 보고 흩어진 낱말로 문장을 만든다. 소리도 자판도 안 쓴다(목록 45 '호3',
-  /// 12-27). 글자를 가리는 것과는 하나만 켠다.
-  bool arranging = false;
-
-  /// 순서를 맞춰서 펼쳐졌다.
-  bool solved = false;
-
-  void _solve() {
-    setState(() {
-      solved = true;
-      revealed = true;
-    });
-    // 같은 자리에 답 단추가 들어선다.
-    SecondTapGuard.hold();
-  }
-
-  /// 폰을 눕히거나 세우면 내용과 단추가 놓이는 자리가 바뀐다. 이 열쇠가 있으면 하던
-  /// 것이 따라간다. 없으면 놓은 조각이 다 사라지고 소리가 처음부터 또 난다(손님 눈
-  /// 목록 46 '주3', 12-27). 문장이 바뀌면 새로 만든다.
-  Key _kept(String what) =>
-      _keys['$what-$round-$index-${queue[index].id}'] ??= GlobalKey();
-  final Map<String, GlobalKey> _keys = {};
-
   /// 이번 바퀴에서 '다시'를 고른 문장.
   final List<DefaultConversationSentence> again = [];
 
@@ -153,7 +123,7 @@ class _SentenceReviewSheetState extends State<SentenceReviewSheet>
         knownCount++;
       }
       index++;
-      revealed = solved = false;
+      revealed = false;
     });
     SecondTapGuard.hold();
   }
@@ -170,7 +140,7 @@ class _SentenceReviewSheetState extends State<SentenceReviewSheet>
     setState(() {
       steps.add(step);
       index++;
-      revealed = solved = false;
+      revealed = false;
     });
     SecondTapGuard.hold();
   }
@@ -186,7 +156,6 @@ class _SentenceReviewSheetState extends State<SentenceReviewSheet>
       }
       index--;
       revealed = true;
-      solved = false;
     });
     SecondTapGuard.hold();
     final id = step.item.id;
@@ -214,7 +183,7 @@ class _SentenceReviewSheetState extends State<SentenceReviewSheet>
       steps.clear();
       index = 0;
       knownCount = 0;
-      revealed = solved = false;
+      revealed = false;
       round++;
     });
   }
@@ -230,87 +199,15 @@ class _SentenceReviewSheetState extends State<SentenceReviewSheet>
       steps.clear();
       index = 0;
       knownCount = 0;
-      revealed = solved = false;
+      revealed = false;
       round = 0;
     });
   }
-
-  String get _meaning => queue[index].translation.isEmpty
-      ? '뜻을 아직 적지 않았어요'
-      : queue[index].translation;
-
-  Widget _sentence(BuildContext context) =>
-      Column(mainAxisSize: MainAxisSize.min, children: [
-        if (solved) ...[
-          Icon(Icons.check_circle_rounded,
-              key: const ValueKey('sentence-review-solved'),
-              color: Theme.of(context).colorScheme.primary,
-              semanticLabel: arrangeSolvedSpoken),
-          const SizedBox(height: 8),
-        ],
-        Text(queue[index].text,
-            key: const ValueKey('sentence-review-text'),
-            textAlign: TextAlign.center,
-            style: context.texts.titleLarge),
-      ]);
-
-  /// 듣기와 연습 방법 칩, 소리를 못 낼 때의 알림.
-  List<Widget> _controls(BuildContext context) => [
-        const SizedBox(height: 8),
-        Wrap(
-          alignment: WrapAlignment.center,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 8,
-          children: [
-            SpeakControls(
-              // 가리기를 켜면 새로 만들어 바로 한 번 읽는다.
-              key: _kept('speak-$hideText'),
-              text: queue[index].text,
-              language: queue[index].language,
-              speakKey: const ValueKey('speak-review-sentence'),
-              showRepeat: false,
-              autoPlay: hideText,
-              // 소리를 못 낼 때 알림은 시트 안에 띄운다(2026-12-14).
-              onNotice: showNotice,
-            ),
-            // 눕힌 폰에서 답을 고를 때는 문장이 보일 자리로 쓴다.
-            if (!revealed || !isShortScreen(context)) ...[
-              FilterChip(
-                key: const ValueKey('sentence-review-hide-text'),
-                label: const Text('글자 가리기'),
-                selected: hideText,
-                onSelected: (on) => setState(() {
-                  hideText = on;
-                  if (on) arranging = false;
-                }),
-              ),
-              FilterChip(
-                key: const ValueKey('sentence-review-arrange'),
-                label: const Text('순서 맞추기'),
-                selected: arranging,
-                onSelected: (on) => setState(() {
-                  arranging = on;
-                  if (on) hideText = false;
-                }),
-              ),
-            ],
-          ],
-        ),
-        if (notice case final shown?)
-          ReviewSheetNotice(
-              text: shown,
-              onTap: hideNotice,
-              noticeKey: const ValueKey('sentence-review-notice')),
-      ];
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final done = index >= queue.length;
-    // 눕힌 폰에서 조각을 맞출 때는 듣기와 칩을 단추 쪽으로 옮긴다. 조각 밑에 두면
-    // 누를 조각이 하나도 안 보였다(손님 눈 목록 46 '주3', 12-27).
-    final beside = arranging && !revealed && isShortScreen(context);
-    final controls = done ? const <Widget>[] : _controls(context);
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
@@ -393,57 +290,59 @@ class _SentenceReviewSheetState extends State<SentenceReviewSheet>
                       // 않아 답 단추가 화면 밖으로 밀렸다(손님 눈 목록 8 '구', 12-24).
                       // 문장 자리만 줄어들며 내려가게 하고 단추는 늘 보이게 둔다.
                       Flexible(
-                        child: hideText && !revealed
-                            ? Icon(Icons.headphones_rounded,
-                                key: const ValueKey('sentence-review-hidden'),
-                                size: 40,
-                                semanticLabel: '문장을 가렸어요',
-                                color: colors.onSurfaceVariant)
-                            : SingleChildScrollView(
-                                child: arranging && !revealed
-                                    ? SentenceArrange(
-                                        key: _kept('arrange'),
-                                        text: queue[index].text,
-                                        language: queue[index].language,
-                                        meaning: _meaning,
-                                        whole: _sentence(context),
-                                        onSolved: _solve,
-                                      )
-                                    : _sentence(context),
-                              ),
-                      ),
-                      if (!beside) ...controls,
-                    ], actions: [
-                      if (beside) ...controls,
-                      // 순서를 맞출 때는 뜻이 조각 위에 있다. 긴 문장의 조각이 이
-                      // 자리까지 쓴다.
-                      if (revealed || !arranging)
-                        ReviewAnswerSlot(
-                          child: revealed
-                              ? ReviewAnswer(children: [
-                                  Text(_meaning,
-                                      key: const ValueKey(
-                                          'sentence-review-meaning'),
-                                      textAlign: TextAlign.center,
-                                      style: context.texts.bodyLarge),
-                                  if (queue[index].pronunciation.isNotEmpty)
-                                    PronunciationLine(
-                                      child: Padding(
-                                        padding: const EdgeInsets.only(top: 8),
-                                        child: Text(queue[index].pronunciation,
-                                            textAlign: TextAlign.center,
-                                            style: context.texts.bodySmall
-                                                .copyWith(
-                                                    color: colors
-                                                        .onSurfaceVariant)),
-                                      ),
-                                    ),
-                                ])
-                              // 뜻을 보기 전에는 '뜻을 떠올려 보세요'라고 적혀 있었다.
-                              // 아래 '뜻 보기' 단추가 이미 그 말이라 자리만 둔다
-                              // (군더더기 덜기, 12-28).
-                              : const SizedBox.shrink(),
+                        child: SingleChildScrollView(
+                          child: Text(queue[index].text,
+                              key: const ValueKey('sentence-review-text'),
+                              textAlign: TextAlign.center,
+                              style: context.texts.titleLarge),
                         ),
+                      ),
+                      const SizedBox(height: 8),
+                      SpeakControls(
+                        key: ValueKey('review-speak-${queue[index].id}'),
+                        text: queue[index].text,
+                        language: queue[index].language,
+                        speakKey: const ValueKey('speak-review-sentence'),
+                        showRepeat: false,
+                        // 소리를 못 낼 때 알림은 시트 안에 띄운다(2026-12-14).
+                        onNotice: showNotice,
+                      ),
+                      if (notice case final shown?)
+                        ReviewSheetNotice(
+                            text: shown,
+                            onTap: hideNotice,
+                            noticeKey:
+                                const ValueKey('sentence-review-notice')),
+                    ], actions: [
+                      ReviewAnswerSlot(
+                        child: revealed
+                            ? ReviewAnswer(children: [
+                                Text(
+                                    queue[index].translation.isEmpty
+                                        ? '뜻을 아직 적지 않았어요'
+                                        : queue[index].translation,
+                                    key: const ValueKey(
+                                        'sentence-review-meaning'),
+                                    textAlign: TextAlign.center,
+                                    style: context.texts.bodyLarge),
+                                if (queue[index].pronunciation.isNotEmpty)
+                                  PronunciationLine(
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(top: 8),
+                                      child: Text(queue[index].pronunciation,
+                                          textAlign: TextAlign.center,
+                                          style: context.texts.bodySmall
+                                              .copyWith(
+                                                  color:
+                                                      colors.onSurfaceVariant)),
+                                    ),
+                                  ),
+                              ])
+                            // 뜻을 보기 전에는 '뜻을 떠올려 보세요'라고 적혀 있었다.
+                            // 아래 '뜻 보기' 단추가 이미 그 말이라 자리만 둔다
+                            // (군더더기 덜기, 12-28).
+                            : const SizedBox.shrink(),
+                      ),
                       const SizedBox(height: 16),
                       if (!revealed)
                         SizedBox(
@@ -457,7 +356,7 @@ class _SentenceReviewSheetState extends State<SentenceReviewSheet>
                             },
                             style: FilledButton.styleFrom(
                                 minimumSize: const Size.fromHeight(48)),
-                            child: Text(arranging ? '정답 보기' : '뜻 보기'),
+                            child: const Text('뜻 보기'),
                           ),
                         )
                       else

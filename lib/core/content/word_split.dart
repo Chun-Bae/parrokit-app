@@ -94,37 +94,6 @@ List<String> joinWordParts(
   return words;
 }
 
-/// [text]를 낱말이 시작하는 자리마다 자른다. 이으면 [text] 그대로고, 조사·어미·
-/// 문장부호는 앞말에, 여는 괄호와 숫자는 뒷말에 붙는다('友達と|映画を|見ました。').
-List<String> sliceAtWords(
-  List<String> parts, {
-  required String text,
-  bool japanese = false,
-}) {
-  final starts = <int>{0};
-  var at = 0;
-  for (final word in japanese ? _joinJapanese(_withGaps(parts, text)) : parts) {
-    if (!_letter.hasMatch(word)) continue;
-    final found = text.indexOf(word, at);
-    if (found < 0) continue;
-    at = found + word.length;
-    var start = found;
-    while (start > 0 && _leansForward.hasMatch(text[start - 1])) {
-      start--;
-    }
-    starts.add(start);
-  }
-  final cuts = [...starts, text.length];
-  return [
-    for (var i = 0; i + 1 < cuts.length; i++)
-      if (text.substring(cuts[i], cuts[i + 1]).trim() case final piece
-          when piece.isNotEmpty)
-        piece
-  ];
-}
-
-final _leansForward = RegExp(r'[\p{Ps}\p{Pi}\p{Nd}¥￥$]', unicode: true);
-
 /// 아이폰은 문장부호를 빼고 준다. 그 자리를 빈칸으로 되살려, 부호를 사이에 둔
 /// 두 말이 붙지 않게 한다.
 List<String> _withGaps(List<String> parts, String text) {
