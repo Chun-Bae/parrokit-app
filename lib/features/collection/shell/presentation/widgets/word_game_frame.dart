@@ -104,7 +104,6 @@ class _WordGameSayButtonState extends State<WordGameSayButton> {
         text: widget.text,
         language: widget.language,
         speakKey: _key,
-        showSlow: false,
         showRepeat: false,
         autoPlay: true,
         onNotice: widget.onNotice,

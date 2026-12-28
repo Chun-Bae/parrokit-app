@@ -217,7 +217,7 @@ Future<void> ttsRebindEngine(
 /// 기억하므로, 읽기 직전마다 자기 빠르기를 넣어야 한다.
 const double normalSpeechRate = 0.45;
 
-/// '천천히'로 읽는 빠르기. 보통보다 1.5배쯤 오래 읽는다. 앵무새와 문장 소리가
+/// 홈 말하기 설정의 '천천히 말하기'가 읽는 빠르기. 보통보다 1.5배쯤 오래 읽는다. 앵무새와 문장 소리가
 /// 빨라 못 알아듣는 사람이 늦출 길이 없었다(손님 눈 목록 46 '두3', 12-27).
 ///
 /// 엔진은 이 값에 비례해 느려지지 않는다. 0.6배인 0.27을 넣었더니 두 기기 모두
@@ -253,17 +253,11 @@ class SpeakControls extends StatefulWidget {
     required this.language,
     this.speakKey = const ValueKey('speak-text'),
     this.repeatKey = const ValueKey('repeat-text'),
-    this.showSlow = true,
     this.showRepeat = true,
     this.autoPlay = false,
     this.onListened,
     this.onNotice,
-    this.background,
   });
-
-  /// 켜지지 않은 단추의 바탕. 기본 바탕과 같은 색 상자 안에 둘 때 준다. 그러지
-  /// 않으면 단추가 상자에 묻혀 '천천히'가 그냥 글로 보인다.
-  final Color? background;
 
   /// 읽어 줄 글.
   final String text;
@@ -273,9 +267,6 @@ class SpeakControls extends StatefulWidget {
 
   final Key speakKey;
   final Key repeatKey;
-
-  /// '천천히' 단추를 함께 둘지. 자리가 한 칸뿐인 곳에서는 끈다.
-  final bool showSlow;
 
   /// 반복 단추를 함께 둘지. 복습 카드처럼 한 번만 듣는 자리에서는 끈다(5차 329).
   final bool showRepeat;
@@ -305,11 +296,6 @@ class SpeakControlsState extends State<SpeakControls> {
   bool _speaking = false;
   bool _repeating = false;
 
-  /// 지금(또는 마지막에) 천천히 읽는지. 반복 중이면 되풀이도 이 빠르기로 한다.
-  bool _slow = false;
-
-  double get _rate => _slow ? slowSpeechRate : normalSpeechRate;
-
   /// 우리가 멈춘 것인지. iOS는 stop() 뒤에도 '다 읽었다'를 보내 와서,
   /// 끝까지 듣지 않고 멈춰도 듣기 횟수가 올랐다(5차 344, 사용자 신고).
   bool _stoppedByUs = false;
@@ -328,7 +314,7 @@ class SpeakControlsState extends State<SpeakControls> {
     if (once != null && !once.isCompleted) once.complete(heard);
   }
 
-  /// 보통 빠르기로 한 번 읽는다. 끝까지 읽었으면 true, 멈췄거나 소리를 못 냈으면
+  /// 한 번 읽는다. 끝까지 읽었으면 true, 멈췄거나 소리를 못 냈으면
   /// false. 내 목소리와 견주어 들을 때 쓴다.
   Future<bool> playOnce() async {
     await _stopSpeaking();
@@ -338,7 +324,6 @@ class SpeakControlsState extends State<SpeakControls> {
       return false;
     }
     final once = _once = Completer<bool>();
-    setState(() => _slow = false);
     await _speakOnce();
     if (!_wantsSound && !_speaking) _endOnce(false);
     return once.future;
@@ -378,9 +363,7 @@ class SpeakControlsState extends State<SpeakControls> {
   void _watchSpeaking() {
     _speakingWatchdog?.cancel();
     final length = widget.text.trim().length;
-    final perLetter = _slow ? 420 : 250;
-    _speakingWatchdog =
-        Timer(Duration(milliseconds: 4000 + length * perLetter), () {
+    _speakingWatchdog = Timer(Duration(milliseconds: 4000 + length * 250), () {
       if (!mounted || !_speaking) return;
       _setSpeaking(false);
       _endOnce(false);
@@ -392,8 +375,8 @@ class SpeakControlsState extends State<SpeakControls> {
     try {
       _tts.setStartHandler(() {
         _stoppedByUs = false;
-        // 빠르기를 바꾸느라 멈춘 앞 읽기가 '다 읽었다'를 보내 되풀이를 걸어
-        // 두었을 수 있다(iOS). 겹쳐 읽지 않게 푼다.
+        // 멈춘 앞 읽기가 '다 읽었다'를 보내 되풀이를 걸어 두었을 수 있다(iOS).
+        // 겹쳐 읽지 않게 푼다.
         _repeatTimer?.cancel();
         _setSpeaking(true);
         _watchSpeaking();
@@ -420,7 +403,7 @@ class SpeakControlsState extends State<SpeakControls> {
         _endOnce(false);
         unawaited(_onSpeakFailed());
       });
-      await _tts.setSpeechRate(_rate);
+      await _tts.setSpeechRate(normalSpeechRate);
       _ready = true;
       if (widget.autoPlay && mounted) unawaited(_speakOnce());
     } catch (_) {
@@ -461,43 +444,13 @@ class SpeakControlsState extends State<SpeakControls> {
     });
   }
 
-  /// 듣기 단추. 읽는 중이면 멈춘다(반복 중이었으면 반복도 끈다). 천천히 읽는
-  /// 중이면 보통 빠르기로 처음부터 다시 읽는다.
+  /// 듣기 단추. 읽는 중이면 멈춘다(반복 중이었으면 반복도 끈다).
   Future<void> _toggleSpeak() async {
     if (!_ready) {
       _notify(ttsNotReadyHint);
       return;
     }
-    if (_repeating || (_speaking && !_slow)) {
-      await _stopRepeat();
-      _stoppedByUs = true;
-      _endOnce(false);
-      await _tts.stop();
-      return;
-    }
-    await _speakAt(slow: false);
-  }
-
-  /// '천천히' 단추. 보통으로 읽는 중에 눌러도 처음부터 천천히 다시 읽는다. 반복
-  /// 중이면 반복은 두고 빠르기만 바꾼다.
-  Future<void> _toggleSlow() async {
-    if (!_ready) {
-      _notify(ttsNotReadyHint);
-      return;
-    }
-    if (_speaking && _slow && !_repeating) return _stopSpeaking();
-    await _speakAt(slow: !(_repeating && _slow));
-  }
-
-  /// 읽던 것을 멈추고 [slow] 빠르기로 처음부터 읽는다.
-  Future<void> _speakAt({required bool slow}) async {
-    _repeatTimer?.cancel();
-    if (_speaking) {
-      _stoppedByUs = true;
-      await _tts.stop();
-      if (!mounted) return;
-    }
-    setState(() => _slow = slow);
+    if (_repeating || _speaking) return _stopSpeaking();
     await _speakOnce();
   }
 
@@ -511,11 +464,7 @@ class SpeakControlsState extends State<SpeakControls> {
       await _stopRepeat();
       return;
     }
-    setState(() {
-      _repeating = true;
-      // 천천히 듣던 중이면 그대로 되풀이한다.
-      _slow = _slow && _speaking;
-    });
+    setState(() => _repeating = true);
     await _speakOnce();
   }
 
@@ -530,13 +479,13 @@ class SpeakControlsState extends State<SpeakControls> {
     try {
       final locale = _locale;
       if (!await ttsVoiceAvailable(() => _tts.isLanguageAvailable(locale),
-          rebind: () => ttsRebindEngine(_tts, speechRate: _rate))) {
+          rebind: () => ttsRebindEngine(_tts, speechRate: normalSpeechRate))) {
         if (mounted) _notify(ttsNoVoiceHint);
         await _stopRepeat();
         return;
       }
       await _tts.setLanguage(locale);
-      await _tts.setSpeechRate(_rate);
+      await _tts.setSpeechRate(normalSpeechRate);
       // 내가 등록해 둔 정지 콜백은 빼고 다른 소리만 멈춘다.
       if (claimFocus) {
         await AudioFocus.instance.claim(except: _stopSpeaking);
@@ -573,46 +522,19 @@ class SpeakControlsState extends State<SpeakControls> {
           backgroundColor: colors.primary,
           foregroundColor: colors.onPrimary,
         );
-    final offStyle = widget.background == null
-        ? null
-        : IconButton.styleFrom(backgroundColor: widget.background);
     final once = _speaking && !_repeating;
-    final slowOn = _slow && (_speaking || _repeating);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         IconButton.filledTonal(
           key: widget.speakKey,
-          tooltip: once && !_slow ? '듣기 멈추기' : '듣기',
+          tooltip: once ? '듣기 멈추기' : '듣기',
           onPressed: _toggleSpeak,
-          isSelected: once && !_slow,
-          style: once && !_slow ? onStyle() : offStyle,
+          isSelected: once,
+          style: once ? onStyle() : null,
           icon: const Icon(Icons.volume_up_rounded),
           selectedIcon: const Icon(Icons.graphic_eq_rounded),
         ),
-        if (widget.showSlow) ...[
-          const SizedBox(width: 4),
-          IconButton.filledTonal(
-            key: const ValueKey('speak-slow'),
-            tooltip: !slowOn
-                ? '천천히 듣기'
-                : _repeating
-                    ? '보통 빠르기로 듣기'
-                    : '듣기 멈추기',
-            onPressed: _toggleSlow,
-            isSelected: slowOn,
-            style: (slowOn ? onStyle() : offStyle ?? const ButtonStyle())
-                .copyWith(
-                    padding: const WidgetStatePropertyAll(
-                        EdgeInsets.symmetric(horizontal: 12))),
-            icon: ExcludeSemantics(
-              child: Text('천천히',
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      color:
-                          slowOn ? colors.onPrimary : colors.onSurfaceVariant)),
-            ),
-          ),
-        ],
         if (widget.showRepeat) ...[
           const SizedBox(width: 4),
           IconButton.filledTonal(
@@ -620,7 +542,7 @@ class SpeakControlsState extends State<SpeakControls> {
             tooltip: _repeating ? '반복 멈추기' : '반복 듣기',
             onPressed: _toggleRepeat,
             isSelected: _repeating,
-            style: _repeating ? onStyle() : offStyle,
+            style: _repeating ? onStyle() : null,
             icon: const Icon(Icons.repeat_rounded),
             selectedIcon: const Icon(Icons.repeat_on_rounded),
           ),

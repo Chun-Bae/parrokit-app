@@ -392,7 +392,6 @@ class _WordGamePlaySheetState extends State<WordGamePlaySheet>
               speakKey: const ValueKey('word-game-speak'),
               showRepeat: false,
               autoPlay: true,
-              background: Theme.of(context).colorScheme.surface,
               onNotice: showNotice,
             ),
             const SizedBox(height: AppSpacing.sm),

@@ -798,7 +798,7 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
       await tts.stop();
       ttsStartSeen = false;
       await tts.setLanguage(locale);
-      // 상세 창에서 '천천히'로 듣고 왔으면 엔진에 그 빠르기가 남아 있다.
+      // 엔진은 앱 전체가 나눠 써서 다른 창이 넣은 빠르기가 남아 있다.
       await tts.setSpeechRate(_speechRate);
       ttsSpeaking = true;
       speakingSentenceId = sentenceForPhrase(text)?.id;
