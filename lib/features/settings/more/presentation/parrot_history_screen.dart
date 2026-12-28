@@ -119,8 +119,11 @@ class _EntryRow extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  // 시각은 이름 옆에 둔다. 아래 줄에 따로 있을 때는 한 화면에
+                  // 열 줄밖에 안 들어왔다(12-29). 좁으면 아래로 내려간다.
+                  child: Wrap(
+                    spacing: AppSpacing.sm,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(entry.label,
                           style: context.texts.bodyLarge

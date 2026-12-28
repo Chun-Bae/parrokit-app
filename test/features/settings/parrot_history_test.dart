@@ -130,6 +130,22 @@ void main() {
       expect(find.bySemanticsLabel(RegExp('패롯 1,200개 빠짐')), findsOneWidget);
     });
 
+    testWidgets('시각은 이름과 같은 줄에 있다', (tester) async {
+      await pump(
+          tester,
+          (_) async => [
+                ParrotHistoryEntry(
+                    label: '뜻·발음·원문 생성 +5번',
+                    amount: -3,
+                    at: DateTime(2026, 11, 25, 2, 42)),
+              ]);
+      await tester.pump();
+      final label = tester.getRect(find.text('뜻·발음·원문 생성 +5번'));
+      final time = tester.getRect(find.text('02:42'));
+      expect(time.left, greaterThan(label.right));
+      expect(time.center.dy, closeTo(label.center.dy, 2));
+    });
+
     testWidgets('없으면 없다고 하고, 못 불러오면 다시 부를 수 있다', (tester) async {
       await pump(tester, (_) async => const []);
       await tester.pump();
