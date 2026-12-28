@@ -157,11 +157,11 @@ class _BlockedUsersScreenState extends State<BlockedUsersScreen> {
                                   .read<BlockProvider>()
                                   .loadBlockedUsers(),
                             )
-                          // 다른 목록 화면과 같은 빈 화면 모양을 쓴다.
+                          // 다른 목록 화면과 같은 빈 화면 모양을 쓴다. 차단하면
+                          // 무엇이 가려지는지는 차단할 때 묻는 창이 말한다.
                           : const AppEmptyState(
                               icon: Icons.block_rounded,
                               title: '아직 차단한 사용자가 없어요.',
-                              description: '차단하면 그 사람의 $blockHidesText',
                             ))
                       : RefreshIndicator(
                           onRefresh: () =>
