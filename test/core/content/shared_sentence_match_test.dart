@@ -68,10 +68,9 @@ void main() {
     expect(savedCopyOfShared(const [], _shared()), isNull);
   });
 
-  test('두 화면이 같은 함수를 쓴다', () {
+  test('보관함이 이 함수를 쓴다', () {
     for (final path in [
       'lib/features/collection/shell/presentation/widgets/sentence_collection_preview.dart',
-      'lib/features/home/dashboard/presentation/widgets/trending_sentences_preview.dart',
     ]) {
       expect(File(path).readAsStringSync(), contains('savedCopyOfShared'));
     }

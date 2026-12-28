@@ -50,10 +50,6 @@ void main() {
         RegExp(r'semanticsLabel:\s*importCountLabel\(').allMatches(code).length,
         2,
         reason: '둘러보기 카드와 상세');
-    final home = File('lib/features/home/dashboard/presentation/widgets/'
-            'trending_sentences_preview.dart')
-        .readAsStringSync();
-    expect(home, contains('semanticsLabel: likeCountLabel('));
   });
 
   test('상세가 가져오기 버튼 위에 그 줄을 보여 준다', () {

@@ -9,7 +9,6 @@ import 'package:flutter/material.dart';
 import 'package:parrokit/core/state/parrot_level_grant.dart';
 import 'package:parrokit/core/content/parrot_xp_day.dart';
 import 'package:parrokit/features/collection/shell/presentation/collection_shell_screen.dart';
-import 'package:parrokit/features/collection/shell/presentation/open_shared_sentences.dart';
 import 'package:provider/provider.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:flutter/services.dart';
@@ -34,7 +33,6 @@ import 'widgets/word_history_dashboard.dart';
 import 'widgets/daily_goal_sheet.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
 import 'widgets/today_start_bar.dart';
-import 'widgets/trending_sentences_preview.dart';
 import 'stage_preview_screen.dart';
 import 'package:parrokit/core/content/speaking_xp.dart';
 import 'package:parrokit/core/content/practice_reward.dart';
@@ -438,16 +436,6 @@ class _CharacterDashboardScreenState extends State<CharacterDashboardScreen>
                       context.go(AppRoutes.collectionPath);
                     },
                   ),
-                  const SizedBox(height: 30),
-                  TrendingSentencesPreview(
-                    language: language,
-                    onViewAll: () => openSharedSentences(context),
-                    onOpenLibrary: () {
-                      CollectionShellScreen.openTab(
-                          CollectionShellScreen.sentenceTab);
-                      context.go(AppRoutes.collectionPath);
-                    },
-                  ),
                 ];
                 final garden = StudyGardenPreview(
                   accountId: accountId,
@@ -479,7 +467,7 @@ class _CharacterDashboardScreenState extends State<CharacterDashboardScreen>
 
                 // 아이패드처럼 넓은 화면은 두 칸으로 나눈다(2026-12-09, 사용자
                 // 요청). 왼쪽은 앵무새 무대·오늘 목표 아래에 학습 캘린더와 문장 순위,
-                // 오른쪽은 기록(문장·단어·공유 문장)이다. 전에는
+                // 오른쪽은 기록(문장·단어)이다. 전에는
                 // 아이폰 한 줄 화면을 가로로 늘려서 카드마다 화면 폭을 다 썼다.
                 // 왼쪽은 아이폰 폭쯤으로 두어 무대가 익숙한 모양으로 보이고,
                 // 기록을 내려 보는 동안에도 무대와 '학습하기'가 자리를 지킨다.

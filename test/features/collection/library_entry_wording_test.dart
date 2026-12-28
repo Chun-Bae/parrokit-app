@@ -13,16 +13,11 @@ String _code(String path) => File(path)
     .join('\n');
 
 void main() {
-  test('보관함 공유 문장 자리가 홈과 같은 말을 쓴다', () {
+  test('보관함 공유 문장 자리는 둘러보기라고 부른다', () {
     final library = _code(
       'lib/features/collection/shell/presentation/widgets/sentence_collection_preview.dart',
     );
     expect(library, contains("Text('공유 문장 둘러보기'"));
-
-    final home = _code(
-      'lib/features/home/dashboard/presentation/widgets/trending_sentences_preview.dart',
-    );
-    expect(home, contains("'공유 문장'"));
   });
 
   test('추가 시트 제목에 "재료" 같은 말을 쓰지 않는다', () {

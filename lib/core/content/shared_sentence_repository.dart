@@ -108,14 +108,6 @@ abstract class SharedSentenceRepository {
     int limit = 30,
   });
 
-  /// 좋아요가 많은 순으로 [language] 문장을 가져온다. 같으면 가져간 사람이 많은 순, 그다음 최신순이다.
-  /// 홈 "인기 공유 문장"이 쓴다.
-  Future<List<SharedSentence>> popular({
-    required String language,
-    required String viewerId,
-    int limit = 5,
-  });
-
   /// 내 문장을 둘러보기에 공개한다. 이미 공개돼 있으면 작성자 닉네임만 갱신한다.
   /// 새로 공개할 때는 하루 한도([dailyShareLimit])를 쓰고, 넘으면 [ShareLimitReachedException]을 던진다.
   /// 공개를 취소했다가 다시 공개해도 한도를 다시 쓴다.
@@ -188,23 +180,6 @@ class FirestoreSharedSentenceRepository implements SharedSentenceRepository {
       ...items.take(limit),
       ...items.skip(limit).where((item) => item.liked),
     ];
-  }
-
-  @override
-  Future<List<SharedSentence>> popular({
-    required String language,
-    required String viewerId,
-    int limit = 5,
-  }) async {
-    final items = (await _fetch(language, viewerId))
-      ..sort((a, b) {
-        final likes = b.likeCount.compareTo(a.likeCount);
-        if (likes != 0) return likes;
-        final imports = b.importCount.compareTo(a.importCount);
-        if (imports != 0) return imports;
-        return _newestFirst(a, b);
-      });
-    return items.take(limit).toList(growable: false);
   }
 
   /// 내가 차단한 사람의 uid. 둘러보기에서 그 사람 문장을 빼는 데 쓴다(6차 반복 63).

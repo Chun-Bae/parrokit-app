@@ -17,10 +17,8 @@ Iterable<File> _dartFiles(String dir) sync* {
 }
 
 /// 주석을 뺀 줄만.
-List<String> _codeLines(File f) => f
-    .readAsLinesSync()
-    .where((l) => !l.trimLeft().startsWith('//'))
-    .toList();
+List<String> _codeLines(File f) =>
+    f.readAsLinesSync().where((l) => !l.trimLeft().startsWith('//')).toList();
 
 /// 화면에 그리는 작은따옴표 글.
 Iterable<String> _uiStrings(File f) sync* {
@@ -65,7 +63,6 @@ void main() {
     // 홈 공유 문장 카드가 눌러도 아무 일이 없었다(5차 410).
     // 가로로 넘기는 카드 목록은 누르면 무언가 열려야 한다.
     const cards = [
-      'lib/features/home/dashboard/presentation/widgets/trending_sentences_preview.dart',
       'lib/features/collection/shell/presentation/widgets/sentence_collection_preview.dart',
     ];
     for (final path in cards) {

@@ -137,26 +137,6 @@ void main() {
     expect(SharedSentenceRepository.revision.value, before + 2);
   });
 
-  test('인기순은 좋아요, 가져간 수, 최신 순으로 정렬하고 개수를 자른다', () async {
-    final now = DateTime.now();
-    await seedSentence(firestore, 'a', visibility: 'public', likeCount: 1);
-    await seedSentence(firestore, 'b',
-        visibility: 'public', likeCount: 5, text: 'B');
-    await seedSentence(firestore, 'c',
-        visibility: 'public', likeCount: 1, importCount: 3, text: 'C');
-    await seedSentence(firestore, 'd',
-        visibility: 'public',
-        likeCount: 1,
-        text: 'D',
-        createdAt: now.add(const Duration(minutes: 1)));
-    await seedSentence(firestore, 'private', likeCount: 99, text: 'P');
-    await seedSentence(firestore, 'ja',
-        visibility: 'public', likeCount: 50, language: '일본어', text: 'J');
-
-    final top = await repo.popular(language: '영어', viewerId: 'v', limit: 3);
-    expect(top.map((e) => e.id), ['b', 'c', 'd']);
-  });
-
   // 커뮤니티는 차단한 사람의 글과 댓글을 거르는데 둘러보기는 거르지 않아서,
   // 차단해도 그 사람이 공유한 문장이 그대로 보였다(6차 반복 63).
   // 차단이 한 화면에서만 들으면 반쪽이다.
@@ -174,18 +154,6 @@ void main() {
       await blockFor('v', ['bad']);
 
       final list = await repo.list(language: '영어', viewerId: 'v');
-
-      expect(list.map((s) => s.id), ['mine']);
-    });
-
-    test('인기 목록에서도 빠진다', () async {
-      await seedSentence(firestore, 'theirs',
-          ownerId: 'bad', visibility: 'public', likeCount: 99);
-      await seedSentence(firestore, 'mine',
-          ownerId: 'u1', visibility: 'public', likeCount: 1);
-      await blockFor('v', ['bad']);
-
-      final list = await repo.popular(language: '영어', viewerId: 'v');
 
       expect(list.map((s) => s.id), ['mine']);
     });

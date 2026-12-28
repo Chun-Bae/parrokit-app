@@ -50,18 +50,17 @@ void main() {
       expect(owners, ['lib/core/content/shared_sentence_repository.dart']);
     });
 
-    test('세 위젯이 공용 함수를 부른다', () {
+    test('두 위젯이 공용 함수를 부른다', () {
       for (final path in [
         'lib/features/collection/shell/presentation/widgets/sentence_collection_preview.dart',
         'lib/features/collection/shell/presentation/widgets/share_my_sentence_sheet.dart',
-        'lib/features/home/dashboard/presentation/widgets/trending_sentences_preview.dart',
       ]) {
         final source = code(path);
         // `??=`는 전의 코드와 같은 뜻이다 — 한 번 만든 것은 가둬 두고,
         // **못 만들었으면(null) 다음에 다시 해 본다**. Firebase가 늦게 붙는
         // 판에서 이 되풀이가 둘러보기를 되살린다.
-        expect(source,
-            contains('_repository ??= sharedSentenceRepositoryOrNull('),
+        expect(
+            source, contains('_repository ??= sharedSentenceRepositoryOrNull('),
             reason: path);
         // 제 몫으로 try를 다시 적어 두면 안 된다.
         expect(source, isNot(contains('FirestoreSharedSentenceRepository(')),

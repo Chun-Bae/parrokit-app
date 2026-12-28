@@ -37,7 +37,8 @@ void main() {
     final seven = now.subtract(const Duration(days: 7));
     expect(relativeDayLabel(now, six), '6일 전');
     expect(relativeDayLabel(now, seven), calendarDateLabel(seven, now));
-    expect(relativeDayLabel(now, seven), formatCommunityTimeAgo(seven, now: now));
+    expect(
+        relativeDayLabel(now, seven), formatCommunityTimeAgo(seven, now: now));
   });
 
   test('홈과 둘러보기 카드도 같은 곳에서 가져다 쓴다', () {
@@ -48,12 +49,11 @@ void main() {
     final age = File('lib/core/shared/utils/sentence_age_label.dart')
         .readAsStringSync();
     expect(age, contains('timeAgoLabel(at, now)'));
-    final timeAgo = File('lib/core/shared/utils/time_ago_label.dart')
-        .readAsStringSync();
+    final timeAgo =
+        File('lib/core/shared/utils/time_ago_label.dart').readAsStringSync();
     expect(timeAgo, contains('calendarDateLabel(at, now)'));
 
     for (final path in [
-      'lib/features/home/dashboard/presentation/widgets/trending_sentences_preview.dart',
       'lib/features/collection/shell/presentation/widgets/sentence_collection_preview.dart',
     ]) {
       final code = File(path).readAsStringSync();

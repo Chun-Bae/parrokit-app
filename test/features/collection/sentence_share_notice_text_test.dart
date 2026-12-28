@@ -24,8 +24,8 @@ List<String> _uiLines(File file) => file
 
 void main() {
   test('하루 한도 안내는 예외 글을 끌어다 쓰지 않는다', () {
-    expect(sentenceShareLimitMessage(10),
-        '하루에 10개까지 공유할 수 있어요. 내일 다시 공유해 주세요.');
+    expect(
+        sentenceShareLimitMessage(10), '하루에 10개까지 공유할 수 있어요. 내일 다시 공유해 주세요.');
 
     for (final file in _dartFiles('lib')) {
       for (final line in _uiLines(file)) {
@@ -76,7 +76,6 @@ void main() {
 
     for (final path in [
       'lib/features/collection/shell/presentation/widgets/sentence_collection_preview.dart',
-      'lib/features/home/dashboard/presentation/widgets/trending_sentences_preview.dart',
     ]) {
       final code = File(path)
           .readAsLinesSync()

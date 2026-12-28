@@ -45,14 +45,4 @@ void main() {
     final before = body.substring(at < 220 ? 0 : at - 220, at);
     expect(before, contains('if (widget.saved)'));
   });
-
-  test('홈 공유 문장 카드는 눌러서 상세를 연다', () {
-    final code = File('lib/features/home/dashboard/presentation/widgets/'
-            'trending_sentences_preview.dart')
-        .readAsStringSync();
-    // 전에는 좋아요·저장 단추만 있고 카드 자체는 눌러도 아무 일이 없었다.
-    expect(code, contains('onTap: onOpen'));
-    expect(code, contains('showSentenceDetails('));
-    expect(code, contains("ValueKey('trending-card-"));
-  });
 }
