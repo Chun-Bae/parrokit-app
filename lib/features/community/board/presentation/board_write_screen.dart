@@ -323,7 +323,7 @@ class _BoardWriteScreenState extends State<BoardWriteScreen> {
 
     // 다이얼로그 텍스트와 퍼센티지를 업데이트하기 위한 변수 및 함수
     String statusText = _selectedImages.isEmpty
-        ? (_isEditMode ? '${eulReul(_word)} 고치는 중이에요…' : '글을 올리는 중이에요…')
+        ? (_isEditMode ? '${eulReul(_word)} 수정하는 중이에요…' : '글을 올리는 중이에요…')
         : '사진 업로드 준비 중...';
     double? currentProgress;
     StateSetter? dialogSetState;
@@ -469,7 +469,9 @@ class _BoardWriteScreenState extends State<BoardWriteScreen> {
                           child: Center(
                             child: Text(
                               // 들어온 버튼·시트와 같은 말로(5차). 예전 '게시글 작성'.
-                              _isEditMode ? '$_word 고치기' : '글쓰기',
+                              // 고칠 때는 '수정'을 눌러 들어오고 맨 위 단추도
+                              // '수정'인데 제목만 '글 고치기'였다(12-28).
+                              _isEditMode ? '$_word 수정' : '글쓰기',
                               style: context.texts.titleLarge
                                   .copyWith(color: colorScheme.onSurface),
                             ),

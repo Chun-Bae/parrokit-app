@@ -698,7 +698,9 @@ void main() {
     testWidgets('원래 글·주제·태그가 채워져 있고 말이 고치기로 바뀐다', (tester) async {
       await openEdit(tester);
 
-      expect(find.text('글 고치기'), findsOneWidget);
+      // '수정'을 눌러 들어오고 맨 위 단추도 '수정'이다. 제목도 같은 말을 쓴다(12-28).
+      expect(find.text('글 수정'), findsOneWidget);
+      expect(find.text('글 고치기'), findsNothing);
       expect(find.text('글쓰기'), findsNothing);
       expect(find.widgetWithText(TextButton, '수정'), findsOneWidget);
       expect(find.text('원래 제목'), findsOneWidget);
@@ -733,8 +735,8 @@ void main() {
     // 질문·투표도 이 화면에서 고친다. 거기에는 주제도 태그도 사진도 없는데 칸이
     // 떠서, 달아도 글에 안 나왔다(손님 눈 목록 32 '브2').
     for (final (type, category, word, busy) in [
-      ('question', 'Q&A', '질문', '질문을 고치는 중이에요…'),
-      ('vote', '투표', '투표', '투표를 고치는 중이에요…'),
+      ('question', 'Q&A', '질문', '질문을 수정하는 중이에요…'),
+      ('vote', '투표', '투표', '투표를 수정하는 중이에요…'),
     ]) {
       testWidgets('$word을 고칠 때는 제목과 내용만 있고 나머지는 그대로 남는다', (tester) async {
         final post = _mine().copyWith(postType: type, category: category);
@@ -744,7 +746,7 @@ void main() {
         await community.fetchPosts(refresh: true);
         await open(tester, edit: post);
 
-        expect(find.text('$word 고치기'), findsOneWidget);
+        expect(find.text('$word 수정'), findsOneWidget);
         expect(find.text(category), findsNothing);
         expect(find.byIcon(Icons.keyboard_arrow_down_rounded), findsNothing);
         expect(find.text('태그'), findsNothing);
@@ -790,7 +792,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      expect(find.text('글을 고치는 중이에요…'), findsOneWidget);
+      expect(find.text('글을 수정하는 중이에요…'), findsOneWidget);
       expect(find.text('글을 올리는 중이에요…'), findsNothing);
 
       repo.gate!.complete();
