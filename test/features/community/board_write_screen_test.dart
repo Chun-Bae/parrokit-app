@@ -265,6 +265,26 @@ void main() {
     return found.evaluate().isEmpty ? null : tester.widget<Text>(found).data;
   }
 
+  // 본문이 비었을 때 칸 아래에 TIP 상자가 있었다. 칸 안의 안내("쉐도잉에 도움이
+  // 된 표현, 자막 활용 팁, 학습 루틴을…")와 같은 말을 세 번 했다. 지킬 것은 처음
+  // 올릴 때 '커뮤니티 약속'이 알린다(12-28).
+  testWidgets('본문 칸 아래에 같은 말을 되풀이하는 안내 상자가 없고, 칸은 처음부터 넓다', (tester) async {
+    await open(tester);
+
+    expect(find.text('TIP'), findsNothing);
+    expect(find.textContaining('학습 루틴'), findsOneWidget);
+    expect(find.textContaining('저작권'), findsNothing);
+
+    // 전에는 글자를 쳐야 칸이 넓어졌다. 빈 칸의 아래쪽을 눌러도 본문에 들어간다.
+    final body = find.byWidgetPredicate((w) =>
+        w is TextField && (w.decoration?.hintText ?? '').contains('학습 루틴'));
+    final before = tester.getSize(body).height;
+    expect(before, greaterThan(400));
+    await tester.enterText(body, '적은 글');
+    await tester.pump();
+    expect(tester.getSize(body).height, before);
+  });
+
   group('올릴 수 없으면 올리지 않고 까닭을 말한다', () {
     // 작은 폰에서 글자를 키우면 단추 옆 좁은 자리에서 '주제를 / 골라 주 / 세요.'로
     // 접혔다(손님 눈 목록 28 '구2', 12-26).

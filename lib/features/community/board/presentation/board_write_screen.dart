@@ -435,16 +435,14 @@ class _BoardWriteScreenState extends State<BoardWriteScreen> {
   Widget build(BuildContext context) {
     final busy = _isChecking || context.watch<CommunityProvider>().isLoading;
     final colorScheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final tokens = AppTokens.of(context);
     final lineColor = tokens.disabled;
     final mutedText = tokens.textDisabled;
-    final tipBlue = tokens.primary;
     final panelBg = tokens.surfaceContainer;
-    const contentBaseHeight = 230.0;
-    const tipAreaHeight = 190.0;
-    final contentFieldHeight =
-        _hasContent ? contentBaseHeight + tipAreaHeight : contentBaseHeight;
+    // 본문이 비었을 때 칸 아래에 있던 TIP 상자는 뺐다(12-28). 칸 안의 안내와
+    // 같은 말을 세 번 했고, 지킬 것은 처음 올릴 때 '커뮤니티 약속'이 알린다.
+    // 상자가 차지하던 자리만큼 칸을 늘 넓게 둔다 - 전에는 글자를 쳐야 넓어졌다.
+    const contentFieldHeight = 420.0;
 
     return DraftPopScope(
       hasDraft: _hasDraft,
@@ -610,60 +608,6 @@ class _BoardWriteScreenState extends State<BoardWriteScreen> {
                                   )),
                             ),
                           ),
-                          if (_isBoard && !_hasContent) ...[
-                            const SizedBox(height: 20),
-                            Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 16),
-                              child: Row(
-                                children: [
-                                  _TipBadge(),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Text(
-                                      '쉐도잉 학습과 영상 자막 활용 경험을 나눠 보세요',
-                                      style: context.texts.bodyMedium.copyWith(
-                                          color:
-                                              isDark ? Colors.white : tipBlue),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 14),
-                            Container(
-                              margin:
-                                  const EdgeInsets.symmetric(horizontal: 16),
-                              padding:
-                                  const EdgeInsets.fromLTRB(18, 20, 18, 20),
-                              decoration: BoxDecoration(
-                                color: panelBg,
-                                borderRadius:
-                                    BorderRadius.circular(AppRadius.md),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  _TipBullet(
-                                    text: '자동 자막 만들기, 쉐도잉 팁, 학습 루틴을 자유롭게 공유해요.',
-                                    forceWhite: isDark,
-                                  ),
-                                  const SizedBox(height: 14),
-                                  _TipBullet(
-                                    text:
-                                        '외국어 표현, 추천 콘텐츠, 발음 연습 경험처럼 학습에 도움이 되는 이야기를 나눠요.',
-                                    forceWhite: isDark,
-                                  ),
-                                  const SizedBox(height: 14),
-                                  _TipBullet(
-                                    text:
-                                        '저작권을 침해하거나 학습 커뮤니티 성격에 맞지 않는 글은 제한될 수 있어요.',
-                                    forceWhite: isDark,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
                         ],
                       ),
                     ),
@@ -941,56 +885,6 @@ class _PhotoStrip extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _TipBadge extends StatelessWidget {
-  const _TipBadge();
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = AppTokens.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: tokens.primarySoft,
-        borderRadius: BorderRadius.circular(AppRadius.xs),
-      ),
-      child: Text(
-        'TIP',
-        style: context.texts.bodyMedium.copyWith(color: tokens.primary),
-      ),
-    );
-  }
-}
-
-class _TipBullet extends StatelessWidget {
-  final String text;
-  final bool forceWhite;
-
-  const _TipBullet({required this.text, this.forceWhite = false});
-
-  @override
-  Widget build(BuildContext context) {
-    final bodyColor =
-        forceWhite ? Colors.white : AppTokens.of(context).textPrimary;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: EdgeInsets.only(top: 6),
-          child: Icon(Icons.circle, size: 8, color: bodyColor),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(
-            text,
-            style: context.texts.bodyMedium
-                .copyWith(height: 1.45, color: bodyColor),
-          ),
-        ),
-      ],
     );
   }
 }
