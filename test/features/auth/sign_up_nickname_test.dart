@@ -52,7 +52,6 @@ Future<void> _submitWith(WidgetTester tester, String nickname) async {
   await tester.enterText(field('이메일'), 'me@x.com');
   await tester.enterText(_nicknameField, nickname);
   await tester.enterText(field('비밀번호'), 'secret1');
-  await tester.enterText(field('비밀번호 확인'), 'secret1');
   await tester.pump();
   await tester.tap(find.widgetWithText(ElevatedButton, '회원가입'));
   await tester.pump();

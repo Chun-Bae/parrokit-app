@@ -25,9 +25,6 @@ const int passwordMinLength = 6;
 /// 숫자로 남을 판**이었다(5차 434가 자막 길이에서 같은 꼴로 났다).
 const String passwordShortMessage = '비밀번호는 $passwordMinLength자 이상이어야 해요.';
 
-/// 가입에서 비밀번호를 한 번 더 받을 때.
-const String passwordAgainNeededMessage = '비밀번호를 한 번 더 적어 주세요.';
-
 /// 비밀번호 찾기 화면의 안내.
 const String findPasswordGuide = '가입한 이메일을 적으면 비밀번호를 다시 정하는 링크를 보내 드려요.';
 

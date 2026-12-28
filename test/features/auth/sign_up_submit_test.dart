@@ -87,7 +87,6 @@ void main() {
     await tester.enterText(fieldLabeled('이메일'), '  me@x.com ');
     await tester.enterText(fieldLabeled('닉네임'), ' 앵무 ');
     await tester.enterText(fieldLabeled('비밀번호'), 'secret1');
-    await tester.enterText(fieldLabeled('비밀번호 확인'), 'secret1');
     await tester.pump();
   }
 
@@ -154,13 +153,21 @@ void main() {
     expect(user.signUps, isEmpty);
   });
 
-  testWidgets('비밀번호 확인이 다르면 가입하지 않는다', (tester) async {
+  // '비밀번호 확인' 칸이 있었다. 눈 단추로 적은 것을 볼 수 있어 뺐다(사용자 요청
+  // 12-28).
+  testWidgets('비밀번호는 한 번만 적고, 자판의 완료로도 가입한다', (tester) async {
     await open(tester);
+    expect(find.text('비밀번호 확인'), findsNothing);
+    expect(find.byType(TextFormField), findsNWidgets(3));
+    expect(find.byTooltip('비밀번호 보기'), findsOneWidget);
+
     await fill(tester);
-    await tester.enterText(fieldLabeled('비밀번호 확인'), 'other12');
-    await submit(tester);
-    expect(user.signUps, isEmpty);
-    expect(find.text('비밀번호가 서로 달라요.'), findsOneWidget);
+    await tester.showKeyboard(fieldLabeled('비밀번호'));
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    await tester.pump();
+    expect(user.signUps, ['me@x.com secret1 앵무']);
+    await tester.pumpAndSettle();
   });
 
   for (final (code, message) in [

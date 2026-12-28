@@ -26,7 +26,6 @@ class SignUpScreen extends StatefulWidget {
 class _SignUpScreenState extends State<SignUpScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
-  final _passwordConfirmController = TextEditingController();
   final _nicknameController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
 
@@ -43,7 +42,6 @@ class _SignUpScreenState extends State<SignUpScreen> {
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
-    _passwordConfirmController.dispose();
     _nicknameController.dispose();
     super.dispose();
   }
@@ -241,25 +239,14 @@ class _SignUpScreenState extends State<SignUpScreen> {
             ),
           ),
         const SizedBox(height: 16),
+        // 아래에 '비밀번호 확인' 칸이 있었다. 눈 단추로 적은 것을 볼 수 있고, 잘못
+        // 적었어도 재설정 메일이 있어 뺐다(사용자 요청 12-28).
         AuthPasswordField(
           controller: _passwordController,
           autofillHints: const [AutofillHints.newPassword],
-          validator: passwordFieldError,
-        ),
-        const SizedBox(height: 16),
-        AuthPasswordField(
-          controller: _passwordConfirmController,
-          label: '비밀번호 확인',
-          autofillHints: const [AutofillHints.newPassword],
           textInputAction: TextInputAction.done,
           onSubmitted: _onSubmit,
-          validator: (value) {
-            if (value == null || value.isEmpty) {
-              return passwordAgainNeededMessage;
-            }
-            if (value != _passwordController.text) return '비밀번호가 서로 달라요.';
-            return null;
-          },
+          validator: passwordFieldError,
         ),
       ],
     );

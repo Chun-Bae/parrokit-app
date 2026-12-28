@@ -25,7 +25,6 @@ void main() {
     for (final text in [
       emailNeededMessage,
       passwordNeededMessage,
-      passwordAgainNeededMessage,
     ]) {
       expect(text, contains('적어 주세요'));
       expect(text, isNot(contains('입력')));
