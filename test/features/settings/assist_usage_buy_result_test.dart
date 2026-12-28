@@ -185,12 +185,15 @@ void main() {
     await buy(
         tester, const ExampleCreditsResult(credits: 10, bought: 0, spent: 0));
     expect(find.text(exampleCreditAlreadyMessage), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
     expect(_celebration, findsNothing);
   });
 
   testWidgets('서버가 막으면 그 까닭을 그대로 말한다', (tester) async {
     await buy(tester, const ExampleCreditsFailed('패롯이 2개 모자라요. 지금 1개 있어요.'));
     expect(find.text('패롯이 2개 모자라요. 지금 1개 있어요.'), findsOneWidget);
+    // 이 칸은 아래에서 올라온 창 안에도 있다. 알림은 창 뒤에 깔린다(12-29).
+    expect(find.byType(SnackBar), findsNothing);
     expect(_celebration, findsNothing);
   });
 

@@ -20,7 +20,6 @@ import 'package:parrokit/core/content/sentence_assist.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/core/shared/utils/new_day_on_resume.dart';
-import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/core/shared/widgets/reward_celebration.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/features/settings/subscription/domain/subscription_quota.dart';
@@ -101,6 +100,12 @@ class _AssistUsageSectionState extends State<AssistUsageSection>
 
   bool get _buying => _buyingKind != null;
 
+  /// 못 샀거나 이미 들어가 있었을 때의 말. 단추 바로 아래에 둔다.
+  ///
+  /// 전에는 아래에 뜨는 알림이었다. 이 칸은 '패롯으로 더 받기' 창에도 들어가는데,
+  /// 알림은 그 창 뒤에 깔려서 눌러도 아무 일이 없는 것처럼 보였다(12-29).
+  String? _buyNote;
+
   /// 아직 끝나지 않은 구매의 요청 id(5차 534). 예문·뜻발음 따로 센다.
   ///
   /// 응답이 늦어 타임아웃이 나도 **서버는 끝냈을 수 있다**. 기기에서 실제로
@@ -111,7 +116,10 @@ class _AssistUsageSectionState extends State<AssistUsageSection>
   /// 패롯으로 한 묶음 산다. 끝나면 성공이든 아니든 남은 수를 다시 읽는다.
   Future<void> _buy({bool assist = false}) async {
     if (_buying) return;
-    setState(() => _buyingKind = assist);
+    setState(() {
+      _buyingKind = assist;
+      _buyNote = null;
+    });
     final requestId =
         _pendingBuyIds[assist] ??= ExampleCreditsService.newRequestId();
     try {
@@ -121,7 +129,7 @@ class _AssistUsageSectionState extends State<AssistUsageSection>
       if (!mounted) return;
       // bought가 0이면 아까 타임아웃 난 그 요청이 이미 반영된 것이다.
       if (result.bought <= 0) {
-        showToast(exampleCreditAlreadyMessage);
+        setState(() => _buyNote = exampleCreditAlreadyMessage);
       } else {
         // 산 몫도 광고 패롯·복습 크래커와 같은 덮개로 띄운다(5차, 사용자
         // 요청). 글 한 줄은 패롯을 내고 받은 것치고 눈에 안 띄었다.
@@ -132,7 +140,7 @@ class _AssistUsageSectionState extends State<AssistUsageSection>
         );
       }
     } on ExampleCreditsFailed catch (e) {
-      if (mounted) showToast(e.message);
+      if (mounted) setState(() => _buyNote = e.message);
     } finally {
       // 갔는지 모르는 채로 끝났어도 서버 값을 다시 읽어 화면을 맞춘다.
       // 전에는 실패 경로에서 안 읽어서, 몫은 들어왔는데 화면에 안 보였다.
@@ -334,6 +342,17 @@ class _AssistUsageSectionState extends State<AssistUsageSection>
                         .copyWith(color: cs.onSurfaceVariant)),
               ),
           ],
+          if (_buyNote case final note? when cantBuy == null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(note,
+                    key: const ValueKey('assist-usage-buy-note'),
+                    style:
+                        context.texts.bodySmall.copyWith(color: cs.onSurface)),
+              ),
+            ),
         ],
       ),
     );

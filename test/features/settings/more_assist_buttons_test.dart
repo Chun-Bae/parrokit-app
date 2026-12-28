@@ -176,7 +176,7 @@ void main() {
           findsOneWidget);
       // 드는 패롯은 단추 안에 있다(12-29).
       expect(find.byType(CurrencyAmount), findsNWidgets(2));
-      expect(find.text('패롯 받기'), findsNothing, reason: '패롯이 넉넉하다');
+      expect(find.text('패롯 충전하기'), findsNothing, reason: '패롯이 넉넉하다');
 
       assist.give(5);
       await tester.binding.handlePopRoute();
@@ -229,7 +229,8 @@ void main() {
     expect(find.text('구독 보기'), findsNothing);
   });
 
-  testWidgets('패롯이 모자라면 패롯을 받는 창으로 이어진다', (tester) async {
+  // 전에는 '패롯 받기'를 눌러 창을 하나 더 띄워야 길이 보였다(12-29).
+  testWidgets('패롯이 모자라면 받는 길이 같은 창에 있다', (tester) async {
     await phone(tester);
     await tester.pumpWidget(usedUpApp(
         AddSentenceScreen(language: '영어', assist: UsedUpAssist()),
@@ -238,9 +239,24 @@ void main() {
     await tester.tap(find.byKey(_parrots));
     await tester.pumpAndSettle();
     expect(find.textContaining('패롯이 2개 모자라요'), findsOneWidget);
-    await tester.tap(find.text('패롯 받기'));
-    await tester.pumpAndSettle();
-    expect(find.text('패롯이 모자라요'), findsOneWidget);
+    expect(find.text('패롯이 모자라요'), findsNothing);
+    expect(find.textContaining('광고'), findsOneWidget);
     expect(find.text('패롯 충전하기'), findsOneWidget);
+  });
+
+  testWidgets('창 안에서 못 샀으면 까닭이 그 창 안에 보인다', (tester) async {
+    await phone(tester);
+    await tester.pumpWidget(
+        usedUpApp(AddSentenceScreen(language: '영어', assist: UsedUpAssist())));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(_parrots));
+    await tester.pumpAndSettle();
+    // 테스트에는 서버가 없어 늘 못 산다.
+    await tester.tap(find.byKey(const ValueKey('assist-usage-buy')));
+    await tester.pumpAndSettle();
+    final note = find.byKey(const ValueKey('assist-usage-buy-note'));
+    expect(note, findsOneWidget);
+    expect(tester.getRect(note).bottom, lessThan(915));
+    expect(find.byType(SnackBar), findsNothing);
   });
 }

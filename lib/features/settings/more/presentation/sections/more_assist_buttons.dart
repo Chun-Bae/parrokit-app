@@ -12,7 +12,6 @@ import 'package:parrokit/features/settings/subscription/presentation/subscriptio
 import 'package:provider/provider.dart';
 
 const String moreAssistLabel = '패롯으로 더 받기';
-const String moreAssistParrotsLabel = '패롯 받기';
 
 /// '오늘 횟수를 다 썼어요' 아래에 두는, 지금 더 쓸 수 있는 길(손님 눈 목록 41
 /// '너3', 12-27).
@@ -64,16 +63,24 @@ class MoreAssistButtons extends StatelessWidget {
   }
 }
 
-class _MoreAssistSheet extends StatelessWidget {
+class _MoreAssistSheet extends StatefulWidget {
   const _MoreAssistSheet({required this.assist});
 
   final SentenceAssist assist;
 
   @override
+  State<_MoreAssistSheet> createState() => _MoreAssistSheetState();
+}
+
+class _MoreAssistSheetState extends State<_MoreAssistSheet> {
+  /// 이 창에서 패롯이 모자란 적이 있는지. 한 번 보인 단추는 다 모인 뒤에도
+  /// 둔다 - 광고를 다 본 순간 단추가 사라지면 '짜잔' 덮개를 띄울 곳도 사라진다.
+  bool _short = false;
+
+  @override
   Widget build(BuildContext context) {
     final parrots = context.watch<UserProvider>().currentUser?.spendableParrots;
-    final short =
-        parrots != null && exampleCreditBlocked(parrots: parrots) != null;
+    _short = _short || exampleCreditBlocked(parrots: parrots) != null;
     return SafeArea(
       top: false,
       child: Padding(
@@ -82,17 +89,12 @@ class _MoreAssistSheet extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            AssistUsageSection(assist: assist),
-            if (short) ...[
+            AssistUsageSection(assist: widget.assist),
+            // 전에는 '패롯 받기'를 누르면 '패롯이 모자라요' 창이 이 창 위에 또
+            // 떴다. 모자란 수는 위 칸에 이미 있으니 받는 길만 여기 둔다(12-29).
+            if (_short) ...[
               const SizedBox(height: 12),
-              OutlinedButton(
-                key: const ValueKey('more-assist-get-parrots'),
-                style: OutlinedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48)),
-                onPressed: () => showNotEnoughParrotsSheet(context,
-                    needed: exampleCreditCost(1), have: parrots),
-                child: const Text(moreAssistParrotsLabel),
-              ),
+              const GetParrotsButtons(),
             ],
           ],
         ),
