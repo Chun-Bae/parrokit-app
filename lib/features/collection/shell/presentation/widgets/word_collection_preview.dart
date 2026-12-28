@@ -68,6 +68,7 @@ import 'package:parrokit/core/content/sentence_topic_label.dart';
 import 'package:parrokit/core/shared/widgets/sheet_form_layout.dart';
 import 'package:parrokit/core/shared/widgets/tiered_header.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/pick_delete_sheet.dart';
+import 'package:parrokit/features/collection/shell/presentation/widgets/removed_example.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/sentence_filter_row.dart';
 import 'collection_header_slot.dart';
 import 'sentence_ask_sheet.dart';
@@ -2046,6 +2047,7 @@ class _AddWordSheetState extends State<AddWordSheet> {
           for (final e in examples)
             TextEditingController(text: e['translation'] as String)
         ]);
+      _removedExample = null;
       _loadedExampleSources.addAll({
         for (final e in examples)
           if ((e['source'] as String).isNotEmpty)
@@ -2088,9 +2090,28 @@ class _AddWordSheetState extends State<AddWordSheet> {
 
   void removeExampleField(int index) {
     if (_examples.length <= 1) return;
+    final gone = RemovedExample(
+        index: index,
+        text: _examples[index].text,
+        meaning: _exampleMeanings[index].text);
     setState(() {
       _examples.removeAt(index).dispose();
       _exampleMeanings.removeAt(index).dispose();
+      if (!gone.isBlank) _removedExample = gone;
+    });
+  }
+
+  /// 방금 지운 예문. 그 자리에 되돌리는 줄을 둔다.
+  RemovedExample? _removedExample;
+
+  void undoRemoveExample() {
+    final gone = _removedExample;
+    if (gone == null || _examples.length >= examplesMaxCount) return;
+    setState(() {
+      final at = gone.slotIn(_examples.length);
+      _examples.insert(at, TextEditingController(text: gone.text));
+      _exampleMeanings.insert(at, TextEditingController(text: gone.meaning));
+      _removedExample = null;
     });
   }
 
@@ -2144,6 +2165,7 @@ class _AddWordSheetState extends State<AddWordSheet> {
     if (pickableSentenceTopics.contains(word.topic)) _setTopic(word.topic);
     setState(() {
       _loaded = word;
+      _removedExample = null;
       _loadedExampleSources.addAll({
         for (final e in word.examples)
           if (e.sourceSentenceId.isNotEmpty) e.text.trim(): e.sourceSentenceId,
@@ -2556,7 +2578,12 @@ class _AddWordSheetState extends State<AddWordSheet> {
           const SizedBox(height: AppSpacing.xl),
           _SheetSectionTitle(wordExampleLabel),
           const SizedBox(height: AppSpacing.sm),
-          for (final (index, _) in _examples.indexed) _exampleCard(index),
+          ...withRemovedExampleRow(
+            [for (final (index, _) in _examples.indexed) _exampleCard(index)],
+            _removedExample,
+            maxCount: examplesMaxCount,
+            onUndo: undoRemoveExample,
+          ),
           // 예문 단추는 예문 칸 아래에 둔다(5차 472·565). 뜻·발음 단추는
           // 위에 있다. 쓰임이 다르니 자리도 나눈다.
           // 두 단추를 같은 모양·색·키로 가운데에 나란히 둔다(2026-12-09,

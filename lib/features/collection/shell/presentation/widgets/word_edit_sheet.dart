@@ -21,6 +21,7 @@ import 'package:parrokit/features/settings/more/presentation/sections/more_assis
 import 'package:parrokit/core/shared/widgets/enter_moves_on.dart';
 import 'package:parrokit/core/shared/utils/pasted_line_joiner.dart';
 import 'package:parrokit/core/content/meaning_list.dart';
+import 'package:parrokit/features/collection/shell/presentation/widgets/removed_example.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/word_example_fill.dart';
 import 'package:parrokit/core/content/assist_error_note.dart';
 import 'package:flutter/foundation.dart' show listEquals;
@@ -327,10 +328,35 @@ class _WordEditSheetState extends State<WordEditSheet> {
   }
 
   void _removeExampleField(int index) {
+    final gone = RemovedExample(
+        index: index,
+        text: _exampleTexts[index].text,
+        meaning: _exampleMeanings[index].text,
+        source: _exampleSources[index]);
     setState(() {
       _exampleTexts.removeAt(index).dispose();
       _exampleMeanings.removeAt(index).dispose();
       _exampleSources.removeAt(index);
+      if (!gone.isBlank) _removedExample = gone;
+      _notice = null;
+    });
+  }
+
+  /// 방금 지운 예문. 그 자리에 되돌리는 줄을 둔다.
+  RemovedExample? _removedExample;
+
+  void _undoRemoveExample() {
+    final gone = _removedExample;
+    if (gone == null || _exampleTexts.length >= examplesMaxCount) return;
+    setState(() {
+      final at = gone.slotIn(_exampleTexts.length);
+      final text = TextEditingController(text: gone.text);
+      final meaning = TextEditingController(text: gone.meaning);
+      _watchExample(text, meaning);
+      _exampleTexts.insert(at, text);
+      _exampleMeanings.insert(at, meaning);
+      _exampleSources.insert(at, gone.source);
+      _removedExample = null;
       _notice = null;
     });
   }
@@ -544,7 +570,7 @@ class _WordEditSheetState extends State<WordEditSheet> {
               const Spacer(),
               IconButton(
                 key: ValueKey('edit-word-example-remove-$index'),
-                tooltip: '이 예문 빼기',
+                tooltip: '이 예문 지우기',
                 visualDensity: VisualDensity.compact,
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
@@ -856,8 +882,15 @@ class _WordEditSheetState extends State<WordEditSheet> {
                 const SizedBox(height: AppSpacing.xl),
                 Text(wordExampleLabel, style: context.texts.titleMedium),
                 const SizedBox(height: AppSpacing.sm),
-                for (final (index, _) in _exampleTexts.indexed)
-                  _exampleCard(index),
+                ...withRemovedExampleRow(
+                  [
+                    for (final (index, _) in _exampleTexts.indexed)
+                      _exampleCard(index)
+                  ],
+                  _removedExample,
+                  maxCount: examplesMaxCount,
+                  onUndo: _undoRemoveExample,
+                ),
                 // 예문 단추는 예문 칸 아래에 둔다. 추가 시트와 같은
                 // 자리다(5차 472·565).
                 // 두 단추를 같은 모양·색·키로 가운데에 나란히 둔다
