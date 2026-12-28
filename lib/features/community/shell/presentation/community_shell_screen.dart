@@ -18,7 +18,6 @@ import 'package:parrokit/features/collection/shell/presentation/widgets/sentence
 import 'package:parrokit/features/collection/shell/presentation/widgets/share_my_sentence_sheet.dart';
 import 'package:parrokit/features/community/shell/domain/data/community_filters.dart';
 import 'package:parrokit/features/community/shell/presentation/sections/community_shell_filters_section.dart';
-import 'package:parrokit/features/community/shell/presentation/sections/community_shell_write_sheet.dart';
 import 'package:parrokit/core/shared/widgets/tiered_header.dart';
 import 'package:parrokit/core/shared/utils/short_screen.dart';
 import 'package:parrokit/core/shared/theme/app_colors.dart';
@@ -215,7 +214,11 @@ class _CommunityShellScreenState extends State<CommunityShellScreen>
               context.push(AppRoutes.communityQuestionWritePath),
             CommunityShellScreen.voteTab =>
               context.push(AppRoutes.communityVoteWritePath),
-            _ => showCommunityWriteBottomSheet(context),
+            // 게시판 탭도 다른 탭처럼 바로 쓰러 간다. 전에는 '글쓰기'를 누르면
+            // '무엇을 올릴까요?' 창이 떠서 그 안의 '글쓰기'를 한 번 더 눌러야
+            // 했다. 창의 나머지 셋(문장 공유하기·질문하기·투표 만들기)은 제
+            // 탭의 단추와 같은 길이었다(12-28).
+            _ => context.push(AppRoutes.communityBoardWritePath),
           },
           backgroundColor: AppColors.communityBoardAccent,
           foregroundColor: colorScheme.onPrimary,

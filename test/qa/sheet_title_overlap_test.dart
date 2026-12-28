@@ -17,20 +17,22 @@ String _code(String path) => File(path)
     .join('\n');
 
 void main() {
-  test('커뮤니티 글쓰기 시트는 제 안의 줄과 겹치는 제목을 쓰지 않는다', () {
-    final code = _code('lib/features/community/shell/presentation/'
-        'sections/community_shell_write_sheet.dart');
-    expect(code, contains("'무엇을 올릴까요?'"));
-    expect(code.contains("'커뮤니티 글쓰기'"), isFalse);
-    // 고르는 줄 넷은 그대로다.
-    for (final option in ['글쓰기', '문장 공유하기', '질문하기', '투표 만들기']) {
-      expect(code, contains("title: '$option'"), reason: option);
-    }
+  // 커뮤니티의 '무엇을 올릴까요?' 창은 12-28에 없앴다. 게시판 탭의 '글쓰기'가
+  // 다른 탭처럼 바로 쓰기 화면으로 간다.
+  test('커뮤니티에 무엇을 올릴지 고르는 창은 없다', () {
+    expect(
+        File('lib/features/community/shell/presentation/sections/'
+                'community_shell_write_sheet.dart')
+            .existsSync(),
+        isFalse);
+    expect(
+        _code('lib/features/community/shell/presentation/'
+            'community_shell_screen.dart'),
+        isNot(contains('무엇을 올릴까요')));
   });
 
   test('고르는 시트들이 같은 꼴로 묻는다', () {
     const sheets = [
-      'lib/features/community/shell/presentation/sections/community_shell_write_sheet.dart',
       'lib/features/collection/shell/presentation/collection_shell_screen.dart',
       'lib/features/settings/more/presentation/widgets/backup_parts_sheet.dart',
     ];

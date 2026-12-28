@@ -28,7 +28,6 @@ import 'package:parrokit/features/community/shared/presentation/widgets/reply_ca
 import 'package:parrokit/features/community/shell/data/repositories/community_repository.dart';
 import 'package:parrokit/features/community/shell/data/services/community_image_service.dart';
 import 'package:parrokit/features/community/shell/presentation/providers/community_provider.dart';
-import 'package:parrokit/features/community/shell/presentation/sections/community_shell_write_sheet.dart';
 import 'package:parrokit/features/community/vote/presentation/vote_write_screen.dart';
 
 class _User extends ChangeNotifier implements UserProvider {
@@ -180,22 +179,6 @@ void main() {
       expect(node('항목 2'), containsSemantics(isTextField: true, value: '사과'));
       expect(find.byTooltip('항목 3 빼기'), findsOneWidget);
     });
-  });
-
-  testWidgets('무엇을 올릴지 고르는 줄은 단추다', (tester) async {
-    await open(
-        tester,
-        Builder(
-            builder: (context) => TextButton(
-                onPressed: () => showCommunityWriteBottomSheet(context),
-                child: const Text('열기'))));
-    await tester.tap(find.text('열기'));
-    await tester.pumpAndSettle();
-    for (final line in ['글쓰기', '문장 공유하기', '질문하기', '투표 만들기']) {
-      expect(find.semantics.byLabel(RegExp('^$line\n')).evaluate().single,
-          containsSemantics(isButton: true, hasTapAction: true),
-          reason: line);
-    }
   });
 
   testWidgets('답글 그만 쓰기 단추는 이름이 있고 눌린다', (tester) async {

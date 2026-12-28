@@ -1,5 +1,5 @@
-// 커뮤니티 셸: 탭마다 '+' 단추가 하는 일, 고른 거르기가 목록에 닿는지,
-// 무엇을 올릴지 고르는 시트(정리 잡 반복 371).
+// 커뮤니티 셸: 탭마다 '+' 단추가 하는 일, 고른 거르기가 목록에 닿는지
+// (정리 잡 반복 371). 무엇을 올릴지 고르는 시트는 12-28에 없앴다.
 //
 // 목록 셋(게시판·질문·투표)은 '거르기는 위(셸)가 넘겨 준다'고 보고 따로
 // 묶었다. 그런데 **넘겨 주는 쪽은 한 줄도 돌지 않았다**(셸 163줄, 시트 52줄).
@@ -192,20 +192,23 @@ void main() {
       matching: find.text(label));
 
   group("탭마다 '+' 단추가 하는 일", () {
-    testWidgets('게시판 탭에서 시작하고, 누르면 무엇을 올릴지 묻는다', (tester) async {
+    // 전에는 '무엇을 올릴까요?' 창이 떠서 그 안의 '글쓰기'를 한 번 더 눌러야
+    // 했다. 나머지 셋은 제 탭의 단추와 같은 길이었다(12-28).
+    testWidgets('게시판 탭에서 시작하고, 누르면 묻지 않고 게시판 글쓰기로 바로 간다', (tester) async {
       await open(tester);
 
       expect(find.text('b1 제목'), findsOneWidget);
       expect(fabLabel(tester), '글쓰기');
 
       await tapFab(tester);
-      expect(find.text('무엇을 올릴까요?'), findsOneWidget);
-      for (final line in ['글쓰기', '문장 공유하기', '질문하기', '투표 만들기']) {
-        expect(
-            find.descendant(
-                of: find.byType(BottomSheet), matching: find.text(line)),
-            findsOneWidget);
-      }
+      expect(find.text('게시판 글쓰기 화면'), findsOneWidget);
+      expect(find.text('무엇을 올릴까요?'), findsNothing);
+
+      // 돌아오면 커뮤니티 그대로다.
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(CommunityShellScreen), findsOneWidget);
+      expect(find.byType(BottomSheet), findsNothing);
     });
 
     // 질문 탭에 와서 눌렀는데 게시판·질문·투표를 다시 고르게 하지 않는다.
@@ -250,37 +253,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(width(), greaterThan(100), reason: '눕힌 폰은 넓어서 안 가린다');
     handle.dispose();
-  });
-
-  group('무엇을 올릴지 고르는 시트', () {
-    Future<void> pick(WidgetTester tester, String line) async {
-      await open(tester);
-      await tapFab(tester);
-      await tester.tap(find.descendant(
-          of: find.byType(BottomSheet), matching: find.text(line)));
-      await tester.pumpAndSettle();
-    }
-
-    testWidgets('글쓰기를 고르면 시트를 닫고 게시판 글쓰기로 간다', (tester) async {
-      await pick(tester, '글쓰기');
-      expect(find.text('게시판 글쓰기 화면'), findsOneWidget);
-
-      // 돌아오면 시트는 남아 있지 않다.
-      router.pop();
-      await tester.pumpAndSettle();
-      expect(find.text('무엇을 올릴까요?'), findsNothing);
-      expect(find.byType(CommunityShellScreen), findsOneWidget);
-    });
-
-    testWidgets('질문하기를 고르면 질문 쓰기로 간다', (tester) async {
-      await pick(tester, '질문하기');
-      expect(find.text('질문 쓰기 화면'), findsOneWidget);
-    });
-
-    testWidgets('투표 만들기를 고르면 투표 만들기로 간다', (tester) async {
-      await pick(tester, '투표 만들기');
-      expect(find.text('투표 만들기 화면'), findsOneWidget);
-    });
   });
 
   // 머리줄이 바탕색을 칠해서 탭의 초점 덮개가 그 밑에 깔려 안 보였다 — Tab으로

@@ -11,7 +11,6 @@ const _screens = [
   'lib/features/community/board/presentation/board_write_screen.dart',
   'lib/features/community/question/presentation/question_write_screen.dart',
   'lib/features/community/vote/presentation/vote_write_screen.dart',
-  'lib/features/community/shell/presentation/sections/community_shell_write_sheet.dart',
 ];
 
 /// 주석을 뺀 코드만 본다(왜 바꿨는지 주석에는 옛 문구가 남는다).
@@ -30,12 +29,13 @@ void main() {
     }
   });
 
-  test('글쓰기 고르는 시트의 줄 이름이 목록 버튼과 같다', () {
-    final sheet = _code(_screens[3]);
-    // 목록의 버튼은 '글쓰기'·'질문하기'·'투표 만들기'다.
-    expect(sheet, contains("title: '글쓰기'"));
-    expect(sheet, contains("title: '질문하기'"));
-    expect(sheet, contains("title: '투표 만들기'"));
+  // 고르는 시트는 12-28에 없앴다. 탭마다 단추가 제 쓰기 화면으로 바로 간다.
+  test('목록의 단추 이름이 탭마다 그 쓰기 화면의 이름이다', () {
+    final shell = _code(
+        'lib/features/community/shell/presentation/community_shell_screen.dart');
+    expect(shell, contains("_ => '글쓰기'"));
+    expect(shell, contains("=> '질문하기'"));
+    expect(shell, contains("=> '투표 만들기'"));
   });
 
   test('화면 제목이 눌러서 들어온 버튼 이름과 같다', () {
