@@ -188,10 +188,17 @@ void main() {
             p is SilenceAudioSource ? p.duration.inMilliseconds : 'sound'
         ];
 
-    List<String> files() => [
+    List<String> files() {
+      try {
+        return [
           for (final f in root.listSync(recursive: true))
             if (f is File) f.path
         ];
+      } on PathNotFoundException {
+        // 세는 사이에 폴더가 지워졌다. 다시 센다(전체 테스트에서 한 번, 12-28).
+        return files();
+      }
+    }
 
     /// 폴더를 지우는 일은 기다려 주지 않는다. 컴퓨터가 바쁘면 도중에 센다.
     Future<void> cleared() async {
