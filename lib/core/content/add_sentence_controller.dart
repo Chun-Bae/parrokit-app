@@ -162,6 +162,10 @@ class AddSentenceController extends ChangeNotifier {
     return null;
   }
 
+  /// 한 칸이라도 적었는지.
+  bool get hasAnyText => [text, translation, pronunciation]
+      .any((field) => field.text.trim().isNotEmpty);
+
   /// 언어를 바꾼다. 원문과 뜻은 그대로 두고, 아직 오지 않은 이전 언어의 응답은 버린다.
   void setLanguage(String next) {
     if (next == language) return;

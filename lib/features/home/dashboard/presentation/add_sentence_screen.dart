@@ -658,6 +658,7 @@ class _AddSentenceScreenState extends State<AddSentenceScreen> {
           listenable: Listenable.merge([
             controller.text,
             controller.translation,
+            controller.pronunciation,
           ]),
           builder: (context, _) => Column(
             mainAxisSize: MainAxisSize.min,
@@ -673,8 +674,10 @@ class _AddSentenceScreenState extends State<AddSentenceScreen> {
                 ),
               ),
               // 꺼진 버튼만 보고는 무엇이 빠졌는지 알 수 없었다(5차,
-              // 커뮤니티 글쓰기와 같게).
-              if (controller.blockedReason case final reason?) ...[
+              // 커뮤니티 글쓰기와 같게). 아직 아무것도 안 적었으면 두지 않는다 -
+              // 바로 위 칸에 '연습할 문장을 적어 주세요'가 있다(12-28).
+              if (controller.blockedReason case final reason?
+                  when controller.hasAnyText) ...[
                 const SizedBox(height: AppSpacing.xs + 2),
                 Text(
                   reason,

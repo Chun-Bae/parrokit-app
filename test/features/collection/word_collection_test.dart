@@ -219,6 +219,14 @@ void main() {
 
     final save = find.byKey(const ValueKey('save-word'));
     expect(tester.widget<FilledButton>(save).onPressed, isNull);
+    expect(find.text(addWordNeedsWordHint), findsNothing,
+        reason: '아직 아무것도 안 적었으면 열린 칸 이름이 말해 준다');
+
+    // 뜻만 적어 두면 왜 꺼져 있는지 말한다.
+    await tester.enterText(
+        find.byKey(const ValueKey('word-meaning')), '미묘한 차이');
+    await tester.pump();
+    expect(tester.widget<FilledButton>(save).onPressed, isNull);
     expect(find.text(addWordNeedsWordHint), findsOneWidget);
 
     await tester.enterText(find.byKey(const ValueKey('word-input')), 'nuance');

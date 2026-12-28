@@ -2602,8 +2602,11 @@ class _AddWordSheetState extends State<AddWordSheet> {
                 child: const Text('저장'),
               ),
             ),
-            // 버튼이 왜 꺼져 있는지 적는다(5차, 새 클립 화면과 같게).
-            if (_word.text.trim().isEmpty) ...[
+            // 버튼이 왜 꺼져 있는지 적는다(5차, 새 클립 화면과 같게). 아직 아무것도
+            // 안 적었으면 두지 않는다 - 자판이 열린 칸 이름이 '단어 *'다(12-28).
+            if (_word.text.trim().isEmpty &&
+                [..._basics, ..._examples, ..._exampleMeanings]
+                    .any((field) => field.text.trim().isNotEmpty)) ...[
               const SizedBox(height: AppSpacing.xs + 2),
               Text(
                 addWordNeedsWordHint,

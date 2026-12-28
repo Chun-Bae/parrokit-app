@@ -116,6 +116,26 @@ void main() {
   });
 
   // 공유로 받은 글은 이미 적혀 있다. 자판이 올라와 그 글을 가리면 안 된다.
+  // 아무것도 안 적었는데 '연습할 문장을 적어 주세요' 칸 아래에 '문장을 적어
+  // 주세요.'가 또 있었다(아이폰, 12-28).
+  testWidgets('추가가 꺼진 까닭은 하나라도 적은 뒤에 말한다', (tester) async {
+    await open(tester, '영어');
+    await tester.pump();
+    final reason = find.byKey(const ValueKey('add-sentence-blocked-reason'));
+    final save = find.byKey(const ValueKey('save-sentence'));
+    expect(tester.widget<FilledButton>(save).onPressed, isNull);
+    expect(reason, findsNothing);
+
+    await tester.enterText(
+        find.byKey(const ValueKey('sentence-pronunciation')), '헬로');
+    await tester.pump();
+    expect(tester.widget<Text>(reason).data, '문장을 적어 주세요.');
+
+    await tester.enterText(find.byKey(const ValueKey('sentence-text')), 'Hi');
+    await tester.pump();
+    expect(tester.widget<Text>(reason).data, '뜻을 적어 주세요.');
+  });
+
   testWidgets('공유로 받은 글이 있으면 자판을 올리지 않는다', (tester) async {
     await tester.pumpWidget(withSubscription(const AddSentenceScreen(
         language: '영어', initialText: 'See you at noon.')));
