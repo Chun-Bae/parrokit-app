@@ -209,10 +209,9 @@ void main() {
     }
 
     expect(File('${temp.path}/a.wav').existsSync(), isTrue);
-    expect(find.text(cacheClearedMessage), findsNothing);
   });
 
-  testWidgets('정리를 누르면 임시 폴더를 비우고 정리했다고 알린다', (tester) async {
+  testWidgets('정리를 누르면 임시 폴더를 비우고 줄어든 용량을 보인다', (tester) async {
     file('a.wav', 1024);
     file('stt/b.mp4', 2048);
     await open(tester);
@@ -221,8 +220,8 @@ void main() {
 
     expect(temp.listSync(), isEmpty);
     expect(temp.existsSync(), isTrue, reason: '폴더 자체는 남긴다');
-    expect(find.text(cacheClearedMessage), findsOneWidget);
-    // 알림이 창에 가려도 줄어든 숫자로 알 수 있다.
+    // 알림은 이 창 뒤에 깔려 안 보이므로 띄우지 않는다. 숫자가 말한다.
+    expect(find.byType(SnackBar), findsNothing);
     expect(find.text('임시 파일 ${formatBytes(0)}'), findsOneWidget);
     // 더 지울 것이 없으니 단추는 꺼진다.
     expect(tester.widget<TextButton>(clearButton).onPressed, isNull);
@@ -242,10 +241,8 @@ void main() {
 
     expect(File('${temp.path}/a.wav').existsSync(), isFalse);
     expect(File('${temp.path}/busy/in-use.pcm').existsSync(), isTrue);
-    // 알림과 기기 칸의 설명 자리, 두 곳에 적는다. 알림은 진짜 화면에서는 이 창
-    // 뒤에 깔려 안 보인다(12-28).
-    expect(find.text(cacheClearPartialMessage), findsNWidgets(2));
-    expect(find.text(cacheClearedMessage), findsNothing);
+    // 기기 칸의 설명 자리에 적는다. 알림은 이 창 뒤에 깔려 안 보인다(12-28).
+    expect(find.text(cacheClearPartialMessage), findsOneWidget);
     expect(find.text('임시 파일 ${formatBytes(4096)}'), findsOneWidget);
     expect(tester.widget<TextButton>(clearButton).onPressed, isNotNull,
         reason: '남은 것이 있으니 다시 누를 수 있다');

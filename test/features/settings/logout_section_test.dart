@@ -140,7 +140,8 @@ void main() {
       'refresh-usage',
       'reset-ui'
     ]);
-    expect(find.text('로그아웃했어요.'), findsOneWidget);
+    // 로그인 화면이 곧 답이다. 말을 덧붙이지 않는다.
+    expect(find.byType(SnackBar), findsNothing);
     expect(find.text('로그인 화면'), findsOneWidget);
     expect(await loadLastSignInWay(), '이메일');
   });
@@ -166,7 +167,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(_calls, ['community-clear', 'clear-cache', 'sign-out']);
-    expect(find.text('로그아웃했어요.'), findsNothing);
     expect(find.text('로그인 화면'), findsNothing);
     expect(find.textContaining('로그아웃하지 못했어요'), findsOneWidget);
   });

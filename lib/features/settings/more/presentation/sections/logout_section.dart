@@ -83,7 +83,6 @@ class LogoutSection extends StatelessWidget {
       clipProvider.resetTransientUiState();
 
       if (context.mounted) {
-        showToast('로그아웃했어요.');
         context.go(AppRoutes.signInFullPath);
       }
     } catch (e, st) {

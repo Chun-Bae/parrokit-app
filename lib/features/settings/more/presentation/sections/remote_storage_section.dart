@@ -14,7 +14,6 @@ import 'package:parrokit/core/shared/utils/format_bytes.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
-import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/core/app/router/app_router.dart';
 import 'package:parrokit/core/shared/theme/app_spacing.dart';
 import 'package:parrokit/core/state/provider/clip_provider.dart';
@@ -24,9 +23,6 @@ import 'package:parrokit/features/settings/subscription/domain/subscription_quot
 import 'package:parrokit/features/settings/subscription/presentation/providers/subscription_provider.dart';
 import 'package:parrokit/features/settings/subscription/presentation/paywall_presenter.dart';
 import 'package:parrokit/features/settings/subscription/presentation/subscription_texts.dart';
-
-/// 임시 파일을 다 지웠을 때.
-const String cacheClearedMessage = '임시 파일을 정리했어요.';
 
 /// 쓰는 중인 것이 남았을 때. 무엇도 안 지워졌는데 '정리했어요'만 뜨면
 /// 용량이 그대로인 것을 보고 고장으로 여긴다(5차 566).
@@ -133,9 +129,6 @@ class _RemoteStorageDetailsState extends State<RemoteStorageDetails> {
       _clearing = false;
       _leftSome = left > 0;
     });
-    // 다 못 지웠는데 '정리했어요'만 띄우면, 용량이 그대로인 것을 보고
-    // 고장으로 여긴다(5차 566).
-    showToast(left > 0 ? cacheClearPartialMessage : cacheClearedMessage);
   }
 
   /// 받아 둔 영상 목록으로 간다. 이 칸이 시트 안에 있으면 시트를 먼저 닫는다.

@@ -163,9 +163,8 @@ class _StorageCacheManagementScreenState
     setState(() => _deletingIds.remove(item.clip.id));
 
     if (success) {
+      // 그 줄이 사라지고 위의 용량이 줄어든다. 말은 따로 하지 않는다.
       await _load(showSpinner: false);
-      if (!mounted) return;
-      showToast('기기에서 지웠어요.');
     } else {
       showToast(deleteFailedShortMessage);
     }

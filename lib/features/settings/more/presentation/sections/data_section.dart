@@ -27,8 +27,7 @@ import '../widgets/backup_parts_sheet.dart';
 import '../widgets/backup_progress_dialog.dart';
 import '../widgets/nav_tile.dart';
 import 'remote_storage_section.dart';
-export 'remote_storage_section.dart'
-    show cacheClearedMessage, cacheClearPartialMessage;
+export 'remote_storage_section.dart' show cacheClearPartialMessage;
 import 'study_file_save.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
 

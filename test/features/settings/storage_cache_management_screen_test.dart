@@ -284,7 +284,7 @@ void main() {
       expect(find.text('여행 영상'), findsOneWidget);
     });
 
-    testWidgets('지우기를 누르면 그 클립만 지우고, 목록을 다시 읽고, 알린다', (tester) async {
+    testWidgets('지우기를 누르면 그 클립만 지우고, 목록을 다시 읽는다', (tester) async {
       await open(tester);
       clips.calls.clear();
       await ask(tester, 1);
@@ -295,7 +295,8 @@ void main() {
       expect(find.text('공부 영상'), findsNothing);
       expect(find.text('여행 영상'), findsOneWidget);
       expect(find.textContaining('1개 · '), findsOneWidget);
-      expect(find.text('기기에서 지웠어요.'), findsOneWidget);
+      // 줄이 사라진 것이 보이므로 말을 덧붙이지 않는다.
+      expect(find.byType(SnackBar), findsNothing);
     });
 
     testWidgets('못 지웠으면 지웠다고 하지 않고 목록을 그대로 둔다', (tester) async {
@@ -308,7 +309,6 @@ void main() {
 
       expect(clips.calls, ['clear 1'], reason: '목록을 다시 읽지 않는다');
       expect(find.text(deleteFailedShortMessage), findsOneWidget);
-      expect(find.text('기기에서 지웠어요.'), findsNothing);
       expect(find.text('여행 영상'), findsOneWidget);
     });
 
