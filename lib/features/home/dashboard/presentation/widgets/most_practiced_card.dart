@@ -106,6 +106,10 @@ class _MostPracticedCardState extends State<MostPracticedCard> {
     }
   }
 
+  void _open(DefaultConversationSentence sentence) =>
+      showSentenceDetails(context,
+          sentence: sentence, accountId: widget.accountId);
+
   @override
   Widget build(BuildContext context) {
     // 기록이 없으면 카드를 두지 않는다. 바로 위 '내 문장 기록'이 이미 알린다.
@@ -147,11 +151,12 @@ class _MostPracticedCardState extends State<MostPracticedCard> {
                 label: '${item.sentence.text}, 따라 말하기 ${item.practiced}번, '
                     '듣기 ${item.listened}번',
                 excludeSemantics: true,
+                // 아래를 가렸으니 누르기를 직접 준다. 없으면 화면 읽기로 안 열린다.
+                onTap: () => _open(item.sentence),
                 child: InkWell(
                   key: ValueKey('most-practiced-${item.sentence.id}'),
                   borderRadius: BorderRadius.circular(AppRadius.md),
-                  onTap: () => showSentenceDetails(context,
-                      sentence: item.sentence, accountId: widget.accountId),
+                  onTap: () => _open(item.sentence),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Column(

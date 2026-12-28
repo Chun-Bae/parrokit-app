@@ -128,6 +128,17 @@ void main() {
       expect(find.text('Hello'), findsWidgets);
     });
 
+    // 줄 아래를 가려 두고 누르기를 안 줘서, 단추라고 읽히는데 열리지 않았다.
+    testWidgets('화면 읽기로 눌러도 열린다', (tester) async {
+      await add(tester, 'Hello', practice: 1);
+      await pump(tester);
+      tester.semantics.tap(find.semantics.byLabel('Hello, 따라 말하기 1번, 듣기 0번'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await settle(tester);
+      expect(find.byType(BottomSheet), findsOneWidget);
+    });
+
     testWidgets('좁고 글씨가 커도 넘치지 않는다', (tester) async {
       tester.view.physicalSize = const Size(320, 900);
       tester.view.devicePixelRatio = 1;
