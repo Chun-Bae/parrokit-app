@@ -24,9 +24,7 @@ import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/core/shared/widgets/reward_celebration.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/features/settings/subscription/domain/subscription_quota.dart';
-import 'package:parrokit/features/settings/subscription/domain/subscription_tier.dart';
 import 'package:parrokit/features/settings/subscription/presentation/providers/subscription_provider.dart';
-import 'package:parrokit/features/settings/subscription/presentation/subscription_texts.dart';
 
 const String assistUsageSectionTitle = '오늘 쓴 자동 채우기';
 const String assistUsageBasicsLabel = fillBasicsLabel;
@@ -41,15 +39,6 @@ String assistUsageCount(int? used, int limit, String unit, [int credits = 0]) {
   final head = used == null ? '— / $limit$unit' : '$used / $limit$unit';
   return credits > 0 ? '$head +$credits' : head;
 }
-
-/// 한도 아래 한 줄. 돌아오는 때(한국 밖에서만)와 구독 권유(무료 단계에서만)를
-/// 잇는다. 둘 다 없으면 빈 글이고, 그때는 줄을 두지 않는다.
-String assistUsageHintLine(Duration localOffset,
-        {required bool free, bool use24 = false}) =>
-    [
-      assistUsageResetHintFor(localOffset, use24: use24),
-      if (free) assistQuotaUpsellText,
-    ].where((part) => part.isNotEmpty).join(' ');
 
 /// 폰의 시간대([localOffset], UTC와의 차이)에 맞춘 안내.
 ///
@@ -205,6 +194,8 @@ class _AssistUsageSectionState extends State<AssistUsageSection>
     final parrots = context.watch<UserProvider>().currentUser?.spendableParrots;
     final cantBuy = exampleCreditBlocked(parrots: parrots);
     final cantBuyAssist = assistCreditBlocked(parrots: parrots);
+    final resetHint = assistUsageResetHintFor(DateTime.now().timeZoneOffset,
+        use24: MediaQuery.alwaysUse24HourFormatOf(context));
 
     return Container(
       key: const ValueKey('assist-usage-section'),
@@ -283,20 +274,16 @@ class _AssistUsageSectionState extends State<AssistUsageSection>
                   ),
                 ))
           else ...[
-            // 적을 것이 없으면(한국에서 구독 중) 줄을 두지 않는다.
-            if (assistUsageHintLine(DateTime.now().timeZoneOffset,
-                    free: tier == SubscriptionTier.free,
-                    use24: MediaQuery.alwaysUse24HourFormatOf(context))
-                .isNotEmpty)
+            // 한국 밖에서만 있는 줄이다. 구독 권유는 아래 '구독' 줄에 있다.
+            if (resetHint.isNotEmpty) ...[
               Text(
-                assistUsageHintLine(DateTime.now().timeZoneOffset,
-                    free: tier == SubscriptionTier.free,
-                    use24: MediaQuery.alwaysUse24HourFormatOf(context)),
+                resetHint,
                 key: const ValueKey('assist-usage-hint'),
                 style: context.texts.bodySmall
                     .copyWith(color: cs.onSurfaceVariant),
               ),
-            const SizedBox(height: 8),
+              const SizedBox(height: 8),
+            ],
             // 두 단추를 가로로 나란히 둔다(사용자 요청, 5차 536). 값은 패롯
             // 그림과 수로 단추 안에 둔다. 아래 줄에 따로 적었을 때는 '+5'만 보고
             // 누르면 묻지도 않고 패롯이 나갔다(12-29).

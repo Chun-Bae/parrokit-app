@@ -77,7 +77,7 @@ void main() {
       await pump(tester, SubscriptionSection(presenter: paywall),
           sub: await subscription(tester));
       expect(tierName(tester), '무료');
-      expect(find.text('광고 없이, 매달 패롯을 받아요.'), findsOneWidget);
+      expect(find.text('광고 없이, 매달 패롯과 자동 채우기를 더 받아요.'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('subscription-row')));
       await tester.pumpAndSettle();
       expect(paywall.shown, 1);

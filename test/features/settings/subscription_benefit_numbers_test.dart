@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/features/settings/subscription/domain/subscription_quota.dart';
+import 'package:parrokit/features/settings/subscription/domain/subscription_state.dart';
 import 'package:parrokit/features/settings/subscription/domain/subscription_tier.dart';
 import 'package:parrokit/features/settings/subscription/presentation/subscription_texts.dart';
 
@@ -84,15 +85,17 @@ void main() {
     }
   });
 
-  test('두 한도를 나눠 적고, 권유 글에는 숫자를 적지 않는다', () {
+  test('두 한도를 나눠 적고, 구독 줄에는 숫자를 적지 않는다', () {
     for (final copy in subscriptionTiers) {
       expect(copy.benefits,
           contains('뜻·발음·원문 생성 하루 ${dailyAssistFor(copy.tier)}번'));
       expect(copy.benefits,
           contains('예문 생성 하루 ${dailyExamplesFor(copy.tier)}번'));
     }
-    // 권유 글은 단계를 모르는 자리에서도 쓰므로 숫자를 적지 않는다.
-    expect(RegExp(r'\d').hasMatch(assistQuotaUpsellText), isFalse);
+    // 숫자는 단계마다 다르고 서버 설정에서 바뀔 수 있다.
+    expect(
+        RegExp(r'\d').hasMatch(subscriptionRowSubtitle(SubscriptionState.free)),
+        isFalse);
   });
 
   test('서버 저장 한도 표기는 바이트 값과 맞는다', () {

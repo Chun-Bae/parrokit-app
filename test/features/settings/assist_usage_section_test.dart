@@ -22,7 +22,6 @@ import 'package:parrokit/features/settings/subscription/domain/subscription_tier
 import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/data/models/user.dart';
 import 'package:parrokit/features/settings/subscription/presentation/providers/subscription_provider.dart';
-import 'package:parrokit/features/settings/subscription/presentation/subscription_texts.dart';
 
 class _FakeAssist implements SentenceAssist {
   _FakeAssist({
@@ -311,12 +310,11 @@ void main() {
       );
 
       expect(find.byKey(const ValueKey('assist-usage-retry')), findsNothing);
-      // 구독 중이면 권유가 없다. 돌아오는 때는 한국 밖에서만 적으므로, 한국에서는
-      // 줄이 통째로 없다(군더더기 덜기, 12-28).
+      // 돌아오는 때는 한국 밖에서만 적으므로, 한국에서는 줄이 통째로 없다
+      // (군더더기 덜기, 12-28).
       expect(
           find.byKey(const ValueKey('assist-usage-hint')),
-          assistUsageHintLine(DateTime.now().timeZoneOffset, free: false)
-                  .isEmpty
+          assistUsageResetHintFor(DateTime.now().timeZoneOffset).isEmpty
               ? findsNothing
               : findsOneWidget);
     });
@@ -335,7 +333,8 @@ void main() {
       expect(find.byKey(const ValueKey('assist-usage-retry')), findsNothing);
     });
 
-    testWidgets('무료 단계에는 구독 권유를 덧붙인다', (tester) async {
+    // 눌러지지 않는 권유 글이 바로 아래 '구독' 줄과 겹쳤다(12-29).
+    testWidgets('무료 단계에도 구독 권유를 적지 않는다', (tester) async {
       await _pump(
         tester,
         _FakeAssist(
@@ -345,15 +344,7 @@ void main() {
           examplesRemainingToday: 0,
         ),
       );
-
-      final hint = tester
-          .widget<Text>(find.byKey(const ValueKey('assist-usage-hint')))
-          .data!;
-      // 테스트를 돌리는 컴퓨터의 시간대에 맞는 말이 나온다(한국이면 없다).
-      expect(hint,
-          contains(assistUsageResetHintFor(DateTime.now().timeZoneOffset)));
-      expect(hint, contains('구독하면'));
-      expect(hint, hint.trim(), reason: '앞뒤에 빈칸이 남지 않는다');
+      expect(find.textContaining('구독'), findsNothing);
     });
   });
 
@@ -366,17 +357,6 @@ void main() {
       expect(assistUsageResetHintFor(const Duration(hours: 9)), isEmpty);
       expect(assistUsageResetHintFor(const Duration(hours: 9), use24: true),
           isEmpty);
-    });
-
-    test('한 줄은 돌아오는 때와 구독 권유 가운데 있는 것만 잇는다', () {
-      const korea = Duration(hours: 9);
-      const london = Duration.zero;
-      expect(assistUsageHintLine(korea, free: false), isEmpty);
-      expect(assistUsageHintLine(korea, free: true), assistQuotaUpsellText);
-      expect(
-          assistUsageHintLine(london, free: false), '한도는 매일 오후 3시에 새로 채워져요.');
-      expect(assistUsageHintLine(london, free: true),
-          '한도는 매일 오후 3시에 새로 채워져요. $assistQuotaUpsellText');
     });
 
     test('다른 나라에서는 그곳 시각으로 언제인지 적는다', () {

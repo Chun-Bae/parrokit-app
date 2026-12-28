@@ -31,7 +31,7 @@ void main() {
       expect(subscriptionTierName(SubscriptionTier.light), '라이트');
       expect(subscriptionTierName(SubscriptionTier.pro), '프로');
       expect(subscriptionRowSubtitle(SubscriptionState.free),
-          '광고 없이, 매달 패롯을 받아요.');
+          '광고 없이, 매달 패롯과 자동 채우기를 더 받아요.');
       expect(
           subscriptionRowSubtitle(const SubscriptionState(
               tier: SubscriptionTier.pro, status: SubscriptionStatus.active)),
@@ -45,7 +45,7 @@ void main() {
       String at(DateTime now) => subscriptionRowSubtitle(ended, now: now);
       expect(at(DateTime(2026, 12, 16)), '12월 15일에 구독이 끝났어요.');
       expect(at(DateTime(2027, 1, 3)), '2026년 12월 15일에 구독이 끝났어요.');
-      expect(at(DateTime(2027, 3, 1)), '광고 없이, 매달 패롯을 받아요.');
+      expect(at(DateTime(2027, 3, 1)), '광고 없이, 매달 패롯과 자동 채우기를 더 받아요.');
       // 환불처럼 기간이 남은 채 끝나면 앞날을 '끝났어요'라고 하지 않는다.
       expect(at(DateTime(2026, 12, 1)), isNot(contains('12월 15일')));
     });

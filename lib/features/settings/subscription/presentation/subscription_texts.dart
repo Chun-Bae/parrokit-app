@@ -27,8 +27,8 @@ const Duration subscriptionEndedShownFor = Duration(days: 30);
 
 /// 더보기 '구독' 줄의 부제.
 ///
-/// 전에는 구독이 끝나도 처음 보는 사람과 같은 '광고 없이, 매달 패롯을
-/// 받아요'였다. 광고가 나오고 패롯이 줄었는데 까닭을 아는 자리가 없었다.
+/// 전에는 구독이 끝나도 처음 보는 사람과 같은 권유 글이었다. 광고가 나오고
+/// 패롯이 줄었는데 까닭을 아는 자리가 없었다.
 /// 결제가 밀렸거나 해지를 예약한 것도 눌러 봐야 알았다(손님 눈 목록 30 '쿠2').
 String subscriptionRowSubtitle(SubscriptionState state, {DateTime? now}) {
   final at = now ?? DateTime.now();
@@ -47,14 +47,12 @@ String subscriptionRowSubtitle(SubscriptionState state, {DateTime? now}) {
       at.difference(end) <= subscriptionEndedShownFor) {
     return '${calendarDateLabel(end, at)}에 구독이 끝났어요.';
   }
-  return '광고 없이, 매달 패롯을 받아요.';
+  // 자동 채우기 이야기는 전에 위 '오늘 쓴 자동 채우기' 칸에 있었다. 눌러지지
+  // 않는 글이라 누를 수 있는 이 줄로 옮겼다(12-29).
+  return '광고 없이, 매달 패롯과 자동 채우기를 더 받아요.';
 }
 
 const String subscriptionScreenTitle = '구독';
-
-/// 하루 한도를 다 썼을 때 무료 사용자에게 보여 주는 한 줄.
-/// 숫자는 서버 설정에서 바뀔 수 있어서 적지 않는다.
-const String assistQuotaUpsellText = '구독하면 하루에 더 많이 채울 수 있어요.';
 
 /// 구독 화면으로 가는 버튼 이름. 여러 화면에서 같은 말을 쓴다.
 const String subscriptionOpenButtonLabel = '구독 보기';
