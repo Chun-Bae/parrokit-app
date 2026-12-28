@@ -39,6 +39,9 @@ class SentenceHistorySummary {
 
   bool get isEmpty => practicedCount == 0;
 
+  /// 이 언어의 내 문장 수.
+  int get total => masteryCounts.values.fold(0, (sum, count) => sum + count);
+
   factory SentenceHistorySummary.build(
     List<DefaultConversationSentence> sentences,
     Map<String, SentenceActivity> activities, {

@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/features/home/dashboard/presentation/widgets/record_step_bar.dart';
 import 'package:parrokit/core/content/my_word_store.dart';
 import 'package:parrokit/core/content/word_review_store.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
@@ -63,7 +64,7 @@ void main() {
       };
       final s = WordHistorySummary.build(words, reviews, now: now);
       expect(s.total, 4);
-      expect(s.mastered, 1);
+      expect(s.counts[WordFamiliarity.mastered], 1);
       expect(s.counts[WordFamiliarity.learning], 1);
       expect(s.counts[WordFamiliarity.fresh], 2);
       // 기한 지난 b와 아직 안 본 c·d가 오늘 볼 것, a는 12/10이라 아니다.
@@ -144,10 +145,9 @@ void main() {
       expect(find.text('apple'), findsOneWidget);
       expect(find.text('사과'), findsOneWidget);
       expect(find.text('りんご'), findsNothing);
-      expect(find.text('모은 단어'), findsOneWidget);
       // 오늘 복습할 수는 단추에만 적는다. 숫자 칸에도 같은 수가 있었다
       // (군더더기 덜기, 12-27).
-      expect(find.text('2'), findsOneWidget, reason: '모은 2');
+      expect(find.text('새 단어 2'), findsOneWidget);
       expect(find.text('오늘 복습'), findsNothing);
       expect(find.text('오늘 복습 2개'), findsOneWidget);
     });
@@ -204,6 +204,27 @@ void main() {
           () => Future<void>.delayed(const Duration(milliseconds: 50)));
       await tester.pumpAndSettle();
       expect(find.text('kiwi'), findsOneWidget);
+    });
+
+    // 막대의 색 칸이 높이 0이라 한 번도 보인 적이 없었다(12-29 아이폰).
+    testWidgets('막대가 개수만큼 나뉘어 보이고, 모은 수는 전체 보기에 적는다', (tester) async {
+      await tester.runAsync(() async {
+        for (final word in ['apple', 'kiwi', 'plum']) {
+          await MyWordStore.add('guest', language: '영어', word: word);
+        }
+        final id = (await MyWordStore.loadFor('guest', '영어')).first.id;
+        await WordReviewStore.record('guest', id, rating: ReviewRating.known);
+      });
+      await pump(tester, onViewAll: () {});
+      final cells = find.descendant(
+          of: find.byType(RecordStepBar), matching: find.byType(ColoredBox));
+      expect(cells, findsNWidgets(2), reason: '익힘은 0개라 칸이 없다');
+      final learning = tester.getSize(cells.at(0));
+      final fresh = tester.getSize(cells.at(1));
+      expect(learning.height, 10);
+      expect(fresh.height, 10);
+      expect(fresh.width, closeTo(learning.width * 2, 1));
+      expect(find.text('3개 전체 보기'), findsOneWidget);
     });
 
     testWidgets('전체 보기를 누르면 넘겨준 일을 한다', (tester) async {

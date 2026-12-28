@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/features/home/dashboard/presentation/widgets/record_step_bar.dart';
 import 'package:parrokit/core/content/my_sentence_store.dart';
 import 'package:parrokit/core/content/sentence_activity_store.dart';
 import 'package:parrokit/core/content/sentence_review_store.dart';
@@ -47,6 +48,12 @@ void main() {
     expect(find.text('1번'), findsOneWidget);
     expect(find.text('듣기'), findsOneWidget);
     expect(find.text('연습한 문장'), findsOneWidget);
+    // 막대의 색 칸이 높이 0이라 안 보였다(12-29 아이폰).
+    final cells = find.descendant(
+        of: find.byType(RecordStepBar), matching: find.byType(ColoredBox));
+    expect(cells, findsNWidgets(2));
+    expect(tester.getSize(cells.first).height, 10);
+    expect(find.text('새 문장 4'), findsOneWidget);
 
     await tester.runAsync(() async {
       await SentenceActivityStore.incrementPractice(

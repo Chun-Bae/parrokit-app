@@ -11,10 +11,12 @@ import 'package:parrokit/features/collection/shell/presentation/widgets/word_col
     show showWordDetails;
 import 'package:parrokit/features/collection/shell/presentation/widgets/word_review_entry.dart';
 
+import 'record_step_bar.dart';
+
 /// 홈의 '내 단어 기록'(사용자 요청 2026-12-02: "내 문장 기록 말고 단어 기록도
 /// 한눈에"). '내 문장 기록' 카드 바로 아래, 같은 모양이다.
 ///
-/// 숫자 셋(모은 단어·오늘 복습·익힌 단어), 익숙함 막대, 최근 모은 단어 셋.
+/// 얼마나 익혔는지 막대, 오늘 복습 단추, 최근 모은 단어 셋.
 /// 오늘 복습할 단어가 있으면 보관함과 **같은 복습 창**을 바로 연다
 /// (`openWordReview`, 여는 자리는 그 함수 하나).
 class WordHistoryDashboard extends StatefulWidget {
@@ -108,7 +110,6 @@ class WordHistorySummary {
   final List<MyWord> recent;
 
   bool get isEmpty => total == 0;
-  int get mastered => counts[WordFamiliarity.mastered] ?? 0;
 }
 
 class _WordHistoryDashboardState extends State<WordHistoryDashboard>
@@ -191,7 +192,11 @@ class _WordHistoryDashboardState extends State<WordHistoryDashboard>
           if (widget.onViewAll != null)
             TextButton(
                 onPressed: widget.onViewAll,
-                child: Text('전체 보기', style: TextStyle(color: palette.muted))),
+                child: Text(
+                    data == null || data.isEmpty
+                        ? '전체 보기'
+                        : '${data.total}개 전체 보기',
+                    style: TextStyle(color: palette.muted))),
         ]),
         const SizedBox(height: 12),
         if (data == null)
@@ -204,14 +209,16 @@ class _WordHistoryDashboardState extends State<WordHistoryDashboard>
                   style: context.texts.labelMedium
                       .copyWith(color: palette.muted, height: 1.5)))
         else ...[
-          Row(children: [
-            // 가운데에 '오늘 복습' 수가 있었다. 바로 아래 단추가 같은 수를
-            // 적어서 뺐다(군더더기 덜기, 12-27).
-            _Stat(label: '모은 단어', value: '${data.total}'),
-            _Stat(label: '익힌 단어', value: '${data.mastered}'),
+          // 위에 '모은 단어 11 · 익힌 단어 7'이 크게 있었는데 바로 밑에 '익힘 7'이
+          // 또 나왔다. 모은 수는 '전체 보기'에 적는다(12-29).
+          RecordStepBar(steps: [
+            for (final f in WordFamiliarity.values.reversed)
+              (
+                label: f.label,
+                count: data.counts[f] ?? 0,
+                color: familiarityColor(context, f)
+              ),
           ]),
-          const SizedBox(height: 18),
-          _FamiliarityBar(counts: data.counts),
           if (!data.due.isEmpty) ...[
             const SizedBox(height: 16),
             SizedBox(
@@ -246,39 +253,6 @@ class _WordHistoryDashboardState extends State<WordHistoryDashboard>
   }
 }
 
-class _Stat extends StatelessWidget {
-  const _Stat({required this.label, required this.value});
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = HomeTokens.of(context);
-    return Expanded(
-        child: Column(children: [
-      // 많이 쌓이면 '12340회'가 두 줄로 갈라져 옆 칸과 높이가 어긋났다(손님 눈
-      // 목록 26 고2, 12-25). 한 줄로 두고, 모자라면 줄인다.
-      // 높이는 그대로 둬서 옆 칸과 이름 줄이 어긋나지 않게 한다.
-      Container(
-        height: MediaQuery.textScalerOf(context)
-                .scale(context.texts.headlineSmall.fontSize!) *
-            (context.texts.headlineSmall.height ?? 1.3),
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        alignment: Alignment.center,
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(value,
-              maxLines: 1,
-              style: context.texts.headlineSmall.copyWith(color: palette.ink)),
-        ),
-      ),
-      const SizedBox(height: 2),
-      Text(label,
-          style: context.texts.labelSmall.copyWith(color: palette.muted)),
-    ]));
-  }
-}
-
 Color familiarityColor(BuildContext context, WordFamiliarity f) {
   final palette = HomeTokens.of(context);
   return switch (f) {
@@ -286,44 +260,6 @@ Color familiarityColor(BuildContext context, WordFamiliarity f) {
     WordFamiliarity.learning => palette.mastery[1],
     WordFamiliarity.mastered => palette.mastery[2],
   };
-}
-
-class _FamiliarityBar extends StatelessWidget {
-  const _FamiliarityBar({required this.counts});
-  final Map<WordFamiliarity, int> counts;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = HomeTokens.of(context);
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      ClipRRect(
-          borderRadius: BorderRadius.circular(6),
-          child: SizedBox(
-              height: 10,
-              child: Row(children: [
-                for (final f in WordFamiliarity.values.reversed)
-                  if ((counts[f] ?? 0) > 0)
-                    Expanded(
-                        flex: counts[f]!,
-                        child: ColoredBox(color: familiarityColor(context, f))),
-              ]))),
-      const SizedBox(height: 8),
-      Wrap(spacing: 14, runSpacing: 4, children: [
-        for (final f in WordFamiliarity.values.reversed)
-          Row(mainAxisSize: MainAxisSize.min, children: [
-            Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(
-                    color: familiarityColor(context, f),
-                    shape: BoxShape.circle)),
-            const SizedBox(width: 5),
-            Text('${f.label} ${counts[f] ?? 0}',
-                style: context.texts.labelSmall.copyWith(color: palette.muted)),
-          ]),
-      ]),
-    ]);
-  }
 }
 
 class _WordRow extends StatelessWidget {

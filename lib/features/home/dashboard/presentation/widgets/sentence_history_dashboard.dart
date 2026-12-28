@@ -17,6 +17,8 @@ import 'package:parrokit/features/collection/shell/presentation/widgets/sentence
     show showSentenceDetails;
 import 'package:parrokit/features/collection/shell/presentation/widgets/sentence_review_sheet.dart';
 
+import 'record_step_bar.dart';
+
 /// 캐릭터 아래에서 내가 연습한 문장의 기록을 한눈에 보여주는 대시보드.
 class SentenceHistoryDashboard extends StatefulWidget {
   const SentenceHistoryDashboard({
@@ -160,7 +162,11 @@ class _SentenceHistoryDashboardState extends State<SentenceHistoryDashboard>
           if (widget.onViewAll != null)
             TextButton(
                 onPressed: widget.onViewAll,
-                child: Text('전체 보기', style: TextStyle(color: muted))),
+                child: Text(
+                    data == null || data.isEmpty
+                        ? '전체 보기'
+                        : '${data.total}개 전체 보기',
+                    style: TextStyle(color: muted))),
         ]),
         const SizedBox(height: 12),
         if (data == null)
@@ -182,7 +188,14 @@ class _SentenceHistoryDashboardState extends State<SentenceHistoryDashboard>
             _AttemptLine(log: log),
           ],
           const SizedBox(height: 18),
-          _MasteryBar(data: data),
+          RecordStepBar(steps: [
+            for (final m in SentenceMastery.values.reversed)
+              (
+                label: m.label,
+                count: data.masteryCounts[m] ?? 0,
+                color: masteryColor(context, m)
+              ),
+          ]),
           if (due.isNotEmpty) ...[
             const SizedBox(height: 16),
             _reviewButton(context),
@@ -304,48 +317,6 @@ Color masteryColor(BuildContext context, SentenceMastery mastery) {
     SentenceMastery.learning => palette.mastery[1],
     SentenceMastery.familiar => palette.mastery[2],
   };
-}
-
-class _MasteryBar extends StatelessWidget {
-  const _MasteryBar({required this.data});
-  final SentenceHistorySummary data;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = HomeTokens.of(context);
-    final total =
-        data.masteryCounts.values.fold<int>(0, (sum, count) => sum + count);
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      ClipRRect(
-          borderRadius: BorderRadius.circular(6),
-          child: SizedBox(
-              height: 10,
-              child: Row(children: [
-                for (final mastery in SentenceMastery.values.reversed)
-                  if ((data.masteryCounts[mastery] ?? 0) > 0)
-                    Expanded(
-                        flex: data.masteryCounts[mastery]!,
-                        child:
-                            ColoredBox(color: masteryColor(context, mastery))),
-              ]))),
-      const SizedBox(height: 8),
-      Wrap(spacing: 14, runSpacing: 4, children: [
-        for (final mastery in SentenceMastery.values.reversed)
-          Row(mainAxisSize: MainAxisSize.min, children: [
-            Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(
-                    color: masteryColor(context, mastery),
-                    shape: BoxShape.circle)),
-            const SizedBox(width: 5),
-            Text('${mastery.label} ${data.masteryCounts[mastery] ?? 0}',
-                style: context.texts.labelSmall.copyWith(color: palette.muted)),
-          ]),
-        if (total == 0) const SizedBox.shrink(),
-      ]),
-    ]);
-  }
 }
 
 /// 연습한 시간. 한 시간이 넘으면 초를 버리고 시간으로 적는다 - 오래 쓴 사람에게

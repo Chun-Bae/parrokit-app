@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/features/home/dashboard/presentation/widgets/word_history_dashboard.dart'
+    show WordFamiliarity;
 import 'package:parrokit/core/content/sentence_activity_store.dart';
 import 'package:parrokit/core/content/sentence_mastery.dart';
 
@@ -66,11 +68,13 @@ void main() {
     // 홈 범례는 숙련도로, 문장 목록은 친밀도로 같은 문장을 부른다. 마지막
     // 숙련도를 '익숙함'이라 적던 때는 'Lv.2 익숙한' 문장이 홈에서 '익히는
     // 중'이고 범례는 '익숙함 0'이었다(5차).
-    // 마지막 숙련도가 시작되는 점수에서 친밀도도 같은 이름으로 올라선다.
+    // 마지막 숙련도가 시작되는 점수에서 친밀도도 다음 단계로 올라선다.
     expect(masteryOf(const SentenceActivity(listenCount: 10)),
         SentenceMastery.familiar);
     expect(affinityOf(const SentenceActivity(listenCount: 10)).name, '편안한');
-    expect(SentenceMastery.familiar.label, '편안함');
+    // 홈의 두 기록 카드(문장·단어)가 같은 말을 쓴다(12-29).
+    expect(SentenceMastery.familiar.label, WordFamiliarity.mastered.label);
+    expect(SentenceMastery.learning.label, WordFamiliarity.learning.label);
 
     // 그 아래 단계의 친밀도 이름을 윗 묶음에 가져다 쓰지 않는다. '익숙한'은
     // 3점부터(Lv.2)인데 숙련도는 10점부터를 '익숙함'이라 불렀다.
