@@ -25,7 +25,6 @@ import 'package:parrokit/features/collection/shell/presentation/widgets/word_edi
 import 'package:parrokit/features/collection/shell/presentation/widgets/word_review_entry.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/word_game_picker_sheet.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/word_game_play_sheet.dart';
-import 'package:parrokit/features/collection/shell/presentation/widgets/word_listen_sheet.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/word_test_maker_sheet.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/word_review_deck.dart';
 import 'dart:async';
@@ -429,18 +428,6 @@ class _WordCollectionPreviewState extends State<WordCollectionPreview>
                           ),
                         ),
                       ),
-                      // 보고 있는 단어를 뜻과 함께 이어 듣는다(손님 눈 목록 49 '으3').
-                      if (visible.isNotEmpty)
-                        IconButton(
-                          key: const ValueKey('word-listen'),
-                          tooltip: wordListenTitle,
-                          onPressed: () => openWordListen(context,
-                              accountId: accountId,
-                              language: language,
-                              words: visible,
-                              rememberPlace: category == categories.first),
-                          icon: const Icon(Icons.headphones_rounded),
-                        ),
                       // 모은 단어로 하는 게임을 골라 시작한다(2026-12-10, 사용자 요청).
                       if (languageWords.isNotEmpty)
                         IconButton(

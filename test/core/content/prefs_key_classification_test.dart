@@ -61,9 +61,6 @@ const _deviceSettings = {
   // 홈 앵무새가 마지막에 보인 문장. 새 기기에서는 첫 문장부터 한다(손님 눈 목록
   // 40 '사3', 12-26).
   'parrokit.speaking.last_phrase.v1.',
-  // '단어 듣기'에서 마지막에 들은 단어. 새 기기에서는 처음부터 듣는다(손님 눈 목록
-  // 49 '으3', 12-27).
-  'parrokit.word_listen.last.v1.',
   // 클립마다 보던 자리. 이 기기의 클립 번호에 묶여 있다(손님 눈 목록 40 '자3').
   'parrokit.clip.places.v1.',
 };
