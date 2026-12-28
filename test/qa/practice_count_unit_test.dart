@@ -35,4 +35,23 @@ void main() {
           reason: '$path: 횟수를 세는 자리는 practice_goal_text의 말을 쓴다');
     }
   });
+
+  // 홈 한 화면에 목표 '0 / 5번'과 기록 '20회'가 같이 나왔다(12-28). 같은
+  // 횟수를 두 가지 말로 세지 않는다.
+  test("화면 글이 횟수를 '회'로 세지 않는다", () {
+    final counted = RegExp(r'''[0-9}a-zA-Z)]회['" ·,.)]''');
+    final found = <String>[];
+    for (final file in Directory('lib')
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.dart'))) {
+      final lines = file.readAsLinesSync();
+      for (var i = 0; i < lines.length; i++) {
+        final line = lines[i].trimLeft();
+        if (line.startsWith('//') || line.startsWith('*')) continue;
+        if (counted.hasMatch(line)) found.add('${file.path}:${i + 1}');
+      }
+    }
+    expect(found, isEmpty, reason: "'번'으로 적는다(practiceCountUnit)");
+  });
 }

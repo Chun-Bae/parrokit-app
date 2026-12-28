@@ -366,7 +366,7 @@ void main() {
 
   testWidgets('패롯이 안 든다고 적는다', (tester) async {
     await open(tester);
-    expect(find.text('무료 · 오늘 0/30회 사용'), findsOneWidget);
+    expect(find.text('무료 · 오늘 0/30번 사용'), findsOneWidget);
   });
 
   testWidgets('답을 기다리는 동안 적은 말은 보내지 않고 칸에 남긴다', (tester) async {

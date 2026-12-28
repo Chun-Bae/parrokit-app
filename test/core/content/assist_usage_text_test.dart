@@ -17,7 +17,7 @@ Iterable<File> _dartFiles() => Directory('lib')
 
 void main() {
   test('쓴 횟수인지 알 수 있게 적는다', () {
-    expect(assistUsageLabel(used: 0, limit: 3), '오늘 0/3회 사용');
+    expect(assistUsageLabel(used: 0, limit: 3), '오늘 0/3번 사용');
     expect(assistUsageLabel(used: null, limit: 3), isNull);
     expect(assistUsageLabel(used: 1, limit: null), isNull);
   });
@@ -30,7 +30,7 @@ void main() {
           .readAsLinesSync()
           .where((l) => !l.trimLeft().startsWith('//'))
           .join('\n');
-      for (final text in ['오늘 \$used/\$limit회 사용', assistUsageLoadingLabel]) {
+      for (final text in ['오늘 \$used/\$limit번 사용', assistUsageLoadingLabel]) {
         if (code.contains("'$text'")) offenders.add('${file.path}: $text');
       }
     }

@@ -44,7 +44,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     });
     await tester.pump();
-    expect(find.text('1회'), findsOneWidget);
+    expect(find.text('1번'), findsOneWidget);
     expect(find.text('듣기'), findsOneWidget);
     expect(find.text('연습한 문장'), findsOneWidget);
 

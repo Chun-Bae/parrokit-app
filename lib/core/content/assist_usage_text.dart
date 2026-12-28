@@ -4,7 +4,7 @@
 // 함수로 빼 뒀는데 문장 쪽은 화면 안에 그대로 있어서, 한쪽만 다듬으면
 // 갈라진다.
 //
-// 숫자만 있으면('0 / 3') 쓴 횟수인지 남은 횟수인지 알 수 없어 '오늘 N/M회
+// 숫자만 있으면('0 / 3') 쓴 횟수인지 남은 횟수인지 알 수 없어 '오늘 N/M번
 // 사용'으로 적는다.
 
 import 'package:parrokit/core/shared/utils/korean_josa.dart';
@@ -12,7 +12,7 @@ import 'package:parrokit/core/shared/utils/korean_josa.dart';
 /// 오늘 몇 번 썼는지. 서버가 알려 주지 않으면 null.
 String? assistUsageLabel({required int? used, required int? limit}) {
   if (used == null || limit == null) return null;
-  return '오늘 $used/$limit회 사용';
+  return '오늘 $used/$limit번 사용';
 }
 
 /// 오늘 하루치를 몇 번 썼는지(5차 546).

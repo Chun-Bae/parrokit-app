@@ -3756,7 +3756,7 @@ class _ActivityCountCard extends StatelessWidget {
           Icon(icon, size: 20, color: colors.primary),
           const SizedBox(height: 12),
           Text(
-            loading ? '—' : '$count회',
+            loading ? '—' : '$count번',
             style: context.texts.headlineSmall,
           ),
           const SizedBox(height: 3),

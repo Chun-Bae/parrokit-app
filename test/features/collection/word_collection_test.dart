@@ -663,7 +663,7 @@ void main() {
 
   test('횟수를 모르면 확인 중, 못 받아오면 아무 말도 안 한다', () {
     expect(wordAssistUsageLabel(used: null, limit: 3), '횟수 확인 중…');
-    expect(wordAssistUsageLabel(used: 2, limit: 3), '오늘 2/3회 사용');
+    expect(wordAssistUsageLabel(used: 2, limit: 3), '오늘 2/3번 사용');
     expect(wordAssistUsageLabel(used: null, limit: null, failed: true), '');
   });
 

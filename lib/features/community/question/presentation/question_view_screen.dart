@@ -399,7 +399,7 @@ class _QuestionViewScreenState extends State<QuestionViewScreen>
           Text(
             [
               formatCommunityTimeAgo(question.createdAt),
-              '조회 ${question.viewCount}회',
+              '조회 ${question.viewCount}',
               // 답을 기다리는 동안만 마감까지 남은 때를 붙인다(5차).
               if (question.questionStatus == questionWaiting)
                 questionDeadlineLabel(question.expireAt, serverNow()),

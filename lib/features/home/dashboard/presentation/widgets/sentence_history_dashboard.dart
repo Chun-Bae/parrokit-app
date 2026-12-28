@@ -246,9 +246,9 @@ class _Stats extends StatelessWidget {
         // 한 번이라도 연습하거나 들은 문장 수. 예전 '익힌 문장'은 바로 아래 '익숙함 0'과
         // 어긋나 보였다(5차).
         _Stat(label: '연습한 문장', value: '${data.practicedCount}'),
-        _Stat(label: '따라 말하기', value: '${data.totalPractice}회'),
+        _Stat(label: '따라 말하기', value: '${data.totalPractice}번'),
         // '따라 말하기'와 짝을 맞춘다(예전 '들은 횟수', 5차).
-        _Stat(label: '듣기', value: '${data.totalListen}회'),
+        _Stat(label: '듣기', value: '${data.totalListen}번'),
       ]);
 }
 
@@ -369,10 +369,10 @@ class _AttemptLine extends StatelessWidget {
     final rate = log.successRate;
     final palette = HomeTokens.of(context);
     final parts = [
-      '시도 ${log.attempts}회',
+      '시도 ${log.attempts}번',
       if (rate != null) '성공률 ${(rate * 100).round()}%',
       '연습 ${practiceTimeLabel(log.totalDuration)}',
-      if (log.manualCount > 0) '직접 완료 ${log.manualCount}회',
+      if (log.manualCount > 0) '직접 완료 ${log.manualCount}번',
     ];
     return Center(
         child: Text(parts.join(' · '),
@@ -402,9 +402,9 @@ class _HistoryRow extends StatelessWidget {
     final last = item.activity.lastPracticedAt;
     final palette = HomeTokens.of(context);
     final detail = showListen
-        ? '들은 ${item.activity.listenCount}회 · 따라 말하기 ${item.activity.practiceCount}회'
+        ? '들은 ${item.activity.listenCount}번 · 따라 말하기 ${item.activity.practiceCount}번'
         : '${last == null ? '' : '${relativeDayLabel(DateTime.now(), last)} · '}'
-            '따라 말하기 ${item.activity.practiceCount}회'
+            '따라 말하기 ${item.activity.practiceCount}번'
             '${bestScoreLabel(bestScore)}';
     // 카드가 바탕색을 칠해서 줄의 초점 덮개가 그 밑에 깔렸다 — Tab이 줄에 서도
     // 아무 표시가 없었다(손님 눈 목록 15 '피', 12-24 에뮬레이터). 띠를 두른다.

@@ -53,7 +53,7 @@ void main() {
   testWidgets('넓은 자리는 시도 줄과 따라 말해보면 좋은 문장을 둔다', (tester) async {
     await seed(tester);
     await pump(tester, compact: false);
-    expect(find.textContaining('시도 1회'), findsOneWidget);
+    expect(find.textContaining('시도 1번'), findsOneWidget);
     expect(find.text('따라 말해보면 좋은 문장'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -61,7 +61,7 @@ void main() {
   testWidgets('좁은 자리는 둘 다 뺀다', (tester) async {
     await seed(tester);
     await pump(tester, compact: true);
-    expect(find.textContaining('시도 1회'), findsNothing);
+    expect(find.textContaining('시도 1번'), findsNothing);
     expect(find.text('따라 말해보면 좋은 문장'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
