@@ -62,7 +62,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   ///
   /// 전에는 "'중복 확인'을 먼저 눌러 주세요."라고만 하고 멈춰, 그 단추를 누른
   /// 뒤 이 단추를 또 눌러야 했다(군더더기 덜기, 12-28). 못 쓰는 이름이면 까닭을
-  /// 닉네임 칸 아래에 적고 알림으로도 띄운다.
+  /// 닉네임 칸 아래에 적는다.
   Future<bool> _nicknameReady() async {
     if (_hasCheckedNickname && _isNicknameAvailable) return true;
     if (_isCheckingNickname) return false;
@@ -71,27 +71,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     if (!mounted) return false;
     // 묻는 사이 이름을 고쳤으면 그 이름은 아직 확인하지 않은 것이다.
     if (_nicknameController.text.trim() != asked) return false;
-    if (_hasCheckedNickname && _isNicknameAvailable) return true;
-    final why = _nicknameCheckMessage;
-    if (why != null) showToast(why);
-    return false;
+    return _hasCheckedNickname && _isNicknameAvailable;
   }
 
   Future<void> _onSubmit() async {
     final nickname = _nicknameController.text.trim();
-
-    if (nickname.isEmpty) {
-      showToast(nicknameNeededMessage);
-      return;
-    }
-
     if (!await _nicknameReady()) return;
     if (!mounted) return;
 
     try {
       await context.read<UserProvider>().updateDisplayName(nickname);
       if (!mounted) return;
-      showToast('이름을 정했어요!');
       // 명시적으로 메인(대시보드)으로 이동
       context.go('/');
     } catch (e) {

@@ -124,8 +124,9 @@ void main() {
     await tester.pump();
     expect(user.asked, ['춘배']);
     expect(user.saved, isEmpty);
-    // 닉네임 칸 아래와 알림, 두 곳에 적힌다.
-    expect(find.text(nicknameTakenMessage), findsNWidgets(2));
+    // 닉네임 칸 아래에 적는다. 알림으로 한 번 더 말하지 않는다.
+    expect(find.text(nicknameTakenMessage), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
   });
 
   // 막힌 이름의 결과로 고친 이름이 넘어가면 안 된다.
@@ -137,12 +138,12 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(user.saved, isEmpty);
-    expect(find.text(nicknameTakenMessage), findsNWidgets(2));
+    expect(find.text(nicknameTakenMessage), findsOneWidget);
 
     user.available = true;
     await type(tester, '춘배2');
-    expect(find.text(nicknameTakenMessage), findsOneWidget,
-        reason: '글을 고치면 칸 아래의 앞 결과는 지운다. 알림만 남는다');
+    expect(find.text(nicknameTakenMessage), findsNothing,
+        reason: '글을 고치면 칸 아래의 앞 결과는 지운다');
     await submit(tester);
     expect(user.asked, ['춘배', '춘배2']);
     expect(user.saved, ['춘배2']);
@@ -166,7 +167,7 @@ void main() {
     await type(tester, '  춘배 ');
     await submit(tester);
     expect(user.saved, ['춘배']);
-    expect(find.text('이름을 정했어요!'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
     expect(find.text('메인 화면'), findsOneWidget);
   });
 

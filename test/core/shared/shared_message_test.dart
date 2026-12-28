@@ -34,13 +34,23 @@ void main() {
   });
 
   test('세 화면이 그 말을 가져다 쓴다', () {
-    for (final path in [
-      'lib/features/auth/onboarding/onboarding_screen.dart',
-      'lib/features/auth/sign-up/sign_up_screen.dart',
-      'lib/features/settings/more/presentation/profile_edit_screen.dart',
+    for (final (path, source) in [
+      // 온보딩은 이름을 확인하는 함수가 돌려준 말을 칸 아래에 적는다.
+      (
+        'lib/features/auth/onboarding/onboarding_screen.dart',
+        'checkNicknameAvailability('
+      ),
+      (
+        'lib/features/auth/sign-up/sign_up_screen.dart',
+        'nicknameNeededMessage'
+      ),
+      (
+        'lib/features/settings/more/presentation/profile_edit_screen.dart',
+        'nicknameNeededMessage'
+      ),
     ]) {
       final code = File(path).readAsStringSync();
-      expect(code, contains('nicknameNeededMessage'), reason: path);
+      expect(code, contains(source), reason: path);
     }
   });
 
