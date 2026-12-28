@@ -44,6 +44,14 @@ class CollectionShellScreen extends StatefulWidget {
   /// 가곤 했다(5차). 보관함이 이미 떠 있어도 이 값을 보고 탭을 바꾼다.
   static final ValueNotifier<int?> requestedTab = ValueNotifier<int?>(null);
 
+  /// 기억해 둔 칩(문장 탭의 주제, 단어 탭의 칩)을 잊는다. 테스트가 서로
+  /// 물들지 않게 하려고 쓴다.
+  @visibleForTesting
+  static void forgetChips() {
+    _CollectionShellScreenState._sentenceTopic.value = allSentenceTopics;
+    _CollectionShellScreenState._wordChip.value = allSentenceTopics;
+  }
+
   /// [tab]을 열도록 요청한다. 다음에 보관함이 만들어질 때도 이 탭으로 시작한다.
   static void openTab(int tab) {
     AppConfig.libraryTab = tab;
@@ -68,10 +76,14 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
   static const String _storageMode = ClipStorageConstants.storageModeLocal;
 
   /// 문장 탭에서 고른 주제 칩. 추가 단추가 그 주제로 창을 연다.
-  final _sentenceTopic = ValueNotifier<String>(allSentenceTopics);
+  ///
+  /// 앱이 켜져 있는 동안 기억한다. 전에는 보관함을 떠날 때 버려서, 주제를 골라
+  /// 두고 홈에 갔다 오면 '전체'로 돌아가 있었다(12-28). 마지막에 본 탭은 이미
+  /// 기억하고 있었다. 앱을 껐다 켜면 '전체'부터다.
+  static final _sentenceTopic = ValueNotifier<String>(allSentenceTopics);
 
   /// 단어 탭에서 고른 칩. 위와 같다.
-  final _wordChip = ValueNotifier<String>(allSentenceTopics);
+  static final _wordChip = ValueNotifier<String>(allSentenceTopics);
 
   @override
   void initState() {
@@ -147,8 +159,6 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
     for (final slot in _headerSlots.values) {
       slot.dispose();
     }
-    _sentenceTopic.dispose();
-    _wordChip.dispose();
     super.dispose();
   }
 

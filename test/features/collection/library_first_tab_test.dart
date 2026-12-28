@@ -13,6 +13,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:parrokit/core/app/config/app_config.dart';
+import 'package:parrokit/core/content/sentence_topic_label.dart';
 import 'package:parrokit/core/infrastructure/services/cloud/google_drive_storage_service.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/core/state/provider/clip_activity_provider.dart';
@@ -22,6 +23,7 @@ import 'package:parrokit/data/local/app_database.dart';
 import 'package:parrokit/data/models/user.dart';
 import 'package:parrokit/features/collection/library/presentation/providers/tag_filter_provider.dart';
 import 'package:parrokit/features/collection/shell/presentation/collection_shell_screen.dart';
+import 'package:parrokit/features/collection/shell/presentation/widgets/sentence_filter_row.dart';
 
 class _Drive extends GoogleDriveStorageService {
   @override
@@ -60,6 +62,7 @@ void main() {
     AppConfig.libraryTab = 0;
     AppConfig.libraryTabChosen = false;
     CollectionShellScreen.requestedTab.value = null;
+    CollectionShellScreen.forgetChips();
     await pumpEventQueue();
     tags.dispose();
     clips.dispose();
@@ -117,5 +120,88 @@ void main() {
     await keepClip();
     expect(await open(tester, {...oldApp, 'libraryTab': 0}),
         CollectionShellScreen.sentenceTab);
+  });
+
+  // 주제 칩을 골라 두고 홈에 갔다 오면 '전체'로 돌아가 있었다(에뮬레이터, 12-28).
+  // 마지막에 본 탭은 기억하면서 그 탭에서 고른 것은 잊었다.
+  group('고른 주제 칩', () {
+    final shown = ValueNotifier(true);
+
+    String chosen(WidgetTester tester) => tester
+        .widget<SentenceFilterRow>(find.byType(SentenceFilterRow).first)
+        .category;
+
+    // 보관함을 두 번 만들면 태그 지켜보기를 다시 걸면서 앞의 것을 끊는다. 그
+    // 일은 진짜 시간이 흘러야 끝나므로 장면 사이에 흘려 준다(안 그러면 테스트가
+    // 끝난 뒤 DB를 닫다가 멈춘다).
+    Future<void> frames(WidgetTester tester) async {
+      for (var i = 0; i < 6; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    /// 보관함을 띄운다. [shown]을 끄면 아래 탭을 바꾼 것처럼 보관함 화면이
+    /// 버려지고, 켜면 새로 만들어진다.
+    Future<void> openLibrary(WidgetTester tester) async {
+      shown.value = true;
+      SharedPreferences.setMockInitialValues({...oldApp, 'libraryTab': 0});
+      await AppConfig.loadFromPrefs();
+      tester.view
+        ..physicalSize = const Size(440, 1000)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MultiProvider(
+        providers: [
+          ChangeNotifierProvider<ClipProvider>.value(value: clips),
+          ChangeNotifierProvider<TagFilterProvider>.value(value: tags),
+          ChangeNotifierProvider<ClipActivityProvider>.value(
+              value: _Activity()),
+          ChangeNotifierProvider<UserProvider>.value(value: _User()),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: ValueListenableBuilder<bool>(
+            valueListenable: shown,
+            builder: (_, on, __) =>
+                on ? const CollectionShellScreen() : const SizedBox(),
+          ),
+        ),
+      ));
+      await frames(tester);
+    }
+
+    Future<void> leaveAndComeBack(WidgetTester tester) async {
+      shown.value = false;
+      await frames(tester);
+      expect(find.byType(CollectionShellScreen), findsNothing);
+      shown.value = true;
+      await frames(tester);
+    }
+
+    testWidgets('보관함을 떠났다 돌아와도 남는다', (tester) async {
+      await openLibrary(tester);
+      expect(chosen(tester), allSentenceTopics);
+      await tester.tap(find.widgetWithText(ChoiceChip, '여행').first);
+      await frames(tester);
+      expect(chosen(tester), '여행');
+
+      await leaveAndComeBack(tester);
+      expect(chosen(tester), '여행');
+    });
+
+    testWidgets('잊으라고 하면 전체부터다', (tester) async {
+      await openLibrary(tester);
+      await tester.tap(find.widgetWithText(ChoiceChip, '여행').first);
+      await frames(tester);
+      shown.value = false;
+      await frames(tester);
+
+      CollectionShellScreen.forgetChips();
+      shown.value = true;
+      await frames(tester);
+      expect(chosen(tester), allSentenceTopics);
+    });
   });
 }
