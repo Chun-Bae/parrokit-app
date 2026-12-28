@@ -33,10 +33,13 @@ void main() {
     expect(offenders, isEmpty, reason: offenders.join('\n'));
   });
 
-  test('클립 빈 화면이 무엇을 하면 되는지 적는다', () {
+  // 전에는 설명 글("오른쪽 위 + 단추로…")로 알렸다. 그 글은 다른 곳의 단추를
+  // 가리켰고 거기서는 두 번 눌러야 해서, 12-28부터 그 자리에 단추를 둔다.
+  test('클립 빈 화면이 무엇을 하면 되는지 단추로 알린다', () {
     final clips = File(
             'lib/features/collection/library/presentation/widgets/clip_list_view.dart')
         .readAsStringSync();
-    expect(clips, contains('description:'));
+    expect(clips, contains("'클립 추가'"));
+    expect(clips, contains('onAction: onAddClip'));
   });
 }
