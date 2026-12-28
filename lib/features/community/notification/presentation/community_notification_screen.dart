@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
-import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/features/community/notification/presentation/providers/community_notification_provider.dart';
 import 'package:parrokit/features/community/notification/presentation/sections/community_notification_list_section.dart';
 import 'package:parrokit/features/community/notification/presentation/utils/notification_text.dart';
@@ -159,11 +158,8 @@ class _CommunityNotificationScreenState
       ),
     );
     if (confirmed != true) return;
-    // 지운 결과를 돌려받아 쓴다. 전에는 errorMessage가 비었는지로 짐작해서,
-    // 앞서 다른 일로 난 오류가 남아 있으면 지웠는데도 말하지 않았다(5차 397).
-    final deleted = await provider.deleteAllNotifications();
-    if (!context.mounted || !deleted) return;
-    showToast('알림을 모두 지웠어요.');
+    // 지워지면 빈 화면이, 못 지우면 화면 위의 붉은 줄이 말한다.
+    await provider.deleteAllNotifications();
   }
 }
 

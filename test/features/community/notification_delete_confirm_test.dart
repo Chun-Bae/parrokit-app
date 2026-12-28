@@ -41,7 +41,5 @@ void main() {
       expect(code, isNot(contains('삭제했습니다')), reason: path);
       expect(code, isNot(contains('삭제합니다')), reason: path);
     }
-    expect(_code(_screen), contains('알림을 모두 지웠어요.'));
-    expect(_code(_list), contains('알림을 지웠어요.'));
   });
 }

@@ -140,9 +140,6 @@ void main() {
     // 치워지지 않고 그대로 있어야 한다. 예전에는 사라졌다가 다시 그려지며 깨졌다.
     expect(find.text('알림 n1'), findsOneWidget);
     expect(tester.takeException(), isNull);
-    // 지운 것이 아니니 '지웠어요'도 띄우지 않는다. `context.mounted && deleted`를
-    // `||`로 바꿔도 통과했다(정리 잡 반복 671).
-    expect(find.text('알림을 지웠어요.'), findsNothing);
   });
 
   // 하나만 지우려면 줄을 밀어야만 했다(손님 눈 목록 32 '으2').
@@ -161,7 +158,8 @@ void main() {
     expect(repo.deleteCalls, 1);
     expect(find.text('알림 n1'), findsNothing);
     expect(find.text('알림 n2'), findsOneWidget);
-    expect(find.text('알림을 지웠어요.'), findsOneWidget);
+    // 줄이 사라진 것이 보이므로 말을 덧붙이지 않는다.
+    expect(find.byType(SnackBar), findsNothing);
   });
 
   testWidgets('지워지면 목록에서 사라진다', (tester) async {
@@ -178,7 +176,7 @@ void main() {
 
     expect(repo.deleteCalls, 1);
     expect(find.text('알림 n1'), findsNothing);
-    expect(find.text('알림을 지웠어요.'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
   });
 
   test('지운 결과를 true/false로 돌려준다', () async {

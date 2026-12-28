@@ -109,8 +109,9 @@ Future<void> _editComment(
     return;
   }
   final edited = await provider.updateComment(postId, comment.id, next);
-  if (!context.mounted) return;
-  showToast(edited ? commentEditedMessage : commentEditFailedMessage);
+  // 고친 글이 그 자리에 바로 보인다. 못 고쳤을 때만 말한다.
+  if (!context.mounted || edited) return;
+  showToast(commentEditFailedMessage);
 }
 
 /// 되돌릴 수 없으니 한 번 묻는다. 게시판만 묻고 있었다(5차 399).
@@ -122,6 +123,7 @@ Future<void> _deleteComment(
   final provider = context.read<CommunityProvider>();
   if (!await confirmDeleteComment(context) || !context.mounted) return;
   final deleted = await provider.deleteComment(postId, comment.id);
-  if (!context.mounted) return;
-  showToast(deleted ? commentDeletedMessage : deleteFailedMessage);
+  // 그 자리가 '지운 댓글이에요.'로 바뀐다. 못 지웠을 때만 말한다.
+  if (!context.mounted || deleted) return;
+  showToast(deleteFailedMessage);
 }

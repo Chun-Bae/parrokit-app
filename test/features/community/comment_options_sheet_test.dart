@@ -279,17 +279,17 @@ void main() {
 
       await tapRow(tester, '취소');
       expect(community.calls, isEmpty);
-      expect(find.text(commentDeletedMessage), findsNothing);
     });
 
-    testWidgets('지우기를 누르면 그 글의 그 댓글을 한 번 지우고 알린다', (tester) async {
+    // 그 자리가 '지운 댓글이에요.'로 바뀌므로 말을 덧붙이지 않는다.
+    testWidgets('지우기를 누르면 그 글의 그 댓글을 한 번 지운다', (tester) async {
       await openSheet(tester, _comment());
       await tapRow(tester, '지우기');
       await tester.tap(find.byKey(const ValueKey('delete-comment-confirm-ok')));
       await tester.pumpAndSettle();
 
       expect(community.calls, ['delete p1 c1']);
-      expect(find.text(commentDeletedMessage), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
     });
 
     testWidgets('못 지웠으면 지웠다고 하지 않는다', (tester) async {
@@ -300,7 +300,6 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(deleteFailedMessage), findsOneWidget);
-      expect(find.text(commentDeletedMessage), findsNothing);
     });
   });
 
@@ -313,7 +312,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('지금 글을 채워서 열고, 고친 글을 그 댓글에 적고 알린다', (tester) async {
+    testWidgets('지금 글을 채워서 열고, 고친 글을 그 댓글에 적는다', (tester) async {
       await openSheet(tester, _comment());
       await tapRow(tester, '고치기');
       expect(find.text('댓글 고치기'), findsOneWidget);
@@ -322,7 +321,7 @@ void main() {
       await editTo(tester, '  고친 글  ');
 
       expect(community.calls, ['update p1 c1 "고친 글"']);
-      expect(find.text(commentEditedMessage), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
     });
 
     testWidgets('답글이면 답글이라고 부른다', (tester) async {
@@ -336,7 +335,6 @@ void main() {
       await tapRow(tester, '고치기');
       await tapRow(tester, '취소');
       expect(community.calls, isEmpty);
-      expect(find.text(commentEditedMessage), findsNothing);
     });
 
     testWidgets('못 고쳤으면 고쳤다고 하지 않는다', (tester) async {
@@ -346,7 +344,6 @@ void main() {
       await editTo(tester, '고친 글');
 
       expect(find.text(commentEditFailedMessage), findsOneWidget);
-      expect(find.text(commentEditedMessage), findsNothing);
     });
   });
 }

@@ -172,10 +172,11 @@ void main() {
     expect(pushed.last, AppRoutes.communityViewPathOf('question', 'post-n2'));
   });
 
-  testWidgets('밀어서 지우면 지웠다고 알린다', (tester) async {
+  testWidgets('밀어서 지우면 글로 가지 않고 줄만 사라진다', (tester) async {
     await open(tester, [_item('n1', 'board')]);
     await tester.drag(find.text('알림 n1'), const Offset(-500, 0));
     await tester.pumpAndSettle();
-    expect(find.text('알림을 지웠어요.'), findsOneWidget);
+    expect(find.text('알림 n1'), findsNothing);
+    expect(pushed, isEmpty);
   });
 }

@@ -214,7 +214,7 @@ void main() {
       expect(find.text('새 댓글 a'), findsOneWidget);
     });
 
-    testWidgets('모두 지우기를 누르면 한 번 지우고 알린다', (tester) async {
+    testWidgets('모두 지우기를 누르면 한 번 지우고, 빈 화면이 말한다', (tester) async {
       notifs.items = [_item('a'), _item('b')];
       await open(tester);
       await tapDeleteAll(tester);
@@ -223,7 +223,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(notifs.calls.where((c) => c == 'deleteAll'), hasLength(1));
-      expect(find.text('알림을 모두 지웠어요.'), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
       // 하나도 없으면 '0개' 줄은 없고 빈 화면이 말한다(12-28).
       expect(find.text('읽지 않은 알림 0개'), findsNothing);
       expect(find.text('알림이 없어요.'), findsOneWidget);
@@ -241,7 +241,6 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(notifs.calls, contains('deleteAll'));
-      expect(find.text('알림을 모두 지웠어요.'), findsNothing);
       expect(find.text('새 댓글 a'), findsOneWidget);
     });
 

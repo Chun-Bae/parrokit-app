@@ -18,9 +18,8 @@ void main() {
   });
 
   test('말투는 앱의 다른 곳과 같다', () {
-    expect(commentDeletedMessage, '댓글을 지웠어요.');
     expect(deleteFailedMessage, contains('지우지 못했어요'));
-    for (final message in [commentDeletedMessage, deleteFailedMessage]) {
+    for (final message in [commentEditFailedMessage, deleteFailedMessage]) {
       expect(message.contains('습니다'), isFalse, reason: message);
     }
   });
@@ -32,7 +31,6 @@ void main() {
     final sheet = File(
             'lib/features/community/shared/presentation/widgets/comment_options_sheet.dart')
         .readAsStringSync();
-    expect(sheet, contains('commentDeletedMessage'));
     expect(sheet, contains('deleteFailedMessage'));
   });
 
