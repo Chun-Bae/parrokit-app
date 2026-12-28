@@ -477,7 +477,8 @@ class _ClipPlayerViewState extends State<_ClipPlayerView>
                     bottomInset: inset.bottom,
                   ),
 
-                // 풀스크린 토글
+                // 풀스크린 토글. 전에는 맞은편 구석에 '전체 화면 닫기'(X)도 있었다.
+                // 둘이 같은 일을 했다(12-28).
                 Positioned(
                   right: 12 + inset.right,
                   bottom: 12 + inset.bottom,
@@ -489,25 +490,6 @@ class _ClipPlayerViewState extends State<_ClipPlayerView>
                       child: IconButton(
                         tooltip: '전체 화면 끝내기',
                         icon: const Icon(Icons.fullscreen_exit),
-                        color: Colors.white,
-                        onPressed: vm.toggleFullscreen,
-                      ),
-                    ),
-                  ),
-                ),
-
-                // 닫기 버튼
-                Positioned(
-                  right: 12 + inset.right,
-                  top: 12 + inset.top,
-                  child: AnimatedOpacity(
-                    opacity: vm.overlayVisible ? 1.0 : 0.0,
-                    duration: const Duration(milliseconds: 250),
-                    child: IgnorePointer(
-                      ignoring: !vm.overlayVisible,
-                      child: IconButton(
-                        tooltip: '전체 화면 닫기',
-                        icon: const Icon(Icons.close),
                         color: Colors.white,
                         onPressed: vm.toggleFullscreen,
                       ),
