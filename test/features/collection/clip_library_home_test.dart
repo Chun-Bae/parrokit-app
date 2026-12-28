@@ -672,7 +672,11 @@ void main() {
 
     testWidgets('최근 본 클립은 맨 위에만 줄로 나오고 누르면 그 클립이 열린다', (tester) async {
       activity.recent6 = [(tokyoClipId + 100, null, '어제 본 것', null)];
-      await open(tester);
+      await open(tester, more: () async {
+        for (var i = 0; i < 3; i++) {
+          await addClip('더한 것 $i');
+        }
+      });
 
       expect(find.text(recentClipsTitle), findsOneWidget);
       expect(find.text('어제 본 것'), findsOneWidget);
@@ -685,6 +689,20 @@ void main() {
       await tester.tap(find.text('어제 본 것'));
       await tester.pumpAndSettle();
       expect(find.text('재생 ${tokyoClipId + 100}'), findsOneWidget);
+    });
+
+    // 클립이 몇 개뿐이면 그 줄과 '모든 클립'이 같은 클립을 두 번 보여 줬다
+    // (12-29 아이폰, 클립 3개).
+    testWidgets('클립이 여섯 개까지면 최근 본 클립 줄을 그리지 않는다', (tester) async {
+      activity.recent6 = [(1, null, '어제 본 것', null)];
+      await open(tester, more: () async {
+        await addClip('더한 것 0');
+        await addClip('더한 것 1');
+      });
+
+      expect(find.text('$recentClipsMax개'), findsOneWidget);
+      expect(find.text(recentClipsTitle), findsNothing);
+      expect(find.text('어제 본 것'), findsNothing);
     });
 
     testWidgets('폴더의 클립 추가는 그 폴더 길을 실어 만들기 화면으로 간다', (tester) async {

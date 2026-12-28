@@ -17,6 +17,7 @@ import 'dart:async';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 
+import 'package:parrokit/core/content/recent_clips_label.dart';
 import 'package:parrokit/data/local/app_database.dart';
 import 'package:parrokit/core/domain/collection_clip/data/constants/clip_storage_constants.dart';
 import 'package:parrokit/core/domain/collection_clip/domain/repositories/clip_repository.dart';
@@ -209,7 +210,7 @@ ORDER BY rc.last_seq DESC;
       final result = <(int, Uint8List?, String?, String?)>[];
 
       for (final row in rows) {
-        if (result.length == 6) break;
+        if (result.length == recentClipsMax) break;
         final clipId = (row.data['clipId'] as int?) ?? 0;
         final clipTitle = row.data['clipTitle'] as String?;
         final collectionName = row.data['collectionName'] as String?;

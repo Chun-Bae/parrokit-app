@@ -553,7 +553,8 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
                     suffix: '개')),
           ),
       ] else ...[
-        if (recents.isNotEmpty) ...[
+        if (showsRecentClips(
+            recents: recents.length, clips: _clips.length)) ...[
           SliverToBoxAdapter(child: _sectionTitle(context, recentClipsTitle)),
           SliverToBoxAdapter(child: _recentRow(context, recents)),
         ],
