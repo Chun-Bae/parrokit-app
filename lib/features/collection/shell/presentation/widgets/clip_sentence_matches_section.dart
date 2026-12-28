@@ -152,14 +152,30 @@ class _ClipSentenceMatchesSectionState
 ///
 /// [onBack]은 그 클립을 보고 돌아왔을 때 부른다. 전에는 뒤로 누르면 보던 창이
 /// 사라져 있어, 찾은 클립이 여럿이면 문장을 다시 열고 다시 찾아야 했다(12-28).
+///
+/// 검색 창 위에서 연 상세라면 [reopenSearchAfterClip]이 채워져 있다. 그러면 검색
+/// 창부터 다시 띄우고 그 위에 [onBack]으로 상세를 띄운다.
 void openClipLineFromSheet(BuildContext context, ClipSegmentRef line,
     {VoidCallback? onBack}) {
   final router = GoRouter.of(context);
+  // 아래에서 창을 닫으면 비워지므로 먼저 집어 둔다.
+  final search = reopenSearchAfterClip;
   Navigator.of(context).popUntil((route) => route is! PopupRoute);
   final closed =
       router.push(AppRoutes.clipsPlayPathOf(line.clipId, segment: line.line));
-  if (onBack != null) unawaited(closed.then((_) => onBack()));
+  if (onBack == null) return;
+  unawaited(closed.then((_) {
+    search?.call();
+    onBack();
+  }));
 }
+
+/// 지금 떠 있는 보관함 검색 창을 같은 낱말로 다시 띄우는 일. 검색 창이 떠 있는
+/// 동안에만 채워져 있다.
+///
+/// 검색에서 문장이나 단어를 열고 거기서 클립을 보러 가면 창이 다 닫힌다. 전에는
+/// 돌아왔을 때 상세만 다시 뜨고 밑의 검색은 사라져 있었다(12-28).
+VoidCallback? reopenSearchAfterClip;
 
 class _ClipMatchTile extends StatelessWidget {
   const _ClipMatchTile({required this.match, this.onBack});

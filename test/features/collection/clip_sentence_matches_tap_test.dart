@@ -187,6 +187,53 @@ void main() {
     expect(backs, 1);
   });
 
+  // 검색 위에서 연 상세가 클립을 보러 가면 창이 다 닫힌다. 전에는 돌아왔을 때
+  // 상세만 다시 뜨고 밑의 검색은 사라져 있었다(12-28).
+  testWidgets('검색 위에서 열었으면 돌아올 때 검색부터 다시 띄운다', (tester) async {
+    final order = <String>[];
+    reopenSearchAfterClip = () => order.add('검색');
+    addTearDown(() => reopenSearchAfterClip = null);
+    final router = GoRouter(routes: [
+      GoRoute(
+        path: '/',
+        builder: (_, __) => Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showModalBottomSheet<void>(
+                context: context,
+                builder: (_) => ClipSentenceMatchesSection(
+                    sentence: 'hello there',
+                    onBackFromClip: () => order.add('상세'),
+                    finder: ClipSentenceFinder(_Source([
+                      [_hello]
+                    ]))),
+              ),
+              child: const Text('상세'),
+            ),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/clips/play',
+        builder: (_, __) => const Scaffold(body: Text('플레이어')),
+      ),
+    ]);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.tap(find.text('상세'));
+    await tester.pumpAndSettle();
+    await search(tester);
+    await tester.tap(find.text('Hello there!'));
+    await tester.pumpAndSettle();
+    // 검색 창이 닫히며 비워져도, 누를 때 집어 둔 것을 쓴다.
+    reopenSearchAfterClip = null;
+    expect(order, isEmpty);
+
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(order, ['검색', '상세']);
+  });
+
   testWidgets('다시 띄울 때는 누르지 않아도 찾아 보인다', (tester) async {
     final source = _Source([
       [_hello]

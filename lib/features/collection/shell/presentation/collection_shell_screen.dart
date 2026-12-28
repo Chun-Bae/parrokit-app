@@ -20,6 +20,8 @@ import 'package:parrokit/features/home/dashboard/presentation/add_sentence_scree
 import 'package:parrokit/features/collection/library/presentation/providers/tag_filter_provider.dart';
 
 import 'library_search.dart';
+import 'package:parrokit/features/collection/shell/presentation/widgets/clip_sentence_matches_section.dart'
+    show reopenSearchAfterClip;
 import 'widgets/sentence_collection_preview.dart';
 import 'widgets/word_collection_preview.dart';
 import 'package:parrokit/core/shared/widgets/app_segmented_tabs.dart';
@@ -330,6 +332,13 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
     final accountId = context.read<UserProvider?>()?.currentUser?.id ?? 'guest';
     // 클립을 보고 돌아오면 같은 낱말·종류로 다시 띄운다.
     final kept = memory ?? LibrarySearchMemory();
+    // 검색 위에서 연 문장·단어 상세가 클립을 보러 갈 때도 검색부터 다시 뜬다.
+    void reopen() {
+      if (!mounted || !context.mounted) return;
+      unawaited(_showSearchSheet(context, memory: kept));
+    }
+
+    reopenSearchAfterClip = reopen;
     // 예전엔 입력칸만 있고 아무것도 찾지 않았다. 이제 내 문장·단어와 클립
     // 제목·자막에서 찾는다(5차).
     await showAppSheet<void>(
@@ -372,6 +381,7 @@ class _CollectionShellScreenState extends State<CollectionShellScreen>
         ),
       ),
     );
+    if (reopenSearchAfterClip == reopen) reopenSearchAfterClip = null;
   }
 
   /// 문장 탭의 + 버튼과 같은 문장 추가 화면을 연다.
