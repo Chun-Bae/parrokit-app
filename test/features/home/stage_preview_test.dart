@@ -1135,7 +1135,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     // 문장 추가 화면이 아니라 문장 설정이 열린다.
     expect(find.byKey(const ValueKey('sentence-language')), findsNothing);
-    expect(find.text('앵무새가 말할 문장'), findsOneWidget);
+    expect(find.textContaining('앵무새가 말할 문장 0 / '), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -1155,7 +1155,7 @@ void main() {
     // 켜는 창이 열린다. 하나도 안 켜고 닫으면 그대로다('츠3').
     await tapTooltip(tester, '따라 말하기 모드 켜기');
     await tester.pumpAndSettle();
-    expect(find.text('앵무새가 말할 문장'), findsOneWidget);
+    expect(find.textContaining('앵무새가 말할 문장 0 / '), findsOneWidget);
     await tester.binding.handlePopRoute();
     await finishPhrase(tester);
     expect(find.byType(SpeechPracticeView), findsNothing);
@@ -1312,8 +1312,8 @@ void main() {
 
   test('문장 설정 창은 무엇의 수인지 적는다', () {
     // 숫자만 '50 / 50'이라 무엇을 세는지 알 수 없었다(5차 UX 점검).
-    expect(routineCountLabel(on: 3, total: 5), '켠 문장 3 / 5');
-    expect(routineCountLabel(on: 5, total: 5), '5개 모두 켜짐');
-    expect(routineCountLabel(on: 0, total: 0), '켠 문장 0 / 0');
+    expect(routineCountLabel(on: 3, total: 5), '앵무새가 말할 문장 3 / 5');
+    expect(routineCountLabel(on: 5, total: 5), '앵무새가 말할 문장 5개');
+    expect(routineCountLabel(on: 0, total: 0), '앵무새가 말할 문장 0개');
   });
 }

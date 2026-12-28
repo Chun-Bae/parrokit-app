@@ -16,7 +16,7 @@ import 'package:parrokit/core/shared/widgets/sheet_search_layout.dart';
 /// ▶를 누르면 그 문장의 id를 돌려주며 닫힌다. 전에는 켜고 끄는 '문장 설정'과
 /// 건너뛰는 '목록'이 따로였다(군더더기 덜기, 12-28).
 ///
-/// 문장이 많으면 찾기, '켠 문장만', 한꺼번에 켜고 끄기가 붙는다. 전에는 체크뿐이라
+/// 문장이 많으면 찾기, '켠 문장' 칩, 한꺼번에 켜고 끄기가 붙는다. 전에는 체크뿐이라
 /// 358개 가운데 셋만 말하게 하려면 355번 눌러야 했다(손님 눈 목록 42 '어3', 12-27).
 /// 주제를 붙인 문장이 있으면 '여행만 켜기'로 그 주제만 말하게 한다(44 '노3').
 class PhraseSettingsDialog extends StatefulWidget {
@@ -59,7 +59,7 @@ class _PhraseSettingsDialogState extends State<PhraseSettingsDialog> {
   final query = TextEditingController();
   final scroll = ScrollController();
 
-  /// '켠 문장만'을 눌렀을 때 켜져 있던 것. 여기서 끈 문장도 목록에 남아 있어야
+  /// '켠 문장' 칩을 눌렀을 때 켜져 있던 것. 여기서 끈 문장도 목록에 남아 있어야
   /// 잘못 끈 것을 바로 되켤 수 있다.
   Set<String>? onlyOn;
 
@@ -179,16 +179,25 @@ class _PhraseSettingsDialogState extends State<PhraseSettingsDialog> {
 
     Widget bulkButton(bool value) {
       final next = {
-        for (final s in shown)
+        for (final s in narrowed ? shown : all)
           if (isOn(s) != value) s.id: value
       };
       return TextButton(
         key: ValueKey('routine-all-${value ? 'on' : 'off'}'),
+        style: _toolStyle,
         onPressed: next.isEmpty ? null : () => setMany(next),
         child: Text(
             '${narrowed ? '${shown.length}개' : '모두'} ${value ? '켜기' : '끄기'}'),
       );
     }
+
+    Widget undoButton(Map<String, bool> last) => TextButton.icon(
+          key: const ValueKey('routine-undo'),
+          style: _toolStyle,
+          onPressed: () => setMany(last, undoable: false),
+          icon: const Icon(Icons.undo_rounded, size: 18),
+          label: const Text('되돌리기'),
+        );
 
     /// 보이는 문장만 켜고 나머지는 끈다. '모두 끄기'를 먼저 누르지 않아도 된다.
     Widget onlyButton() {
@@ -199,59 +208,89 @@ class _PhraseSettingsDialogState extends State<PhraseSettingsDialog> {
       };
       return TextButton(
         key: const ValueKey('routine-just-these'),
+        style: _toolStyle,
         onPressed: next.isEmpty ? null : () => setMany(next),
         child: Text('${found == null ? topic : '${shown.length}개'}만 켜기'),
       );
     }
 
+    // 몇 개를 말하는지와 모두 켜고 끄기. 전에는 '앵무새가 말할 문장'과 '50개 모두
+    // 켜짐'이 한 줄, 흐려진 단추까지 셋이 또 한 줄이라 문장이 창 가운데쯤에서
+    // 시작했다. 지금 할 수 있는 것만 둔다(12-29).
+    // 칩을 누르면 단추가 없어지는데, 줄이 낮아지면 칩이 손 밑에서 위로 튄다.
+    final summary = ConstrainedBox(
+      constraints: BoxConstraints(
+          minWidth: double.infinity,
+          minHeight: many ? kMinInteractiveDimension : 0),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        runAlignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(routineCountLabel(on: onCount, total: all.length),
+              key: const ValueKey('routine-count'),
+              style: context.texts.bodyMedium.copyWith(color: palette.muted)),
+          if (many && !narrowed)
+            Wrap(children: [
+              // 다 켜져 있던 것을 다 껐으면 '모두 켜기'가 곧 되돌리기다.
+              if (lastBulk case final last? when last.length < all.length)
+                undoButton(last),
+              if (onCount < all.length) bulkButton(true),
+              if (onCount > 0) bulkButton(false),
+            ]),
+        ],
+      ),
+    );
     // 좁으면 옆으로 민다. 두세 줄로 쌓으면 작은 폰에서 문장이 안 보인다.
     final tools = SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(children: [
-        if (lastBulk case final last?)
-          TextButton.icon(
-            key: const ValueKey('routine-undo'),
-            onPressed: () => setMany(last, undoable: false),
-            icon: const Icon(Icons.undo_rounded, size: 18),
-            label: const Text('되돌리기'),
-          ),
-        if (!narrowed || onlyOn != null)
-          FilterChip(
-            key: const ValueKey('routine-only-on'),
-            label: const Text('켠 문장만'),
-            selected: onlyOn != null,
-            onSelected:
-                onlyOn == null && (onCount == 0 || onCount == all.length)
-                    ? null
-                    : (value) => changeList(() => onlyOn = value
-                        ? {
-                            for (final s in all)
-                              if (isOn(s)) s.id
-                          }
-                        : null),
-          ),
-        if (narrowed && onlyOn == null) onlyButton(),
+        if (lastBulk case final last?) undoButton(last),
+        onlyButton(),
         bulkButton(true),
         bulkButton(false),
       ]),
     );
-    final topicRow = SingleChildScrollView(
+    // 다 켜졌거나 다 꺼졌으면 '켠 문장'으로 거를 것이 없다.
+    final canPickOn =
+        many && (onlyOn != null || (onCount > 0 && onCount < all.length));
+    Widget chip(String name, Key key,
+            {required bool selected, required VoidCallback pick}) =>
+        ChoiceChip(
+          key: key,
+          label: Text(name),
+          labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+          selected: selected,
+          showCheckmark: false,
+          visualDensity: VisualDensity.compact,
+          onSelected: (_) => changeList(pick),
+        );
+    final chips = SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(spacing: 6, children: [
-        for (final name in [allSentenceTopics, ...topics])
-          ChoiceChip(
-            key: ValueKey('routine-topic-$name'),
-            label: Text(name),
-            labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-            selected: (topic ?? allSentenceTopics) == name,
-            showCheckmark: false,
-            visualDensity: VisualDensity.compact,
-            onSelected: (_) => changeList(
-                () => topic = name == allSentenceTopics ? null : name),
-          ),
+        chip(allSentenceTopics,
+            const ValueKey('routine-topic-$allSentenceTopics'),
+            selected: topic == null && onlyOn == null,
+            pick: () => topic = onlyOn = null),
+        if (canPickOn)
+          chip('켠 문장', const ValueKey('routine-only-on'),
+              selected: onlyOn != null, pick: () {
+            topic = null;
+            onlyOn = {
+              for (final s in all)
+                if (isOn(s)) s.id
+            };
+          }),
+        for (final name in topics)
+          chip(name, ValueKey('routine-topic-$name'), selected: topic == name,
+              pick: () {
+            topic = name;
+            onlyOn = null;
+          }),
       ]),
     );
-    final showTools = many && (shown.isNotEmpty || found == null);
+    final showChips = canPickOn || topics.isNotEmpty;
+    final showTools = many && narrowed && shown.isNotEmpty;
 
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
@@ -297,22 +336,14 @@ class _PhraseSettingsDialogState extends State<PhraseSettingsDialog> {
                   ),
                 ),
               // 눕힌 폰은 오른쪽이 낮다. 문장만 보인다.
-              if (sideBySide && topics.isNotEmpty) topicRow,
+              if (sideBySide) summary,
+              if (sideBySide && showChips) chips,
               if (sideBySide && showTools) tools,
             ]),
             results: Column(children: [
-              if (!typing) ...[
-                Row(children: [
-                  Expanded(
-                      child: Text('앵무새가 말할 문장',
-                          style: context.texts.bodyLarge
-                              .copyWith(color: palette.ink))),
-                  // 숫자만 '50 / 50'이라 무엇을 세는지 알 수 없었다(5차).
-                  // 홈의 '앵무새 62/63'과 같이 무엇의 수인지 적는다.
-                  Text(routineCountLabel(on: onCount, total: all.length),
-                      key: const ValueKey('routine-count'), style: muted),
-                ]),
-                const SizedBox(height: 8),
+              if (!typing && !sideBySide) ...[
+                summary,
+                const SizedBox(height: 4),
               ],
               Expanded(
                 child: ListView.separated(
@@ -325,7 +356,7 @@ class _PhraseSettingsDialogState extends State<PhraseSettingsDialog> {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (!sideBySide && topics.isNotEmpty) topicRow,
+                          if (!sideBySide && showChips) chips,
                           if (!sideBySide && showTools) tools,
                           if (shown.isEmpty)
                             Padding(
@@ -334,9 +365,7 @@ class _PhraseSettingsDialogState extends State<PhraseSettingsDialog> {
                                 child: Text(
                                     all.isEmpty
                                         ? '아직 모은 문장이 없어요.'
-                                        : found == null
-                                            ? '켠 문장이 없어요.'
-                                            : '검색 결과가 없어요.',
+                                        : '검색 결과가 없어요.',
                                     textAlign: TextAlign.center,
                                     style: muted),
                               ),
@@ -403,6 +432,11 @@ class _PhraseSettingsDialogState extends State<PhraseSettingsDialog> {
   }
 }
 
-/// 문장 설정 창의 '켠 문장 N / 전체'. 숫자만 두면 무엇의 수인지 알 수 없다(5차).
+/// 창 위 단추 줄의 모양. 수와 한 줄에 들게 옆 여백을 줄인다.
+final ButtonStyle _toolStyle = TextButton.styleFrom(
+    padding: const EdgeInsets.symmetric(horizontal: 8),
+    minimumSize: const Size(0, 40));
+
+/// 앵무새가 몇 개를 말하는지. 숫자만 두면 무엇의 수인지 알 수 없다(5차).
 String routineCountLabel({required int on, required int total}) =>
-    on == total && total > 0 ? '$total개 모두 켜짐' : '켠 문장 $on / $total';
+    on == total ? '앵무새가 말할 문장 $total개' : '앵무새가 말할 문장 $on / $total';

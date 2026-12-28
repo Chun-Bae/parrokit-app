@@ -76,17 +76,14 @@ void main() {
       };
 
   bool canTap(WidgetTester tester, Key key) =>
-      switch (tester.widget(find.byKey(key))) {
-        final ButtonStyleButton button => button.enabled,
-        final FilterChip chip => chip.onSelected != null,
-        _ => false,
-      };
+      tester.widget<ButtonStyleButton>(find.byKey(key)).enabled;
 
   testWidgets('모두 끄고 몇 개만 켜면 그것만 남는다', (tester) async {
     await open(tester);
-    expect(count(tester), '40개 모두 켜짐');
-    expect(canTap(tester, allOn), isFalse);
-    expect(canTap(tester, only), isFalse);
+    expect(count(tester), '앵무새가 말할 문장 40개');
+    // 지금 할 수 없는 것은 흐리게 두지 않고 안 보인다(12-29).
+    expect(find.byKey(allOn), findsNothing);
+    expect(find.byKey(only), findsNothing);
 
     var redraws = 0;
     void onRevision() => redraws++;
@@ -94,25 +91,27 @@ void main() {
     addTearDown(
         () => SentenceActivityStore.revision.removeListener(onRevision));
     await tap(tester, allOff);
-    expect(count(tester), '켠 문장 0 / 40');
+    expect(count(tester), '앵무새가 말할 문장 0 / 40');
     expect(await savedOff(), hasLength(40));
     expect(redraws, 1, reason: '무대는 한 번만 다시 읽는다');
+    expect(find.byKey(allOff), findsNothing);
+    expect(find.byKey(undo), findsNothing, reason: "'모두 켜기'가 곧 되돌리기다");
 
     await tester.tap(find.text('Sentence number 2'));
     await tester.pumpAndSettle();
-    expect(count(tester), '켠 문장 1 / 40');
+    expect(count(tester), '앵무새가 말할 문장 1 / 40');
     expect((await savedOff()).contains('s2'), isFalse);
     // 마지막 하나도 끌 수 있다.
     await tester.tap(find.text('Sentence number 2'));
     await tester.pumpAndSettle();
-    expect(count(tester), '켠 문장 0 / 40');
+    expect(count(tester), '앵무새가 말할 문장 0 / 40');
   });
 
   testWidgets('한꺼번에 끈 것은 되돌릴 수 있고, 하나를 바꾸면 되돌리기가 사라진다', (tester) async {
     await open(tester, enabled: {'s1': false, 's3': false});
     await tap(tester, allOff);
     await tap(tester, undo);
-    expect(count(tester), '켠 문장 38 / 40', reason: '골라 둔 대로 돌아온다');
+    expect(count(tester), '앵무새가 말할 문장 38 / 40', reason: '골라 둔 대로 돌아온다');
     expect(await savedOff(), isNot(contains('s2')));
     expect(find.byKey(undo), findsNothing);
 
@@ -131,7 +130,7 @@ void main() {
     expect(find.text('4개 켜기'), findsOneWidget);
     expect(find.textContaining('Sentence'), findsNothing);
     await tap(tester, allOn);
-    expect(count(tester), '켠 문장 4 / 40');
+    expect(count(tester), '앵무새가 말할 문장 4 / 40');
 
     // 뜻으로도 찾는다. 없으면 없다고 한다.
     await tester.enterText(find.byKey(search), '뜻 7');
@@ -173,7 +172,7 @@ void main() {
       addTearDown(
           () => SentenceActivityStore.revision.removeListener(onRevision));
       await tap(tester, justThese);
-      expect(count(tester), '켠 문장 5 / 40');
+      expect(count(tester), '앵무새가 말할 문장 5 / 40');
       expect(await savedOff(), {for (var i = 6; i <= 40; i++) 's$i'});
       expect(redraws, 1, reason: '켜고 끄는 것을 한 번에 적는다');
       expect(canTap(tester, justThese), isFalse);
@@ -190,18 +189,22 @@ void main() {
       expect(find.text('Coffee number 10'), findsOneWidget);
       expect(find.text('Sentence number 11'), findsNothing);
       await tap(tester, justThese);
-      expect(count(tester), '켠 문장 1 / 40');
+      expect(count(tester), '앵무새가 말할 문장 1 / 40');
     });
 
-    testWidgets('켠 문장이 없는 주제를 골라도 돌아갈 길이 남는다', (tester) async {
+    // 전에는 '켠 문장만'과 주제를 겹쳐 고를 수 있어 빈 목록이 나왔다(12-29).
+    testWidgets("'켠 문장'과 주제는 하나만 골라진다", (tester) async {
       await open(tester,
           enabled: {for (var i = 1; i <= 5; i++) 's$i': false},
           topicOf: topicOf);
       await tap(tester, only);
+      expect(find.text('Sentence number 1'), findsNothing);
       await tap(tester, topic('여행'));
-      expect(find.text('켠 문장이 없어요.'), findsOneWidget);
+      expect(find.text('Sentence number 1'), findsOneWidget);
+      expect(find.text('Sentence number 6'), findsNothing);
+      expect(tester.widget<ChoiceChip>(find.byKey(only)).selected, isFalse);
       await tap(tester, topic('전체'));
-      expect(find.byType(CheckboxListTile), findsWidgets);
+      expect(find.text('Sentence number 1'), findsOneWidget);
     });
 
     testWidgets('주제가 다 같거나 문장이 적으면 주제 줄이 없다', (tester) async {
@@ -226,7 +229,7 @@ void main() {
     }
   });
 
-  testWidgets("'켠 문장만'에서 끈 문장은 바로 되켤 수 있게 남는다", (tester) async {
+  testWidgets("'켠 문장'에서 끈 문장은 바로 되켤 수 있게 남는다", (tester) async {
     await open(tester, enabled: {
       for (var i = 1; i <= 40; i++) 's$i': i == 12 || i == 33,
     });
@@ -235,10 +238,49 @@ void main() {
     await tester.tap(find.text('Sentence number 33'));
     await tester.pumpAndSettle();
     expect(find.text('Sentence number 33'), findsOneWidget);
-    expect(count(tester), '켠 문장 1 / 40');
-    await tap(tester, only);
+    expect(count(tester), '앵무새가 말할 문장 1 / 40');
+    // 칩을 다시 누르면 지금 켜진 것만 다시 거른다.
     await tap(tester, only);
     expect(find.byType(CheckboxListTile), findsOneWidget);
+  });
+
+  // 전에는 문장 위에 제목·검색·이름과 수·칩·단추 다섯 줄이 있었다(12-29).
+  testWidgets('수와 모두 끄기가 한 줄에 있고, 고를 칩이 없으면 바로 아래가 문장이다', (tester) async {
+    await open(tester, size: const Size(440, 956));
+    final label = tester.getRect(find.byKey(const ValueKey('routine-count')));
+    final button = tester.getRect(find.byKey(allOff));
+    expect(button.left, greaterThan(label.right));
+    expect(button.center.dy, closeTo(label.center.dy, 2));
+    expect(tester.getRect(find.byType(CheckboxListTile).first).top,
+        lessThan(button.bottom + 24));
+  });
+
+  testWidgets('칩을 눌러도 칩 줄이 제자리에 있다', (tester) async {
+    await open(tester, size: const Size(440, 956), liked: {'s2'});
+    final chip = find.byKey(const ValueKey('routine-topic-좋아요'));
+    final before = tester.getRect(chip);
+    await tester.tap(chip);
+    await tester.pumpAndSettle();
+    expect(find.text('좋아요만 켜기'), findsOneWidget);
+    expect(tester.getRect(chip).top, before.top);
+  });
+
+  // 찾은 것을 켠 뒤 검색을 지우면 '되돌리기·모두 켜기·모두 끄기'가 다 나온다.
+  testWidgets('작은 폰·큰 글자에서 단추 셋이 넘치지 않는다', (tester) async {
+    await open(tester,
+        size: const Size(320, 568),
+        textScale: 1.5,
+        enabled: {for (var i = 1; i <= 40; i++) 's$i': i < 5});
+    await tester.enterText(find.byKey(search), 'coffee');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(allOn).hitTestable());
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(search), '');
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    for (final key in [undo, allOn, allOff]) {
+      expect(find.byKey(key).hitTestable(), findsOneWidget);
+    }
   });
 
   // 켜고 끄는 '문장 설정'과 건너뛰는 '목록'이 한 창이 됐다(군더더기 덜기, 12-28).
