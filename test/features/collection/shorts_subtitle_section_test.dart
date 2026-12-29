@@ -57,6 +57,21 @@ void main() {
     expect(lines(tester), ['Hello', '헬로']);
   });
 
+  // 아이패드에서 자막이 폰 크기 그대로라 작았다(12-29).
+  testWidgets('아이패드에서는 화면 폭을 따라 커진다', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    Future<double> size(Size screen) async {
+      tester.view.physicalSize = screen;
+      await pump(tester, _seg());
+      return tester.widget<Text>(find.text('Hello')).style!.fontSize!;
+    }
+
+    expect(await size(const Size(440, 956)), 18);
+    expect(await size(const Size(956, 440)), 18);
+    expect(await size(const Size(820, 1180)), closeTo(18 * 820 / 600, .01));
+  });
+
   testWidgets('자막을 끄면 칸 전체가 없다', (tester) async {
     await pump(tester, _seg(), show: false);
     expect(find.byType(Text), findsNothing);

@@ -33,6 +33,8 @@ class ShortsPageSubtitleSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!showSubtitle) return const SizedBox.shrink();
+    final screen = MediaQuery.sizeOf(context);
+    final scale = subtitleScale(screen: screen, width: screen.width);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -42,7 +44,7 @@ class ShortsPageSubtitleSection extends StatelessWidget {
         Text(
           segment.original,
           textAlign: TextAlign.center,
-          style: _originalStyle,
+          style: _originalStyle.apply(fontSizeFactor: scale),
         ),
 
         // 발음 (옵션)
@@ -52,7 +54,7 @@ class ShortsPageSubtitleSection extends StatelessWidget {
             child: Text(
               segment.pron,
               textAlign: TextAlign.center,
-              style: _pronStyle,
+              style: _pronStyle.apply(fontSizeFactor: scale),
             ),
           ),
 
@@ -63,7 +65,7 @@ class ShortsPageSubtitleSection extends StatelessWidget {
             child: Text(
               segment.trans,
               textAlign: TextAlign.center,
-              style: _transStyle,
+              style: _transStyle.apply(fontSizeFactor: scale),
             ),
           ),
       ],
