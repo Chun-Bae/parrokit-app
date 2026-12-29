@@ -40,6 +40,7 @@ void main() {
     WidgetTester tester, {
     List<MyWord>? words,
     Map<String, WordReview> reviews = const {},
+    VoidCallback? onAddWord,
   }) async {
     final picked = <WordGameStart?>[];
     await tester.pumpWidget(MaterialApp(
@@ -48,7 +49,10 @@ void main() {
         body: Builder(
           builder: (context) => TextButton(
             onPressed: () async => picked.add(await openWordGamePicker(context,
-                words: words ?? _tenWords, reviews: reviews, language: '영어')),
+                words: words ?? _tenWords,
+                reviews: reviews,
+                language: '영어',
+                onAddWord: onAddWord)),
             child: const Text('열기'),
           ),
         ),
@@ -671,6 +675,39 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('단어 게임'), findsOneWidget, reason: '닫히지 않는다');
       expect(picked, isEmpty);
+    });
+
+    // 눌리는 줄이 하나도 없는 창이라, 여기서 바로 단어를 넣게 한다(12-29).
+    final addWord = find.byKey(const ValueKey('word-game-add-word'));
+
+    testWidgets("'단어 추가'는 창을 닫고 단어 추가를 연다", (tester) async {
+      var added = 0;
+      final picked = await openPicker(tester,
+          words: _tenWords.sublist(0, 9), onAddWord: () => added++);
+      await tester.tap(addWord);
+      await tester.pumpAndSettle();
+      expect(added, 1);
+      expect(find.text('단어 게임'), findsNothing);
+      expect(picked, [null]);
+    });
+
+    testWidgets("'단어 추가'는 10개가 되면 없다", (tester) async {
+      await openPicker(tester, onAddWord: () {});
+      expect(addWord, findsNothing);
+    });
+
+    testWidgets('작은 폰에서 글자를 키워도 안내와 단추가 한 줄에 들어간다', (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await openPicker(tester,
+          words: _tenWords.sublist(0, 9), onAddWord: () {});
+      expect(tester.takeException(), isNull);
+      expect(tester.getRect(locked).right,
+          lessThanOrEqualTo(tester.getRect(addWord).left));
+      expect(tester.getSize(addWord).height, greaterThanOrEqualTo(48));
     });
 
     testWidgets('잠긴 줄은 켜진 줄보다 흐리다', (tester) async {

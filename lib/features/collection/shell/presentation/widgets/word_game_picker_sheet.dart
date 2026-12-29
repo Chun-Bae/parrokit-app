@@ -302,6 +302,7 @@ Future<WordGameStart?> openWordGamePicker(
   required String language,
   String topic = '',
   bool missedOnly = false,
+  VoidCallback? onAddWord,
 }) =>
     showAppSheet<WordGameStart>(
       context: context,
@@ -311,6 +312,7 @@ Future<WordGameStart?> openWordGamePicker(
         language: language,
         topic: topic,
         missedOnly: missedOnly,
+        onAddWord: onAddWord,
       ),
     );
 
@@ -322,6 +324,7 @@ class WordGamePickerSheet extends StatefulWidget {
     required this.language,
     this.topic = '',
     this.missedOnly = false,
+    this.onAddWord,
     this.games = WordGame.values,
   });
 
@@ -334,6 +337,9 @@ class WordGamePickerSheet extends StatefulWidget {
 
   /// 처음부터 틀린 단어만 낼지. 단어 탭에서 틀린 단어를 보다가 열었을 때다.
   final bool missedOnly;
+
+  /// 단어가 모자랄 때 이 창을 닫고 단어 추가를 연다.
+  final VoidCallback? onAddWord;
   final List<WordGame> games;
 
   @override
@@ -596,11 +602,24 @@ class _WordGamePickerSheetState extends State<WordGamePickerSheet>
                 ),
               ),
           ]),
-          if (_locked) ...[
-            const SizedBox(height: 4),
-            WordGameText(wordGameLockedMessage(widget.words.length),
-                textKey: const ValueKey('word-game-locked'), style: muted),
-          ],
+          // 잠긴 동안에는 눌리는 줄이 하나도 없다. 창을 닫고 '+'를 찾게 하지
+          // 않고 여기서 바로 단어를 넣게 한다(12-29).
+          if (_locked)
+            Row(children: [
+              Expanded(
+                child: WordGameText(wordGameLockedMessage(widget.words.length),
+                    textKey: const ValueKey('word-game-locked'), style: muted),
+              ),
+              if (widget.onAddWord case final add?)
+                TextButton(
+                  key: const ValueKey('word-game-add-word'),
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    add();
+                  },
+                  child: const Text('단어 추가'),
+                ),
+            ]),
           const SizedBox(height: AppSpacing.sm),
           // 잠긴 동안에는 톱니바퀴가 없어 펼쳐질 일이 없다.
           if (_showSettings)

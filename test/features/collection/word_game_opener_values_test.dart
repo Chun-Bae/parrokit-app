@@ -310,6 +310,29 @@ void main() {
   // 단어 탭이 넘겨주는 복습 기록은 탭이 마지막으로 읽은 것이다. 앞 판을 닫고
   // 탭이 다시 읽기를 마치기 전에 게임을 또 열면 앞 판에서 적은 것이 빠져 있다
   // (2026-12-12). 들머리는 넘겨받은 것이 아니라 지금 적혀 있는 것으로 본다.
+  // 새로 온 사람은 단어가 몇 개뿐이라 게임 창에 눌리는 줄이 없다. 창을 닫고 '+'를
+  // 찾지 않고 거기서 바로 단어를 넣는다(12-29).
+  testWidgets("단어 탭: 단어가 모자라면 게임 창의 '단어 추가'가 단어 추가 창을 연다", (tester) async {
+    tester.view.physicalSize = const Size(440, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    MyWordStore.cloud = null;
+    await MyWordStore.add('guest',
+        language: '영어', word: 'apple', meaning: '사과');
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: const Scaffold(body: WordCollectionPreview()),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('word-game-picker')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('word-game-add-word')));
+    await tester.pumpAndSettle();
+    expect(find.text('단어 게임'), findsNothing);
+    expect(find.byKey(const ValueKey('add-word-language')), findsOneWidget);
+  });
+
   group('들머리는 지금 적혀 있는 복습 기록으로 본다', () {
     final many = [for (var i = 0; i < 30; i++) _word('m$i', 'many$i', '여러$i')];
     final past = DateTime.now().subtract(const Duration(days: 3));

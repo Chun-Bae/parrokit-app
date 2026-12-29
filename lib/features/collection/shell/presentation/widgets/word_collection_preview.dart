@@ -452,7 +452,8 @@ class _WordCollectionPreviewState extends State<WordCollectionPreview>
                                   reviews: reviews,
                                   language: language,
                                   topic: _topic,
-                                  missedOnly: category == wordMissedLabel),
+                                  missedOnly: category == wordMissedLabel,
+                                  onAddWord: addWord),
                           icon: const Icon(Icons.sports_esports_outlined),
                         ),
                       IconButton(

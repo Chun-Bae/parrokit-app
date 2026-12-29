@@ -29,7 +29,8 @@ import 'package:parrokit/features/collection/shell/presentation/widgets/word_gam
 /// (2026-12-10, 사용자 요청). **여는 자리는 이 함수 하나다.**
 ///
 /// [words]는 지금 보고 있는 언어의 단어고, [topic]은 단어 탭에서 보던 주제다.
-/// [missedOnly]면 틀린 단어만 내는 것으로 연다.
+/// [missedOnly]면 틀린 단어만 내는 것으로 연다. [onAddWord]는 단어가 모자라 할 수
+/// 있는 게임이 없을 때 '단어 추가'가 여는 것이다.
 ///
 /// 틀린 단어는 오늘 복습할 것으로 당긴다(2026-12-10, 사용자 결정). 기한만
 /// 당기고 등급은 그대로 둔다(`WordReviewStore.bringForward`).
@@ -41,6 +42,7 @@ Future<void> openWordGames(
   required String language,
   String topic = '',
   bool missedOnly = false,
+  VoidCallback? onAddWord,
 }) async {
   // 복습 기록은 **지금 적혀 있는 것**으로 본다(2026-12-12). [reviews]는 단어 탭이
   // 마지막으로 읽은 것이다. 앞 판을 닫으면 탭이 다시 읽는데, 그 사이에(로그인
@@ -54,7 +56,8 @@ Future<void> openWordGames(
       reviews: latest,
       language: language,
       topic: topic,
-      missedOnly: missedOnly);
+      missedOnly: missedOnly,
+      onAddWord: onAddWord);
   if (start == null || !context.mounted) return;
   // 판을 하는 동안 적는 것들. **적을 때마다 알리지 않고 판을 닫을 때 한 번
   // 알린다**(2026-12-12): 알림이 가면 단어 탭과 홈이 단어와 기록을 전부 다시
