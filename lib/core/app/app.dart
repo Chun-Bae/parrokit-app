@@ -25,6 +25,7 @@ import 'package:parrokit/core/state/provider/user_provider.dart';
 import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
 import 'package:parrokit/core/shared/widgets/second_tap_guard.dart';
+import 'package:parrokit/core/shared/widgets/status_bar_top.dart';
 import 'package:parrokit/core/shared/widgets/storage_transfer_overlay.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/features/community/notification/presentation/providers/community_notification_provider.dart';
@@ -194,7 +195,7 @@ class _AppState extends State<App> with NewDayOnResume {
                 // 넘지 않게 묶는다(2026-12-09).
                 return MediaQuery(
                   data: appMediaData(MediaQuery.of(context), theme.textSize),
-                  child: SecondTapGuard(child: content),
+                  child: SecondTapGuard(child: StatusBarTop(child: content)),
                 );
               },
             ));
