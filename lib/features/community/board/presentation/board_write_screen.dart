@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:parrokit/core/content/typed_tags.dart';
 import 'package:parrokit/features/community/shared/presentation/widgets/named_when_filled.dart';
@@ -698,7 +699,10 @@ class _BoardWriteScreenState extends State<BoardWriteScreen> {
                     _PhotoStrip(
                       photos: [
                         for (final url in _existingImageUrls)
-                          (key: ValueKey(url), image: NetworkImage(url)),
+                          (
+                            key: ValueKey(url),
+                            image: CachedNetworkImageProvider(url)
+                          ),
                         for (final photo in _selectedImages)
                           (
                             key: ObjectKey(photo),

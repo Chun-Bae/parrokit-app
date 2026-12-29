@@ -7,6 +7,8 @@ import 'package:parrokit/features/community/shared/presentation/comment_list_scr
 import 'package:parrokit/features/community/shared/presentation/comment_submit.dart';
 import 'package:parrokit/core/shared/widgets/draft_pop_scope.dart';
 import 'package:parrokit/features/community/shared/presentation/comment_threads.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:parrokit/features/community/question/presentation/question_photo.dart';
 import 'package:flutter/material.dart';
 import 'package:parrokit/features/community/question/presentation/question_filter.dart';
 import 'package:parrokit/core/shared/widgets/currency_icon.dart';
@@ -378,22 +380,11 @@ class _QuestionViewScreenState extends State<QuestionViewScreen>
               button: true,
               label: '사진 크게 보기',
               child: GestureDetector(
-                onTap: () => openPhotos(context,
-                    [for (final url in question.imageUrls) NetworkImage(url)]),
-                child: Container(
-                  width: double.infinity,
-                  height: 250,
-                  color: colorScheme.surfaceContainerHigh,
-                  margin: const EdgeInsets.only(bottom: 12),
-                  child: Image.network(
-                    question.imageUrls.first,
-                    fit: BoxFit.cover,
-                    cacheWidth: 1080,
-                    errorBuilder: (context, error, stackTrace) => Icon(
-                        Icons.image_not_supported,
-                        color: colorScheme.onSurfaceVariant),
-                  ),
-                ),
+                onTap: () => openPhotos(context, [
+                  for (final url in question.imageUrls)
+                    CachedNetworkImageProvider(url)
+                ]),
+                child: QuestionPhoto(url: question.imageUrls.first),
               ),
             ),
           Text(

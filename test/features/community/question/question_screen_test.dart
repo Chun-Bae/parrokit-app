@@ -12,6 +12,7 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -452,20 +453,17 @@ void main() {
         ],
       ];
       await open(tester);
-      final image = tester.widget<Image>(inItem('img', find.byType(Image)));
+      // 받은 사진은 폰에 두고 다시 쓴다. 전에는 볼 때마다 다시 받았다(12-29).
+      final photo = inItem('img', find.byType(CachedNetworkImage));
+      final image = tester.widget<CachedNetworkImage>(photo);
+      expect(image.imageUrl, 'https://x/1.png');
       // 큰 사진도 칸 크기로만 펼친다(손님 눈 목록 43 '커3').
-      expect(((image.image as ResizeImage).imageProvider as NetworkImage).url,
-          'https://x/1.png');
-      expect(inItem('plain', find.byType(Image)), findsNothing);
+      expect(image.memCacheWidth, 1080);
+      expect(inItem('plain', find.byType(CachedNetworkImage)), findsNothing);
 
-      // 테스트에서는 사진 요청이 400으로 온다. 못 받으면 대신 그림을 둔다
-      // (errorBuilder가 받아서 오류로 남지 않는다).
-      await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 50)));
-      await tester.pump();
-      expect(inItem('img', find.byIcon(Icons.image_not_supported)),
-          findsOneWidget);
-      expect(tester.takeException(), isNull);
+      // 못 받으면 대신 그림을 둔다.
+      final instead = image.errorWidget!(tester.element(photo), '', '') as Icon;
+      expect(instead.icon, Icons.image_not_supported);
     });
 
     // 사진 칸은 표시(hasImage)와 주소가 둘 다 있을 때만 그린다. 둘이 어긋난

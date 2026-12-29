@@ -1,3 +1,4 @@
+import 'package:parrokit/features/community/question/presentation/question_photo.dart';
 import 'package:flutter/material.dart';
 import 'package:parrokit/features/community/shared/presentation/widgets/community_avatar.dart';
 import 'package:parrokit/core/shared/utils/refresh_after_away.dart';
@@ -249,22 +250,8 @@ class _QuestionScreenState extends State<QuestionScreen> with RefreshAfterAway {
               ),
               const SizedBox(height: 12),
 
-              // Image Placeholder
               if (question.hasImage && question.imageUrls.isNotEmpty)
-                Container(
-                  width: double.infinity,
-                  height: 250,
-                  color: colorScheme.surfaceContainerHigh,
-                  margin: const EdgeInsets.only(bottom: 12),
-                  child: Image.network(
-                    question.imageUrls.first,
-                    fit: BoxFit.cover,
-                    cacheWidth: 1080,
-                    errorBuilder: (context, error, stackTrace) => Icon(
-                        Icons.image_not_supported,
-                        color: colorScheme.onSurfaceVariant),
-                  ),
-                ),
+                QuestionPhoto(url: question.imageUrls.first),
 
               // Actions Row
               Padding(
