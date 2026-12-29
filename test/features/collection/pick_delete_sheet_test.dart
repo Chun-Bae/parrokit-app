@@ -404,6 +404,7 @@ void main() {
     await MyWordStore.add('guest',
         language: '영어', word: 'apple', meaning: '사과');
     await MyWordStore.add('guest', language: '영어', word: 'blank');
+    await MyWordStore.add('guest', language: '영어', word: 'empty');
     await tester.pumpWidget(
         const MaterialApp(home: Scaffold(body: WordCollectionPreview())));
     await tester.pumpAndSettle();
@@ -415,11 +416,25 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(key('pick-delete-all'));
     await tester.pump();
-    expect(find.text('1개 지우기'), findsOneWidget);
+    expect(find.text('2개 지우기'), findsOneWidget);
     await tester.tap(key('pick-delete-go'));
     await tester.pumpAndSettle();
     await tester.tap(key('pick-delete-ok'));
     await tester.pumpAndSettle();
     expect((await MyWordStore.load('guest')).map((w) => w.word), ['apple']);
+  });
+
+  // 하나는 밀거나 열어서 고친다. '여러 개'를 고를 것이 없다(12-29).
+  testWidgets("단어가 하나뿐이면 메뉴에 '여러 개' 줄이 없다", (tester) async {
+    await MyWordStore.add('guest',
+        language: '영어', word: 'apple', meaning: '사과');
+    await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: WordCollectionPreview())));
+    await tester.pumpAndSettle();
+    await tester.tap(key('word-manage'));
+    await tester.pumpAndSettle();
+    expect(key('word-test-maker'), findsOneWidget);
+    expect(key('word-pick-topic'), findsNothing);
+    expect(key('word-pick-delete'), findsNothing);
   });
 }

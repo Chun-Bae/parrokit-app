@@ -595,10 +595,6 @@ class _SentenceCollectionPreviewState extends State<SentenceCollectionPreview>
   /// 내 문장(가져온 문장 포함, 모든 언어)을 CSV나 엑셀(xlsx) 파일로 내보낸다.
   /// 내보낼 파일 모양을 먼저 고르게 한다(5차 344, 사용자 요청).
   Future<void> exportSentences() async {
-    if (mine.isEmpty) {
-      toast('내보낼 문장이 없어요.');
-      return;
-    }
     final xlsx = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -1177,18 +1173,21 @@ class _SentenceCollectionPreviewState extends State<SentenceCollectionPreview>
                             child: ListTile(
                                 leading: Icon(Icons.file_download_outlined),
                                 title: Text('문장 가져오기'))),
-                        const PopupMenuItem(
-                            value: 'export',
-                            child: ListTile(
-                                leading: Icon(Icons.file_upload_outlined),
-                                title: Text('문장 내보내기'))),
-                        if (mySentences.isNotEmpty)
+                        if (mine.isNotEmpty)
+                          const PopupMenuItem(
+                              value: 'export',
+                              child: ListTile(
+                                  leading: Icon(Icons.file_upload_outlined),
+                                  title: Text('문장 내보내기'))),
+                        // 하나뿐이면 '여러 개'를 고를 일이 없다. 하나는 밀거나
+                        // 열어서 고친다(12-29).
+                        if (mySentences.length > 1)
                           const PopupMenuItem(
                               value: 'pick-topic',
                               child: ListTile(
                                   leading: Icon(Icons.sell_outlined),
                                   title: Text(pickTopicLabel))),
-                        if (mySentences.isNotEmpty)
+                        if (mySentences.length > 1)
                           const PopupMenuItem(
                               value: 'pick-delete',
                               child: ListTile(

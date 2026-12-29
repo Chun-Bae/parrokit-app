@@ -1083,9 +1083,18 @@ void main() {
 
     testWidgets('거르는 중이면 거른 것만 고른다', (tester) async {
       await open(tester);
-      await tapChip(tester, '#성');
+      await tapChip(tester, '#풍경');
       await menu(tester, 'clip-pick-delete');
-      expect(find.byType(CheckboxListTile), findsOneWidget);
+      expect(find.byType(CheckboxListTile), findsNWidgets(2));
+    });
+
+    // 하나는 밀어서 지운다. '여러 개'를 고를 것이 없다(12-29).
+    testWidgets("하나뿐이면 메뉴에 '여러 개 지우기'가 없다", (tester) async {
+      await open(tester);
+      await tapChip(tester, '#성');
+      await tapKey(tester, 'clip-manage');
+      expect(find.byKey(const ValueKey('clip-pick-move')), findsOneWidget);
+      expect(find.byKey(const ValueKey('clip-pick-delete')), findsNothing);
     });
   });
 

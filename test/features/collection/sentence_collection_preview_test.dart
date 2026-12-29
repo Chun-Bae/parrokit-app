@@ -11,6 +11,7 @@ import 'package:parrokit/core/content/my_word_store.dart';
 import 'package:parrokit/core/content/sentence_activity_store.dart';
 import 'package:parrokit/core/content/sentence_share_text.dart';
 import 'package:parrokit/core/content/shared_sentence_repository.dart';
+import 'package:parrokit/features/collection/shell/presentation/widgets/pick_delete_sheet.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/sentence_collection_preview.dart';
 import 'package:parrokit/features/collection/library/presentation/widgets/swipe_action_tile.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1099,19 +1100,42 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('내 문장이 있으면 내보낼 양식을 묻고, 골라도 없다고 하지 않는다', (tester) async {
+  testWidgets('내 문장이 있으면 내보낼 양식을 묻는다', (tester) async {
     await seedSentences();
     await openExport(tester);
     expect(find.byKey(const ValueKey('export-format-dialog')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('export-csv')));
     await tester.pumpAndSettle();
-    expect(find.text('내보낼 문장이 없어요.'), findsNothing);
   });
 
-  testWidgets('내 문장이 없으면 양식을 묻지 않고 없다고 한다', (tester) async {
-    await openExport(tester);
-    expect(find.byKey(const ValueKey('export-format-dialog')), findsNothing);
-    expect(find.text('내보낼 문장이 없어요.'), findsOneWidget);
+  // 전에는 문장이 없어도 줄이 있고, 누르면 '내보낼 문장이 없어요.'라고만 했다.
+  // 하나뿐이면 '여러 개'를 고를 일도 없다(12-29).
+  testWidgets('문장이 없으면 메뉴에 가져오기만 있고, 하나면 내보내기까지 있다', (tester) async {
+    Future<void> openMenu() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(app());
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('문장 관리'));
+      await tester.pumpAndSettle();
+    }
+
+    await openMenu();
+    expect(find.text('문장 가져오기'), findsOneWidget);
+    expect(find.text('문장 내보내기'), findsNothing);
+    expect(find.text(pickTopicLabel), findsNothing);
+
+    await MySentenceStore.add('guest',
+        language: '영어', text: 'Hi.', translation: '안녕.');
+    await openMenu();
+    expect(find.text('문장 내보내기'), findsOneWidget);
+    expect(find.text(pickTopicLabel), findsNothing);
+    expect(find.text(pickDeleteLabel), findsNothing);
+
+    await MySentenceStore.add('guest',
+        language: '영어', text: 'Bye.', translation: '잘 가.');
+    await openMenu();
+    expect(find.text(pickTopicLabel), findsOneWidget);
+    expect(find.text(pickDeleteLabel), findsOneWidget);
   });
 
   testWidgets('메모는 다른 활동 기록을 지우지 않는다', (tester) async {

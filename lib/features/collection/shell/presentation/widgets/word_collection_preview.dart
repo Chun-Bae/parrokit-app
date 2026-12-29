@@ -485,8 +485,9 @@ class _WordCollectionPreviewState extends State<WordCollectionPreview>
                                 child: const ListTile(
                                     leading: Icon(Icons.assignment_outlined),
                                     title: Text('시험지 만들기'))),
-                            // 거른 것에 단어가 없으면 고를 것도 없다.
-                            if (visible.isNotEmpty) ...[
+                            // 거른 것에 단어가 하나뿐이면 '여러 개'를 고를 일이
+                            // 없다. 하나는 밀거나 열어서 고친다.
+                            if (visible.length > 1) ...[
                               PopupMenuItem(
                                   key: const ValueKey('word-pick-topic'),
                                   value: () => pickTopics(visible),

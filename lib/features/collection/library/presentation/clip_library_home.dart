@@ -832,12 +832,14 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
               child: const ListTile(
                   leading: Icon(Icons.drive_file_move_outline),
                   title: Text('폴더로 옮기기'))),
-          PopupMenuItem(
-              key: const ValueKey('clip-pick-delete'),
-              value: _pickAndDelete,
-              child: const ListTile(
-                  leading: Icon(Icons.delete_outline_rounded),
-                  title: Text(pickDeleteLabel))),
+          // 하나뿐이면 '여러 개'를 고를 일이 없다. 하나는 밀어서 지운다.
+          if (items.length > 1)
+            PopupMenuItem(
+                key: const ValueKey('clip-pick-delete'),
+                value: _pickAndDelete,
+                child: const ListTile(
+                    leading: Icon(Icons.delete_outline_rounded),
+                    title: Text(pickDeleteLabel))),
         ],
       );
 
