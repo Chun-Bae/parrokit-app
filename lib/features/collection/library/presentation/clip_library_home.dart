@@ -12,6 +12,7 @@
 
 import 'package:parrokit/features/collection/library/presentation/widgets/clip_storage_chip.dart';
 import 'package:parrokit/core/shared/widgets/sound_cover.dart';
+import 'package:parrokit/core/shared/widgets/swipe_pop_scope.dart';
 import 'package:parrokit/core/content/typed_tags.dart';
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
 import 'package:parrokit/core/shared/widgets/app_empty_state.dart';
@@ -749,7 +750,7 @@ class _ClipLibraryHomeState extends State<ClipLibraryHome>
 
     // 안드로이드 뒤로: 폴더 안이면 한 단계 위로(폴더 머리의 화살표와 같다). 전엔 폴더 안에서도
     // 홈 탭으로 가 버렸다(점검 2번, 12-20). 맨 위면 셸이 받아 홈으로 간다.
-    return PopScope(
+    return SwipePopScope(
       canPop: !widget.active || _openFolder == null,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && _openFolder != null) _enterFolder(_openFolder!.parent);

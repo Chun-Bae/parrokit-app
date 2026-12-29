@@ -28,6 +28,7 @@ import '../sections/sections.dart';
 import 'video_part_screen.dart';
 import 'package:parrokit/features/collection/clip/clip_opening.dart';
 import 'package:parrokit/features/content-studio/captioning/domain/validators/clip_validator.dart';
+import 'package:parrokit/core/shared/widgets/swipe_pop_scope.dart';
 
 /// 클립 에디터 화면.
 class CaptioningScreen extends StatelessWidget {
@@ -185,7 +186,7 @@ class _CaptioningBodyState extends State<_CaptioningBody> {
     // 뜨자마자 닫혔다(12-28).
     final insideHub = hubProvider != null;
 
-    return PopScope(
+    return SwipePopScope(
       canPop: insideHub,
       onPopInvokedWithResult: (didPop, result) async {
         if (didPop || insideHub) return;

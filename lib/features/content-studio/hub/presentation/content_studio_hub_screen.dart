@@ -11,6 +11,7 @@ import 'package:parrokit/features/content-studio/captioning/presentation/screens
 import 'package:parrokit/features/content-studio/tts/presentation/screens/tts_screen.dart';
 import 'package:parrokit/features/content-studio/tts/presentation/providers/tts_provider.dart';
 import 'package:parrokit/core/shared/widgets/hide_while_typing.dart';
+import 'package:parrokit/core/shared/widgets/swipe_pop_scope.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/core/shared/utils/undo_toast.dart';
 import 'package:parrokit/features/content-studio/video/domain/models/video_generation_models.dart';
@@ -280,7 +281,7 @@ class _ContentStudioHubScreenState extends State<ContentStudioHubScreen> {
               },
               isExpanded: _isAppBarExpanded,
             ),
-            body: PopScope(
+            body: SwipePopScope(
               canPop: false,
               onPopInvokedWithResult: (didPop, result) {
                 if (didPop) return;

@@ -184,10 +184,7 @@ GoRouter buildAppRouter({
         path: AppRoutes.storageCacheManagementPath,
         name: AppRoutes.storageCacheManagement,
         parentNavigatorKey: rootNavigatorKey,
-        pageBuilder: (context, state) => const NoTransitionPage(
-          name: AppRoutes.storageCacheManagement,
-          child: StorageCacheManagementScreen(),
-        ),
+        builder: (context, state) => const StorageCacheManagementScreen(),
       ),
 
       // ─────────────────────────────────────────────────────────────────
@@ -305,19 +302,15 @@ GoRoute get _authRoute => GoRoute(
         GoRoute(
           path: AppRoutes.signUpPath,
           name: AppRoutes.signUp,
-          pageBuilder: (context, state) => NoTransitionPage(
-            name: AppRoutes.signUp,
-            child: const SignUpScreen(),
-          ),
+          // 아이폰에서 왼쪽 가장자리를 쓸어 로그인으로 돌아갈 수 있게 보통 화면으로.
+          builder: (context, state) => const SignUpScreen(),
         ),
         GoRoute(
           path: AppRoutes.findPwPath,
           name: AppRoutes.findPw,
-          pageBuilder: (context, state) => NoTransitionPage(
-            name: AppRoutes.findPw,
-            // 이메일은 주소에 싣지 않고 따로 넘긴다.
-            child: FindPwScreen(initialEmail: state.extra as String? ?? ''),
-          ),
+          // 이메일은 주소에 싣지 않고 따로 넘긴다.
+          builder: (context, state) =>
+              FindPwScreen(initialEmail: state.extra as String? ?? ''),
         ),
       ],
     );

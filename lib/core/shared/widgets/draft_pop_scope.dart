@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
+import 'package:parrokit/core/shared/widgets/swipe_pop_scope.dart';
 
 /// 쓰던 내용을 버리고 나갈지 묻는다. 버리면 true.
 Future<bool> confirmDiscardDraft(BuildContext context) async {
@@ -80,7 +81,7 @@ class DraftPopScope extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return PopScope(
+    return SwipePopScope(
       canPop: !hasDraft && !filling,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
