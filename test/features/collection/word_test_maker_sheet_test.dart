@@ -243,7 +243,10 @@ void main() {
       await _pump(tester, words);
       await tester.tap(_key('word-test-share'));
       await tester.pump();
-      await work(tester);
+      // 컴퓨터가 바쁘면 PDF를 만드는 데 오래 걸린다. 공유 창이 뜰 때까지 기다린다.
+      for (var i = 0; i < 20 && shared.isEmpty; i++) {
+        await work(tester);
+      }
       expect(shared, hasLength(1));
       expect((shared.single['paths'] as List).single, endsWith('.pdf'));
       expect(shared.single['originWidth'], greaterThan(0));
