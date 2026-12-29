@@ -143,6 +143,41 @@ import UserNotifications
   }
 }
 
+/// 앱 화면 전체를 담는 뷰 컨트롤러(Main.storyboard가 쓴다).
+///
+/// 아이패드(iPadOS 26부터)에서 창을 줄이면 왼쪽 위에 창 단추(점 세 개)가 앱 위에
+/// 뜬다. 우리 뒤로·닫기 단추가 바로 그 자리라, 누르면 창 단추가 커지고 한 번 더
+/// 누르면 앱이 닫혔다. 창 단추 높이만큼 위 여백을 늘려 모든 화면을 그 아래에서
+/// 시작하게 한다. 전체 화면과 아이폰에서는 0이라 달라지지 않는다.
+final class ParrokitViewController: FlutterViewController {
+  override func viewDidLayoutSubviews() {
+    super.viewDidLayoutSubviews()
+    stayBelowWindowControls()
+  }
+
+  override func viewSafeAreaInsetsDidChange() {
+    super.viewSafeAreaInsetsDidChange()
+    stayBelowWindowControls()
+  }
+
+  private func stayBelowWindowControls() {
+    guard #available(iOS 26.0, *), traitCollection.userInterfaceIdiom == .pad,
+      let window = viewIfLoaded?.window, let screen = window.windowScene?.screen
+    else { return }
+    // 전체 화면에는 창 단추가 없다. 그때도 이 값은 화면의 둥근 모서리만큼 0보다 커서,
+    // 창이 화면보다 작을 때만 쓴다.
+    let windowed =
+      window.bounds.width < screen.bounds.width - 1
+      || window.bounds.height < screen.bounds.height - 1
+    // 뷰가 아니라 창에서 잰다. 뷰의 값에는 아래에서 우리가 더한 여백이 섞인다.
+    let withControls = window.edgeInsets(for: .safeArea(cornerAdaptation: .vertical)).top
+    let extra = windowed ? max(0, withControls - window.safeAreaInsets.top) : 0
+    if abs(additionalSafeAreaInsets.top - extra) > 0.5 {
+      additionalSafeAreaInsets.top = extra
+    }
+  }
+}
+
 /// 내 목소리를 이 폰의 파일 하나에 담는다. 오디오 세션은 다트 쪽
 /// AppAudioSession이 맞춰 둔 것을 그대로 쓴다.
 final class MyVoice {
