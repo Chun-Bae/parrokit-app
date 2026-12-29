@@ -268,11 +268,10 @@ class _WordMatchSheetState extends State<WordMatchSheet> {
         // (사용자 결정 2026-12-14 - 설명 글을 늘리지 않는다).
         Flexible(
           child: LayoutBuilder(builder: (context, constraints) {
-            // 가로로 눕힌 폰은 한 줄에 넉 장씩, 판이 한 화면에 들어오게 높이를
-            // 맞춘다. 석 장씩 두면 첫 줄 반만 보여, 짝을 찾느라 위아래로 밀어야
-            // 했다(손님 눈 목록 20 '겨', 12-25).
-            final short = isShortScreen(context);
-            final columns = short ? _shortColumns : _columns;
+            // 판이 한 화면에 들어오게 카드 높이를 맞춘다. 안 그러면 짝을 찾느라
+            // 위아래로 밀어야 한다. 가로로 눕힌 폰은 한 줄에 넉 장씩 둔다(손님 눈
+            // 목록 20 '겨', 12-25). 가로로 든 아이패드도 마지막 줄이 잘렸다(12-29).
+            final columns = isShortScreen(context) ? _shortColumns : _columns;
             final rows = (cards.length / columns).ceil();
             return GridView.builder(
               key: const ValueKey('word-match-grid'),
@@ -287,7 +286,7 @@ class _WordMatchSheetState extends State<WordMatchSheet> {
                   constraints.maxWidth,
                   cardAspectRatio,
                   columns: columns,
-                  fitHeight: short && rows > 0 && constraints.hasBoundedHeight
+                  fitHeight: rows > 0 && constraints.hasBoundedHeight
                       ? (constraints.maxHeight - AppSpacing.sm * (rows - 1)) /
                           rows
                       : double.infinity,

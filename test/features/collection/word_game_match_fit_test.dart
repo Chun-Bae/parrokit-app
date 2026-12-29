@@ -626,6 +626,19 @@ void main() {
       }
     }
 
+    // 짝을 찾으려고 위아래로 밀지 않게 한다. 가로로 든 아이패드의 창과, 폰만 하게
+    // 줄인 창에서 마지막 줄이 잘렸다(12-29).
+    testWidgets('낮은 창에서도 열두 장이 다 들어온다', (tester) async {
+      for (final size in const [Size(560, 750), Size(375, 480)]) {
+        await pumpBoard(tester, size);
+        final last =
+            tester.getRect(find.byKey(const ValueKey('word-match-card-11')));
+        expect(last.bottom, lessThanOrEqualTo(size.height), reason: '$size');
+        expect(last.height, greaterThanOrEqualTo(48), reason: '$size');
+        expectNoCutLine(tester);
+      }
+    });
+
     testWidgets('짧은 글만 있으면 카드 높이는 그대로다', (tester) async {
       for (final size in const [
         Size(320, 568),
