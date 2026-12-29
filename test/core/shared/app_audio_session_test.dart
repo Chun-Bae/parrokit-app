@@ -100,6 +100,40 @@ void main() {
       expect(applied, [same(AppAudioSession.mixed)]);
     });
 
+    group('앱을 내린 뒤 이어 말할 때', () {
+      late Future<bool> Function() realActivate;
+      setUp(() => realActivate = AppAudioSession.activate);
+      tearDown(() => AppAudioSession.activate = realActivate);
+
+      test('아이폰은 혼자 내는 소리로 바꿔 재생 카드와 이어폰 단추가 오게 한다', () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        AppAudioSession.activate = () async => true;
+        await AppAudioSession.useAway();
+        expect(applied.single.avAudioSessionCategory,
+            AVAudioSessionCategory.playback);
+        expect(applied.single.avAudioSessionCategoryOptions, isNull);
+      });
+
+      test('안 된다고 하면 겹쳐서라도 낸다', () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        for (final refuse in <Future<bool> Function()>[
+          () async => false,
+          () async => throw StateError('앱을 내린 뒤라 안 된다'),
+        ]) {
+          applied.clear();
+          AppAudioSession.activate = refuse;
+          await AppAudioSession.useAway();
+          expect(applied.last, same(AppAudioSession.mixed));
+        }
+      });
+
+      test('안드로이드는 건드리지 않는다', () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        await AppAudioSession.useAway();
+        expect(applied, isEmpty);
+      });
+    });
+
     test('세션을 못 맞춰도 소리 내는 쪽은 넘어지지 않는다', () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
       AppAudioSession.apply = (_) async => throw StateError('플러그인 없음');

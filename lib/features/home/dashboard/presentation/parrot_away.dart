@@ -11,6 +11,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:parrokit/core/shared/utils/app_audio_session.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
 import 'package:parrokit/core/shared/utils/audio_bg.dart';
 import 'package:parrokit/core/shared/utils/audio_focus.dart';
@@ -67,10 +68,12 @@ class ParrotAway implements PieceFeeder {
   })  : _handlerOf = handler ?? BgAudio.instance.ensureAudioHandler,
         _folderOf = folder ?? _defaultFolder;
 
-  /// 아이폰은 아직 안 한다. 앱을 내린 뒤 음성을 파일로 만들 수 있는지, 잠금 화면에
-  /// 재생 카드가 뜨는지 폰에서 확인하지 못했다.
-  static bool get supported =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  /// 아이폰은 12-29에 열었다. 음성을 파일로 만들어 앱을 내린 채 이어 트는 것은
+  /// 시뮬레이터에서 봤고, 잠금 화면의 재생 카드는 진짜 폰에서 아직 못 봤다.
+  static bool get supported => !kIsWeb && (_ios || _android);
+
+  static bool get _android => defaultTargetPlatform == TargetPlatform.android;
+  static bool get _ios => defaultTargetPlatform == TargetPlatform.iOS;
 
   static const meaningLocale = 'ko-KR';
   static const meaningPause = Duration(milliseconds: 600);
@@ -98,6 +101,9 @@ class ParrotAway implements PieceFeeder {
   int _at = 0;
   int? _upcoming;
   bool _heard = false;
+
+  /// 지금 문장의 소리를 넘겼는지. 넘기기 전에 오는 신호는 앞 문장의 것이다.
+  bool _given = false;
   int _misses = 0;
 
   /// 문장을 넘길 때마다 는다. 늦게 끝난 앞 문장의 일을 버린다.
@@ -125,6 +131,7 @@ class ParrotAway implements PieceFeeder {
       await _stopping; // 앞의 것이 다 내려가기 전에 띄우면 같이 내려간다.
       if (_plan != plan) return;
       await AudioFocus.instance.claim();
+      await AppAudioSession.useAway();
       if (_plan != plan) return;
       final line = plan.lines[plan.index];
       _handler = handler;
@@ -172,7 +179,7 @@ class ParrotAway implements PieceFeeder {
     final turn = ++_turn;
     bool gone() => _plan != plan || _turn != turn;
     _at = index;
-    _heard = false;
+    _heard = _given = false;
     _upcoming = null;
     plan.onLine(index);
     final line = plan.lines[index];
@@ -180,6 +187,7 @@ class ParrotAway implements PieceFeeder {
     final pieces = await _piecesOf(plan, line);
     if (gone()) return;
     if (pieces != null) {
+      _given = true;
       try {
         await _handler?.playPieces(pieces,
             title: line.text, subtitle: _subtitle(line));
@@ -209,7 +217,7 @@ class ParrotAway implements PieceFeeder {
   @override
   void onPiece(int index) {
     // 문장 다음 조각(쉬는 시간)이 나기 시작했으면 문장은 끝까지 들은 것이다.
-    if (index > 0) _markHeard();
+    if (index > 0 && _given) _markHeard();
   }
 
   void _markHeard() {
@@ -290,19 +298,29 @@ class ParrotAway implements PieceFeeder {
 
   /// 문장 하나를 말할 조각들. 문장을 못 만들었으면 null.
   Future<List<AudioSource>?> _piecesOf(AwayPlan plan, AwayLine line) async {
+    final folder = _folder;
     final sentence = await _fileOf(line.text, plan.locale, plan.rate);
-    if (sentence == null) return null;
+    if (sentence == null || folder == null) return null;
     final meaning = plan.readMeaning && line.meaning.isNotEmpty
         ? await _fileOf(line.meaning, meaningLocale, normalSpeechRate)
         : null;
     return [
       AudioSource.file(sentence),
       if (meaning != null) ...[
-        SilenceAudioSource(duration: meaningPause),
+        await _quiet(folder, meaningPause),
         AudioSource.file(meaning),
       ],
-      SilenceAudioSource(duration: plan.gap),
+      await _quiet(folder, plan.gap),
     ];
+  }
+
+  /// 쉬는 시간. 아이폰 플레이어는 [SilenceAudioSource]를 몰라서 소리 없는 파일을
+  /// 만들어 튼다.
+  Future<AudioSource> _quiet(Directory folder, Duration length) async {
+    if (!_ios) return SilenceAudioSource(duration: length);
+    final file = File('${folder.path}/quiet_${length.inMilliseconds}.wav');
+    if (!await file.exists()) await file.writeAsBytes(quietWav(length));
+    return AudioSource.file(file.path);
   }
 
   /// 그 글을 읽은 파일. 만들어 둔 것이 있으면 그것을 준다.
@@ -357,10 +375,71 @@ class ParrotAway implements PieceFeeder {
       final ok =
           await making.future.timeout(_makeLimit, onTimeout: () => false);
       if (!ok || gone()) return null;
+      await closeWav(File(path));
       // 머리(44바이트)뿐이면 소리가 없다.
       return await File(path).length() > 44 ? path : null;
     } catch (_) {
       return null;
     }
+  }
+}
+
+/// 소리 없는 파일. 1초에 8000번, 한 번에 2바이트다.
+@visibleForTesting
+Uint8List quietWav(Duration length) {
+  const rate = 8000;
+  final sound = length.inMilliseconds * rate ~/ 1000 * 2;
+  final bytes = ByteData(44 + sound);
+  void name(int at, String text) {
+    for (var i = 0; i < 4; i++) {
+      bytes.setUint8(at + i, text.codeUnitAt(i));
+    }
+  }
+
+  name(0, 'RIFF');
+  bytes.setUint32(4, 36 + sound, Endian.little);
+  name(8, 'WAVE');
+  name(12, 'fmt ');
+  bytes.setUint32(16, 16, Endian.little);
+  bytes.setUint16(20, 1, Endian.little);
+  bytes.setUint16(22, 1, Endian.little);
+  bytes.setUint32(24, rate, Endian.little);
+  bytes.setUint32(28, rate * 2, Endian.little);
+  bytes.setUint16(32, 2, Endian.little);
+  bytes.setUint16(34, 16, Endian.little);
+  name(36, 'data');
+  bytes.setUint32(40, sound, Endian.little);
+  return bytes.buffer.asUint8List();
+}
+
+/// 음성 파일 머리에 소리의 길이가 0으로 적혀 있으면 진짜 길이를 적는다.
+///
+/// 아이폰의 음성 엔진은 다 만들었다고 알린 뒤에도 파일을 닫지 않아서 길이가 0으로
+/// 남는다. 그대로 틀면 소리 없이 지나간다.
+@visibleForTesting
+Future<void> closeWav(File file) async {
+  final end = await file.length();
+  final open = await file.open(mode: FileMode.append);
+  try {
+    // 묶음마다 이름 4바이트, 길이 4바이트, 그다음이 속이다.
+    for (var at = 12; at + 8 <= end;) {
+      await open.setPosition(at);
+      final head = await open.read(8);
+      final size = ByteData.sublistView(head).getUint32(4, Endian.little);
+      if (String.fromCharCodes(head, 0, 4) != 'data') {
+        at += 8 + size + size % 2;
+        continue;
+      }
+      if (size != 0) return;
+      Uint8List number(int value) =>
+          Uint8List(4)..buffer.asByteData().setUint32(0, value, Endian.little);
+      await open.setPosition(at + 4);
+      await open.writeFrom(number(end - at - 8));
+      await open.setPosition(4);
+      await open.writeFrom(number(end - 8));
+      return;
+    }
+  } finally {
+    await open.close();
   }
 }

@@ -87,6 +87,30 @@ class AppAudioSession {
     }
   }
 
+  /// 정한 세션을 켠다. 못 켜면 false이거나 던진다. 테스트에서 바꿔 끼운다.
+  @visibleForTesting
+  static Future<bool> Function() activate = _activate;
+
+  static Future<bool> _activate() async =>
+      (await AudioSession.instance).setActive(true);
+
+  /// 아이폰에서 앱을 내린 뒤에 앵무새가 말을 잇기 직전에 부른다.
+  ///
+  /// 겹쳐 내는 소리([mixed])는 잠금 화면에 재생 카드가 안 뜨고 이어폰 단추도 안
+  /// 온다. 그래서 혼자 내는 소리로 바꾼다. 앱을 이미 내린 뒤라 아이폰이 안 된다고
+  /// 하면 겹쳐서라도 낸다. 돌아와서 앵무새가 다시 말할 때 [useMixed]가 되돌린다.
+  static Future<void> useAway() async {
+    if (!_isIos) return;
+    try {
+      await apply(const AudioSessionConfiguration.speech());
+      if (await activate()) return;
+      AppLogger.w('[AppAudioSession] 앱을 내린 뒤 혼자 내는 소리로 못 바꿨어요');
+    } catch (error) {
+      AppLogger.w('[AppAudioSession] 앱을 내린 뒤 혼자 내는 소리로 못 바꿨어요: $error');
+    }
+    await useMixed();
+  }
+
   /// 안드로이드에서 영상 소리가 다른 앱의 음악과 겹쳐 날지([mixed]) 음악을 멈출지.
   ///
   /// 정해 주지 않으면 안드로이드는 영상을 트는 순간 음악을 아주 멈춘다. 음악을
