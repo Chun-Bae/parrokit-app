@@ -28,6 +28,7 @@ import 'package:file_saver/file_saver.dart';
 import 'package:flutter_file_dialog/flutter_file_dialog.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:parrokit/core/infrastructure/services/work_files.dart';
 import 'package:restart_app/restart_app.dart';
 
 import 'package:parrokit/core/content/progress_transfer.dart';
@@ -634,16 +635,7 @@ class BackupService {
   /// 원본)은 건드리지 않는다.
   Future<void> discardPickedCopy(String path) async {
     try {
-      final real = await File(path).resolveSymbolicLinks();
-      // 아이폰의 getTemporaryDirectory는 Caches라 고른 파일이 놓이는 tmp가
-      // 아니다. 둘 다 본다.
-      for (final dir in [Directory.systemTemp, await getTemporaryDirectory()]) {
-        if (!await dir.exists()) continue;
-        if (p.isWithin(await dir.resolveSymbolicLinks(), real)) {
-          await File(real).delete();
-          return;
-        }
-      }
+      if (await isTemporaryCopy(path)) await File(path).delete();
     } catch (_) {/* 못 지우면 '임시 파일 정리'가 치운다 */}
   }
 

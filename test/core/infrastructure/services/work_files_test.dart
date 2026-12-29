@@ -185,4 +185,37 @@ void main() {
     expect(fresh.existsSync(), isTrue);
     expect(staging.existsSync(), isTrue);
   });
+
+  // 아이폰의 고르기 플러그인은 사본을 `tmp`에 두고 아무도 안 치웠다. 시뮬레이터에
+  // 한 달 넘은 영상과 백업 파일이 그대로 있었다(12-29).
+  test('아이폰의 tmp에 한 달 넘게 남은 사본을 치운다. 폴더와 숨은 파일은 둔다', () async {
+    final tmp = Directory('${root.path}/ios_tmp')..createSync();
+    debugPickerDirectory = tmp;
+    addTearDown(() => debugPickerDirectory = null);
+    // 사본은 원본의 고친 때를 그대로 갖는다. 작년에 찍은 사진을 방금 골랐을 수 있다.
+    final photo = File('${tmp.path}/image_picker_1.jpg')
+      ..writeAsBytesSync([1])
+      ..setLastModifiedSync(DateTime(2025));
+    final hidden = File('${tmp.path}/.com.apple.Pasteboard.x')
+      ..writeAsBytesSync([1]);
+    final folder = Directory('${tmp.path}/MediaCache')..createSync();
+    final now = DateTime.now();
+
+    await sweepPickerCopies(now: now.add(const Duration(days: 29)));
+    expect(photo.existsSync(), isTrue);
+
+    await sweepPickerCopies(now: now.add(const Duration(days: 31)));
+    expect(photo.existsSync(), isFalse);
+    expect(hidden.existsSync(), isTrue);
+    expect(folder.existsSync(), isTrue);
+  });
+
+  test('공유하려고 만든 파일은 마지막 하나만 남는다', () async {
+    final first = await shareFile('시험_1.pdf')
+      ..writeAsBytesSync([1]);
+    final second = await shareFile('시험_2.pdf')
+      ..writeAsBytesSync([2]);
+    expect(first.existsSync(), isFalse);
+    expect(second.existsSync(), isTrue);
+  });
 }

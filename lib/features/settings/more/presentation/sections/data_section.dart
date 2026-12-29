@@ -4,7 +4,7 @@ import 'package:parrokit/core/shared/utils/user_error_message.dart';
 import 'package:parrokit/data/models/user.dart' show guestAccountId;
 
 import 'package:file_picker/file_picker.dart';
-import 'package:path_provider/path_provider.dart';
+import 'package:parrokit/core/infrastructure/services/work_files.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:parrokit/core/content/study_file_name.dart';
 // 더보기의 "데이터" 카드. 백업·복원·기기 보관 영상·임시 파일을 아이콘 네 칸으로,
@@ -231,8 +231,7 @@ class _DataSectionState extends State<DataSection> {
   Future<void> _exportStudyFile() async {
     try {
       final json = await exportStudyData(_accountId);
-      final dir = await getTemporaryDirectory();
-      final file = File('${dir.path}/${studyFileName(DateTime.now())}');
+      final file = await shareFile(studyFileName(DateTime.now()));
       await file.writeAsString(json);
       if (!mounted) return;
       await SharePlus.instance.share(ShareParams(

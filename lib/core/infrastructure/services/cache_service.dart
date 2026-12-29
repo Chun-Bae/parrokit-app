@@ -45,9 +45,10 @@ class CacheService {
   /// 캐시(임시 디렉터리) 현재 용량 계산 (bytes)
   ///
   /// iOS에서 `getTemporaryDirectory()`가 주는 곳은 `tmp`가 아니라
-  /// `Library/Caches`다(기기에서 경로를 찍어 확인, 5차 566). `tmp`에
-  /// 쌓이는 것은 `flutter run`이 넣는 디버그 산물이라 출시 빌드에는
-  /// 없다. 여기서 세고 지우는 것은 Caches뿐이다.
+  /// `Library/Caches`다(기기에서 경로를 찍어 확인, 5차 566). `tmp`에는
+  /// `flutter run`이 넣는 디버그 산물과 고르기 플러그인의 사본이 있다. 사본은
+  /// [sweepPickerCopies]가 앱을 켤 때 치운다. 여기서 세고 지우는 것은
+  /// Caches뿐이다.
   ///
   /// 한 칸이라도 못 읽으면 `list(recursive: true)`는 거기서 스트림을
   /// 끊는다. 그러면 지금까지 센 것까지 함께 버려져 0이 나왔다(5차 566).

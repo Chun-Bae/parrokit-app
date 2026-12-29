@@ -18,7 +18,6 @@ import 'package:parrokit/core/content/pinyin.dart';
 import 'package:parrokit/core/content/shared_sentence_match.dart';
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -43,7 +42,7 @@ import 'package:parrokit/core/shared/utils/pasted_line_joiner.dart';
 import 'package:parrokit/core/shared/theme/app_spacing.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:parrokit/core/shared/utils/audio_focus.dart';
-import 'package:path_provider/path_provider.dart';
+import 'package:parrokit/core/infrastructure/services/work_files.dart';
 import 'package:parrokit/core/content/sentence_import_plan.dart';
 import 'package:parrokit/core/content/sentence_transfer.dart';
 import 'package:parrokit/core/content/sentence_url_import.dart';
@@ -631,9 +630,8 @@ class _SentenceCollectionPreviewState extends State<SentenceCollectionPreview>
       return;
     }
     try {
-      final dir = await getTemporaryDirectory();
       final file =
-          File('${dir.path}/parrokit_sentences.${xlsx ? 'xlsx' : 'csv'}');
+          await shareFile('parrokit_sentences.${xlsx ? 'xlsx' : 'csv'}');
       if (xlsx) {
         await file.writeAsBytes(SentenceTransfer.exportXlsx(mine));
       } else {

@@ -1,8 +1,7 @@
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:path_provider/path_provider.dart';
+import 'package:parrokit/core/infrastructure/services/work_files.dart';
 import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -169,8 +168,7 @@ class _WordTestMakerSheetState extends State<WordTestMakerSheet> {
   }
 
   Future<void> _share(Uint8List bytes, String name) async {
-    final dir = await getTemporaryDirectory();
-    final file = File('${dir.path}/$name');
+    final file = await shareFile(name);
     await file.writeAsBytes(bytes, flush: true);
     if (!mounted) return;
     await SharePlus.instance.share(ShareParams(

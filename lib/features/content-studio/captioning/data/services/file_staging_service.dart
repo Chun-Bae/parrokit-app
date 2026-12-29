@@ -110,8 +110,7 @@ class FileStagingService {
   /// GB도 되어, 한 벌 더 베끼면 오래 걸리고 자리도 두 배로 먹는다.
   Future<String> adoptPickerCopy(String pickedPath,
       {String? suggestedName}) async {
-    final temp = (await getTemporaryDirectory()).path;
-    if (pickedPath.startsWith('$temp/') && !isInStaging(pickedPath)) {
+    if (!isInStaging(pickedPath) && await isTemporaryCopy(pickedPath)) {
       final dir = await _ensureStagingDir();
       final name = '${DateTime.now().millisecondsSinceEpoch}_${_uuid.v4()}'
           '${_guessExt(pickedPath, suggestedName)}';
@@ -138,9 +137,7 @@ class FileStagingService {
   /// 안드로이드 점검 100번, 12-21). 임시 폴더 밖(사용자 원본)과 스테이징
   /// 안은 건드리지 않는다.
   Future<void> discardPickerCopy(String pickedPath) async {
-    if (isInStaging(pickedPath)) return;
-    final temp = (await getTemporaryDirectory()).path;
-    if (!pickedPath.startsWith('$temp/')) return;
+    if (isInStaging(pickedPath) || !await isTemporaryCopy(pickedPath)) return;
     await _deleteQuietly(File(pickedPath));
   }
 

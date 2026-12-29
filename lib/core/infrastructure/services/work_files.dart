@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 /// 테스트에서 안드로이드인 척할 때 정한다. 비우면 진짜 기기를 본다.
@@ -52,4 +53,58 @@ Future<void> sweepWorkFiles(
       }
     }
   } catch (_) {/* 다음에 켤 때 다시 치운다 */}
+}
+
+/// 테스트에서 아이폰의 `tmp`인 척할 폴더.
+@visibleForTesting
+Directory? debugPickerDirectory;
+
+/// 아이폰의 고르기 플러그인이 고른 사진·영상의 사본을 두는 곳.
+///
+/// 아이폰의 [getTemporaryDirectory]는 `tmp`가 아니라 `Library/Caches`다. 거기만 보고
+/// 치워서, 클립으로 만들려고 고른 영상이 고를 때마다 한 벌씩 폰에 남았다(12-29
+/// 시뮬레이터에서 11월에 고른 영상까지 그대로 있었다). 안드로이드는 둘이 같다.
+Directory? get _pickerDirectory =>
+    debugPickerDirectory ?? (Platform.isIOS ? Directory.systemTemp : null);
+
+/// [path]가 임시 폴더에 든 사본인지. 아니면 사용자의 원본이라 지우거나 옮기면 안 된다.
+Future<bool> isTemporaryCopy(String path) async {
+  try {
+    final real = await File(path).resolveSymbolicLinks();
+    for (final dir in [await getTemporaryDirectory(), _pickerDirectory]) {
+      if (dir == null || !await dir.exists()) continue;
+      if (p.isWithin(await dir.resolveSymbolicLinks(), real)) return true;
+    }
+  } catch (_) {/* 없는 파일은 옮기거나 지울 것도 없다 */}
+  return false;
+}
+
+/// 고른 뒤 아무도 가져가지 않은 사본(글에 올린 사진, 고르고 닫은 파일)을 앱을 켤 때
+/// 치운다. 쓰다 만 글은 사진을 여기서 다시 읽으므로(`WriteDraftKeeper`) 한 달은 둔다.
+/// 고친 때가 아니라 놓인 때를 본다 - 사본은 원본의 고친 때를 그대로 갖는다.
+Future<void> sweepPickerCopies({
+  Duration ttl = const Duration(days: 30),
+  DateTime? now,
+}) async {
+  final before = (now ?? DateTime.now()).subtract(ttl);
+  try {
+    final dir = _pickerDirectory;
+    if (dir == null) return;
+    await for (final entity in dir.list(followLinks: false)) {
+      if (entity is! File || p.basename(entity.path).startsWith('.')) continue;
+      if ((await entity.stat()).changed.isBefore(before)) await entity.delete();
+    }
+  } catch (_) {/* 다음에 켤 때 다시 치운다 */}
+}
+
+/// 공유 창에 넘길 파일의 자리. 지난번에 넘긴 것은 지워서 하나만 남는다. 넘기자마자
+/// 지우지 않는 것은, 받는 앱이 나중에 읽기도 해서다.
+Future<File> shareFile(String name) async {
+  final dir =
+      Directory('${(await getTemporaryDirectory()).path}/parrokit_share');
+  try {
+    if (await dir.exists()) await dir.delete(recursive: true);
+  } catch (_) {/* 못 지워도 새 파일은 쓴다 */}
+  await dir.create(recursive: true);
+  return File('${dir.path}/$name');
 }

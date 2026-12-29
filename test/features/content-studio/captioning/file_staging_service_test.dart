@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parrokit/core/infrastructure/services/work_files.dart';
 import 'package:parrokit/features/content-studio/captioning/data/services/file_staging_service.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
@@ -91,6 +92,25 @@ void main() {
     final copied = await service.adoptPickerCopy(mine.path);
     expect(File(copied).readAsBytesSync(), [4]);
     expect(mine.existsSync(), isTrue, reason: '사람의 원본은 건드리지 않는다');
+  });
+
+  // 아이폰은 고른 영상을 `tmp`에 두는데, 임시 폴더를 물으면 `Library/Caches`를
+  // 준다. 거기만 봐서 고를 때마다 영상이 한 벌씩 남고, 옮기지 못해 베꼈다(12-29).
+  test('아이폰의 tmp에 놓인 사본도 옮겨 오거나 지운다', () async {
+    final tmp = Directory('${root.path}/ios_tmp')..createSync();
+    debugPickerDirectory = tmp;
+    addTearDown(() => debugPickerDirectory = null);
+
+    final picked = File('${tmp.path}/image_picker_1.mov')
+      ..writeAsBytesSync([1, 2, 3]);
+    final moved = await service.adoptPickerCopy(picked.path);
+    expect(File(moved).readAsBytesSync(), [1, 2, 3]);
+    expect(picked.existsSync(), isFalse);
+
+    final refused = File('${tmp.path}/image_picker_2.mov')
+      ..writeAsBytesSync([1]);
+    await service.discardPickerCopy(refused.path);
+    expect(refused.existsSync(), isFalse);
   });
 
   // 이 실패 경로에서는 고치기 전에도 videos/ 아래에 파일이 생기지 않았다.
