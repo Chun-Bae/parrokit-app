@@ -30,7 +30,10 @@ void main() {
   const locked = ['DeviceOrientation.portraitUp'];
 
   Future<GoRouter> open(WidgetTester tester,
-      {Size size = const Size(411, 914)}) async {
+      {Size size = const Size(411, 914), Size? device}) async {
+    tester.view.display.size = device ?? size;
+    tester.view.display.devicePixelRatio = 1;
+    addTearDown(tester.view.display.reset);
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -134,6 +137,12 @@ void main() {
 
   testWidgets('태블릿은 묶지 않는다', (tester) async {
     await open(tester, size: const Size(820, 1180));
+    expect(asked, isNull);
+  });
+
+  testWidgets('창을 폰 폭으로 줄인 태블릿도 묶지 않는다', (tester) async {
+    await open(tester,
+        size: const Size(375, 1140), device: const Size(820, 1180));
     expect(asked, isNull);
   });
 }

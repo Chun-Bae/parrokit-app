@@ -114,7 +114,8 @@ class _TabPortraitLockState extends State<TabPortraitLock> {
   @override
   Widget build(BuildContext context) {
     _own = ModalRoute.of(context);
-    _phone = !usesDrawnNavBar(MediaQuery.sizeOf(context));
+    // 창을 줄인 아이패드도 폰이 아니다.
+    _phone = !usesDrawnNavBar(MediaQuery.sizeOf(context)) && !onTablet(context);
     _apply();
     return widget.child;
   }

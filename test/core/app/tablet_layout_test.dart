@@ -32,13 +32,16 @@ void main() {
       // 가로로 돌려도 같다.
       expect(usesDrawnNavBar(_pad13.flipped), isTrue);
       expect(usesDrawnNavBar(_phone.flipped), isFalse);
-      // 아이패드를 분할 화면으로 좁게 띄우면 기본 탭 바로 돌아간다.
       expect(usesDrawnNavBar(const Size(375, 1376)), isFalse);
       expect(usesDrawnNavBar(const Size(600, 900)), isTrue, reason: '딱 600');
       expect(usesDrawnNavBar(const Size(599, 900)), isFalse);
     });
 
-    Future<void> pumpBar(WidgetTester tester, Size size) async {
+    /// [device]는 기기 화면 크기. 안 주면 앱이 화면을 다 쓴다.
+    Future<void> pumpBar(WidgetTester tester, Size size, {Size? device}) async {
+      tester.view.display.size = device ?? size;
+      tester.view.display.devicePixelRatio = 1;
+      addTearDown(tester.view.display.reset);
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -105,6 +108,15 @@ void main() {
     testWidgets('아이폰에서는 전처럼 기본 탭 바에 맡긴다', (tester) async {
       await pumpBar(tester, _phone);
       expect(find.byType(NativeGlassNavBar), findsOneWidget);
+    });
+
+    // 기본 탭 바는 아이패드에서 제 칸보다 위로 솟아, 창이 뜨면 그 띠만 밝게
+    // 남고 '글쓰기' 단추가 막대에 닿았다(12-29).
+    testWidgets('아이패드에서 창을 폰 폭으로 줄여도 직접 그린 바를 쓴다', (tester) async {
+      await pumpBar(tester, const Size(375, 1140), device: _pad11);
+      expect(find.byType(NativeGlassNavBar), findsNothing);
+      expect(find.byIcon(Icons.home_rounded), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     // 직접 그리는 막대(안드로이드, iOS 26 아래)는 눕힌 폰에서 화면 너비를 다
