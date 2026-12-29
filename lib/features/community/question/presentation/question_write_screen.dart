@@ -13,6 +13,7 @@
 import 'dart:async';
 import 'package:parrokit/core/shared/utils/server_clock.dart';
 import 'package:flutter/material.dart';
+import 'package:parrokit/core/shared/widgets/enter_moves_on.dart';
 import 'package:parrokit/features/community/shared/presentation/widgets/named_when_filled.dart';
 import 'package:parrokit/features/community/notification/presentation/providers/community_notification_provider.dart';
 import 'package:parrokit/features/community/shared/presentation/comment_input_text.dart';
@@ -295,29 +296,31 @@ class _QuestionWriteScreenState extends State<QuestionWriteScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       // Title Input Field (Borderless)
-                      namedWhenFilled(
-                          '제목',
-                          _titleController,
-                          TextField(
-                            controller: _titleController,
-                            maxLines: null,
-                            keyboardType: TextInputType.text,
-                            textInputAction: TextInputAction.done,
-                            inputFormatters: wrappedLineFormatters,
-                            decoration: InputDecoration(
-                              hintText: writeTitleHint,
-                              filled: true,
-                              fillColor: Colors.transparent,
-                              hintStyle: context.texts.headlineSmall
-                                  .copyWith(color: tokens.textDisabled),
-                              border: InputBorder.none,
-                              enabledBorder: InputBorder.none,
-                              focusedBorder: InputBorder.none,
-                              contentPadding: EdgeInsets.zero,
-                            ),
-                            style: context.texts.headlineSmall
-                                .copyWith(color: colorScheme.onSurface),
-                          )),
+                      EnterMovesOn(
+                          child: namedWhenFilled(
+                              '제목',
+                              _titleController,
+                              TextField(
+                                controller: _titleController,
+                                maxLines: null,
+                                keyboardType: TextInputType.text,
+                                // 자판의 '다음'으로 바로 본문에 간다.
+                                textInputAction: TextInputAction.next,
+                                inputFormatters: wrappedLineFormatters,
+                                decoration: InputDecoration(
+                                  hintText: writeTitleHint,
+                                  filled: true,
+                                  fillColor: Colors.transparent,
+                                  hintStyle: context.texts.headlineSmall
+                                      .copyWith(color: tokens.textDisabled),
+                                  border: InputBorder.none,
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
+                                  contentPadding: EdgeInsets.zero,
+                                ),
+                                style: context.texts.headlineSmall
+                                    .copyWith(color: colorScheme.onSurface),
+                              ))),
                       const SizedBox(height: 16),
 
                       // Content Input Field (Borderless)
@@ -326,6 +329,8 @@ class _QuestionWriteScreenState extends State<QuestionWriteScreen> {
                           _contentController,
                           TextField(
                             controller: _contentController,
+                            // 한 줄 높이면 그 줄을 정확히 눌러야 했다(12-29).
+                            minLines: 3,
                             maxLines: null,
                             keyboardType: TextInputType.multiline,
                             decoration: InputDecoration(

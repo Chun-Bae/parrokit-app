@@ -174,6 +174,7 @@ void main() {
           containsSemantics(isButton: true, hasTapAction: true));
 
       await tester.tap(find.text('항목 추가하기'));
+      await tester.pump(); // 자판이 더한 칸으로 옮겨 간다.
       await tester.enterText(find.byType(TextField).at(3), '사과');
       await tester.pumpAndSettle();
       expect(node('항목 2'), containsSemantics(isTextField: true, value: '사과'));

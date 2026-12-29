@@ -14,6 +14,7 @@
 import 'dart:async';
 import 'package:parrokit/core/shared/utils/server_clock.dart';
 import 'package:flutter/material.dart';
+import 'package:parrokit/core/shared/widgets/enter_moves_on.dart';
 import 'package:parrokit/features/community/shared/presentation/widgets/named_when_filled.dart';
 import 'package:parrokit/features/community/notification/presentation/providers/community_notification_provider.dart';
 import 'package:parrokit/features/community/shared/presentation/comment_input_text.dart';
@@ -53,6 +54,7 @@ class _VoteWriteScreenState extends State<VoteWriteScreen> {
     TextEditingController(),
     TextEditingController(),
   ];
+  final List<FocusNode> _optionFocus = [FocusNode(), FocusNode()];
 
   // 만료일 선택 (기본 3일)
   int _selectedExpirationDays = 3;
@@ -139,6 +141,7 @@ class _VoteWriteScreenState extends State<VoteWriteScreen> {
     newController.addListener(_updateState);
     setState(() {
       _optionControllers.add(newController);
+      _optionFocus.add(FocusNode());
     });
   }
 
@@ -221,6 +224,9 @@ class _VoteWriteScreenState extends State<VoteWriteScreen> {
     controller.dispose();
     setState(() {
       _optionControllers.removeAt(index);
+      final focus = _optionFocus.removeAt(index);
+      // 이 틀이 그려져 칸이 없어진 뒤에 놓는다.
+      WidgetsBinding.instance.addPostFrameCallback((_) => focus.dispose());
     });
   }
 
@@ -298,6 +304,9 @@ class _VoteWriteScreenState extends State<VoteWriteScreen> {
     _titleController.dispose();
     _contentController.dispose();
 
+    for (final focus in _optionFocus) {
+      focus.dispose();
+    }
     for (final controller in _optionControllers) {
       controller.removeListener(_updateState);
       controller.dispose();
@@ -391,23 +400,6 @@ class _VoteWriteScreenState extends State<VoteWriteScreen> {
               // Thin top divider
               Container(color: dividerColor, height: 1),
 
-              // 아직 못 올리면 무엇이 빠졌는지 맨 위에 적는다. 꺼진 '투표 올리기'
-              // 만 보고는 알 수 없다. 눌렀을 때 뜨는 토스트는 2.5초면 사라진다(5차).
-              if (_blockedReason case final reason?)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      reason,
-                      key: const ValueKey('vote-blocked-reason'),
-                      style: context.texts.labelMedium.copyWith(
-                          color:
-                              Theme.of(context).colorScheme.onSurfaceVariant),
-                    ),
-                  ),
-                ),
-
               Expanded(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.all(20.0),
@@ -415,31 +407,34 @@ class _VoteWriteScreenState extends State<VoteWriteScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       // Title Input Field (Borderless)
-                      namedWhenFilled(
-                          '제목',
-                          _titleController,
-                          TextField(
-                            controller: _titleController,
-                            maxLines: null,
-                            keyboardType: TextInputType.text,
-                            textInputAction: TextInputAction.done,
-                            inputFormatters: wrappedLineFormatters,
-                            decoration: InputDecoration(
-                              hintText: voteTitleHint,
-                              // 진한 회색이라 이미 적힌 글처럼 보였다(12-26). 게시판·
-                              // 질문 쓰기와 같은 색으로 둔다.
-                              hintStyle: context.texts.headlineSmall
-                                  .copyWith(color: context.tokens.textDisabled),
-                              filled: true,
-                              fillColor: Colors.transparent,
-                              border: InputBorder.none,
-                              enabledBorder: InputBorder.none,
-                              focusedBorder: InputBorder.none,
-                              contentPadding: EdgeInsets.zero,
-                            ),
-                            style: context.texts.headlineSmall
-                                .copyWith(color: colorScheme.onSurface),
-                          )),
+                      EnterMovesOn(
+                          child: namedWhenFilled(
+                              '제목',
+                              _titleController,
+                              TextField(
+                                controller: _titleController,
+                                maxLines: null,
+                                keyboardType: TextInputType.text,
+                                // 자판의 '다음'으로 바로 본문에 간다.
+                                textInputAction: TextInputAction.next,
+                                inputFormatters: wrappedLineFormatters,
+                                decoration: InputDecoration(
+                                  hintText: voteTitleHint,
+                                  // 진한 회색이라 이미 적힌 글처럼 보였다(12-26). 게시판·
+                                  // 질문 쓰기와 같은 색으로 둔다.
+                                  hintStyle: context.texts.headlineSmall
+                                      .copyWith(
+                                          color: context.tokens.textDisabled),
+                                  filled: true,
+                                  fillColor: Colors.transparent,
+                                  border: InputBorder.none,
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
+                                  contentPadding: EdgeInsets.zero,
+                                ),
+                                style: context.texts.headlineSmall
+                                    .copyWith(color: colorScheme.onSurface),
+                              ))),
                       const SizedBox(height: 16),
 
                       // Content Input Field (Borderless)
@@ -448,6 +443,8 @@ class _VoteWriteScreenState extends State<VoteWriteScreen> {
                           _contentController,
                           TextField(
                             controller: _contentController,
+                            // 한 줄 높이면 그 줄을 정확히 눌러야 했다(12-29).
+                            minLines: 2,
                             maxLines: null,
                             keyboardType: TextInputType.multiline,
                             decoration: InputDecoration(
@@ -562,35 +559,49 @@ class _VoteWriteScreenState extends State<VoteWriteScreen> {
                                 ),
                                 const SizedBox(width: 14),
                                 Expanded(
-                                  child: namedWhenFilled(
-                                      '항목 ${index + 1}',
-                                      _optionControllers[index],
-                                      TextField(
-                                        controller: _optionControllers[index],
-                                        maxLines: null,
-                                        keyboardType: TextInputType.text,
-                                        textInputAction: TextInputAction.done,
-                                        inputFormatters: wrappedLineFormatters,
-                                        decoration: InputDecoration(
-                                          hintText: '항목 ${index + 1}',
-                                          hintStyle: context.texts.bodyLarge
-                                              .copyWith(
-                                                  color: context
-                                                      .tokens.textDisabled),
-                                          filled: true,
-                                          fillColor: Colors.transparent,
-                                          border: InputBorder.none,
-                                          enabledBorder: InputBorder.none,
-                                          focusedBorder: InputBorder.none,
-                                          isDense: true,
-                                        ),
-                                        style: context.texts.bodyLarge.copyWith(
-                                            color: colorScheme.onSurface),
-                                      )),
+                                  child: EnterMovesOn(
+                                      last: index ==
+                                          _optionControllers.length - 1,
+                                      child: namedWhenFilled(
+                                          '항목 ${index + 1}',
+                                          _optionControllers[index],
+                                          TextField(
+                                            controller:
+                                                _optionControllers[index],
+                                            focusNode: _optionFocus[index],
+                                            maxLines: null,
+                                            keyboardType: TextInputType.text,
+                                            textInputAction: index ==
+                                                    _optionControllers.length -
+                                                        1
+                                                ? TextInputAction.done
+                                                : TextInputAction.next,
+                                            inputFormatters:
+                                                wrappedLineFormatters,
+                                            decoration: InputDecoration(
+                                              hintText: '항목 ${index + 1}',
+                                              hintStyle: context.texts.bodyLarge
+                                                  .copyWith(
+                                                      color: context
+                                                          .tokens.textDisabled),
+                                              filled: true,
+                                              fillColor: Colors.transparent,
+                                              border: InputBorder.none,
+                                              enabledBorder: InputBorder.none,
+                                              focusedBorder: InputBorder.none,
+                                              isDense: true,
+                                            ),
+                                            style: context.texts.bodyLarge
+                                                .copyWith(
+                                                    color:
+                                                        colorScheme.onSurface),
+                                          ))),
                                 ),
                                 // 꼭 있어야 하는 수 아래로는 뺄 수 없다.
                                 if (_optionControllers.length > minVoteOptions)
-                                  IconButton(
+                                  // 자판의 '다음'이 이 단추에 멈추지 않게 건너뛴다.
+                                  ExcludeFocusTraversal(
+                                      child: IconButton(
                                     tooltip: '항목 ${index + 1} 빼기',
                                     icon: Icon(
                                         Icons.remove_circle_outline_rounded,
@@ -599,7 +610,7 @@ class _VoteWriteScreenState extends State<VoteWriteScreen> {
                                     onPressed: () => _removeOption(index),
                                     padding: EdgeInsets.zero,
                                     constraints: const BoxConstraints(),
-                                  ),
+                                  )),
                               ],
                             ),
                           ),
@@ -617,7 +628,11 @@ class _VoteWriteScreenState extends State<VoteWriteScreen> {
                               container: true,
                               button: true,
                               child: InkWell(
-                                onTap: _addOption,
+                                // 더한 칸에 바로 적을 수 있게 자판을 옮긴다.
+                                onTap: () {
+                                  _addOption();
+                                  _optionFocus.last.requestFocus();
+                                },
                                 borderRadius:
                                     BorderRadius.circular(AppRadius.md),
                                 child: Container(
@@ -650,6 +665,26 @@ class _VoteWriteScreenState extends State<VoteWriteScreen> {
                   ),
                 ),
               ),
+
+              // 아직 못 올리면 무엇이 빠졌는지 적는다. 꺼진 '투표 올리기'만 보고는
+              // 알 수 없고, 눌렀을 때 뜨는 토스트는 2.5초면 사라진다(5차). 글쓰기·
+              // 질문처럼 아래에 둔다. 위에 두었더니 다 채우는 순간 줄이 없어지며
+              // 적던 칸이 위로 움직였다(12-29).
+              if (_blockedReason case final reason?)
+                Container(
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    border: Border(top: BorderSide(color: dividerColor)),
+                  ),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                  child: Text(
+                    reason,
+                    key: const ValueKey('vote-blocked-reason'),
+                    style: context.texts.labelMedium
+                        .copyWith(color: colorScheme.onSurfaceVariant),
+                  ),
+                ),
             ],
           ),
         ),

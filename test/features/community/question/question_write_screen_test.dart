@@ -147,6 +147,26 @@ void main() {
     await tester.pump();
   }
 
+  /// 지금 자판이 가 있는 칸의 글 칸 차례. 없으면 -1.
+  int focusedField(WidgetTester tester) => tester
+      .stateList<EditableTextState>(find.byType(EditableText))
+      .toList()
+      .indexWhere((field) => field.widget.focusNode.hasFocus);
+
+  testWidgets('제목에서 다음을 누르면 본문으로 가고, 본문 칸은 세 줄로 시작한다', (tester) async {
+    await open(tester);
+    // 넓은 화면에서는 안내 글이 한 줄에 다 들어가 칸이 한 줄 높이였다. 테스트
+    // 글꼴은 진짜보다 넓어 높이로는 못 잰다.
+    expect(tester.widget<TextField>(find.byType(TextField).at(1)).minLines, 3);
+    expect(
+        tester.widget<TextField>(find.byType(TextField).at(0)).textInputAction,
+        TextInputAction.next);
+    await tester.showKeyboard(find.byType(TextField).at(0));
+    await tester.testTextInput.receiveAction(TextInputAction.next);
+    await tester.pump();
+    expect(focusedField(tester), 1);
+  });
+
   group('올릴 수 없으면 올리지 않고 까닭을 말한다', () {
     testWidgets('제목이 비었을 때', (tester) async {
       await open(tester);

@@ -13,6 +13,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
@@ -240,6 +241,68 @@ void main() {
     await tester.tap(find.widgetWithText(CupertinoButton, '완료'));
     await tester.pumpAndSettle();
     expect(tester.testTextInput.isVisible, isFalse);
+  });
+
+  /// 지금 자판이 가 있는 칸의 글 칸 차례. 없으면 -1.
+  int focusedField(WidgetTester tester) => tester
+      .stateList<EditableTextState>(find.byType(EditableText))
+      .toList()
+      .indexWhere((field) => field.widget.focusNode.hasFocus);
+
+  testWidgets('다음을 누르면 제목·본문·항목 차례로 가고, 마지막 항목에서 끝난다', (tester) async {
+    await open(tester);
+    await addOption(tester);
+    expect(tester.getSize(find.byType(TextField).at(1)).height,
+        greaterThanOrEqualTo(48));
+    Future<void> press(int field, TextInputAction action) async {
+      await tester.showKeyboard(find.byType(TextField).at(field));
+      expect(
+          tester
+              .widget<TextField>(find.byType(TextField).at(field))
+              .textInputAction,
+          action);
+      await tester.testTextInput.receiveAction(action);
+      await tester.pump();
+    }
+
+    await press(0, TextInputAction.next);
+    expect(focusedField(tester), 1);
+    // 항목이 셋이면 칸마다 빼는 단추가 있다. 거기 멈추지 않는다.
+    await press(2, TextInputAction.next);
+    expect(focusedField(tester), 3);
+    await press(3, TextInputAction.next);
+    expect(focusedField(tester), 4);
+    await press(4, TextInputAction.done);
+    expect(focusedField(tester), -1);
+
+    // 붙인 자판의 Enter도 같다.
+    await tester.showKeyboard(find.byType(TextField).at(2));
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(focusedField(tester), 3);
+  });
+
+  testWidgets('항목을 더하면 그 칸에 바로 적는다', (tester) async {
+    await open(tester);
+    await addOption(tester);
+    await tester.pump();
+    expect(focusedField(tester), 4);
+    // 적던 칸을 빼도 넘어지지 않는다.
+    await tester.tap(_removeOption.last);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(optionCount(tester), 2);
+  });
+
+  // 맨 위에 두었더니 다 채우는 순간 줄이 없어지며 적던 칸이 위로 움직였다.
+  testWidgets('다 채워 까닭이 걷혀도 적던 칸은 제자리다', (tester) async {
+    await open(tester);
+    double top() => tester.getTopLeft(find.byType(TextField).at(0)).dy;
+    final before = top();
+    expect(find.byKey(const ValueKey('vote-blocked-reason')), findsOneWidget);
+    await writeAll(tester);
+    expect(find.byKey(const ValueKey('vote-blocked-reason')), findsNothing);
+    expect(top(), before);
   });
 
   group('항목 넣고 빼기', () {
