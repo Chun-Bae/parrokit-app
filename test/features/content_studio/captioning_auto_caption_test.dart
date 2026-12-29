@@ -272,6 +272,15 @@ void main() {
       expect(await failWith(ArgumentError('파일이 너무 길어요.')), '파일이 너무 길어요.');
     });
 
+    // 답을 못 받은 것이면 패롯은 이미 깎였고, 이 영상으로 다시 눌러야 또 깎이지
+    // 않는다. 영상만 고른 것으로 보고 묻지 않고 버리면 안 된다(12-29).
+    test('자막을 만들던 영상은 영상만 고른 것으로 치지 않는다', () async {
+      expect(vm.hasOnlyVideo, isTrue);
+      await failWith(StateError('socket'));
+      expect(vm.hasOnlyVideo, isFalse);
+      expect(vm.asksBeforeLeaving, isTrue);
+    });
+
     test('나머지는 뭉뚱그리고, 2초 뒤 처음 상태로', () async {
       expect(
           await failWith(StateError('socket')), EditStrings.sttFailedMessage);

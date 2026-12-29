@@ -167,12 +167,17 @@ class CaptioningProvider extends ChangeNotifier
       (picked == null || _formFingerprint() == _anotherFingerprint) &&
       _nothingWritten;
 
-  /// 새 클립에서 영상만 고르고 아무것도 안 적었는지. 쓸 부분을 골라 잘랐으면
-  /// 거짓이다.
+  /// 자동 자막을 만들려고 이 영상을 보낸 적이 있는지. 서버는 만들기 전에 패롯을
+  /// 깎고, 이 영상으로 다시 누르면 또 깎지 않는다. 그래서 영상을 버리면 안 된다.
+  bool _captionsTried = false;
+
+  /// 새 클립에서 영상만 고르고 아무것도 안 적었는지. 쓸 부분을 골라 잘랐거나 자동
+  /// 자막을 만들던 영상이면 거짓이다.
   bool get hasOnlyVideo =>
       clipId == null &&
       picked != null &&
       usedPart == null &&
+      !_captionsTried &&
       _anotherFingerprint == null &&
       _nothingWritten;
 
@@ -416,6 +421,7 @@ class CaptioningProvider extends ChangeNotifier
 
     try {
       // Step 2: 음성 인식 (STT)
+      _captionsTried = true;
       _setSttState(SttProcessState.transcribing);
 
       // UseCase 호출 (내부에서 STT + 번역 처리)
