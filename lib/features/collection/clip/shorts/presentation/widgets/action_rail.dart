@@ -49,7 +49,9 @@ bool shortsRailLiesDown(BuildContext context) =>
 /// 가로로 눕힙니다([shortsRailLiesDown]).
 class ActionRail extends StatelessWidget {
   final bool autoNextEnabled;
-  final void Function(bool enabled) onAutoNextChanged;
+
+  /// 비우면 단추를 두지 않는다. 클립이 하나뿐이면 넘어갈 곳이 없다(12-29).
+  final void Function(bool enabled)? onAutoNextChanged;
   final VoidCallback onOpenExternalPlayer;
 
   final bool showSubtitle;
@@ -70,13 +72,14 @@ class ActionRail extends StatelessWidget {
     // '연습'은 이 클립을 구간 반복·한 줄씩 멈춤이 있는 플레이어로 연다.
     // 폭을 정해 둔다. 자막이 비워 둘 자리와 같은 값이어야 한다(5차 492).
     final buttons = [
-      ActionIcon(
-        icon: Icons.playlist_play,
-        label: "자동 넘김",
-        active: autoNextEnabled,
-        toggle: true,
-        onTap: () => onAutoNextChanged(!autoNextEnabled),
-      ),
+      if (onAutoNextChanged case final change?)
+        ActionIcon(
+          icon: Icons.playlist_play,
+          label: "자동 넘김",
+          active: autoNextEnabled,
+          toggle: true,
+          onTap: () => change(!autoNextEnabled),
+        ),
       ActionIcon(
         icon: showSubtitle ? Icons.closed_caption : Icons.closed_caption_off,
         label: "자막",

@@ -342,11 +342,13 @@ class _ShortsScreenScreenState extends State<ShortsScreen> {
                   child: ActionRail(
                     autoNextEnabled: shorts.autoNext,
                     // Provider 상태
-                    onAutoNextChanged: (enabled) {
-                      shorts.setAutoNext(enabled);
-                      AppConfig.autoNext = enabled;
-                      AppConfig.saveToPrefs();
-                    },
+                    onAutoNextChanged: shorts.shorts.length > 1
+                        ? (enabled) {
+                            shorts.setAutoNext(enabled);
+                            AppConfig.autoNext = enabled;
+                            AppConfig.saveToPrefs();
+                          }
+                        : null,
                     onOpenExternalPlayer: () {
                       final item = shorts.shorts[current];
                       final clipId = item.clip.id;

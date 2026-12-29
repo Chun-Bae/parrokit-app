@@ -3,8 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/features/collection/clip/shorts/presentation/widgets/action_rail.dart';
 
 void main() {
-  testWidgets('쇼츠 오른쪽 버튼은 한국어 글자로 보이고 누르면 각 동작을 부른다',
-      (tester) async {
+  testWidgets('쇼츠 오른쪽 버튼은 한국어 글자로 보이고 누르면 각 동작을 부른다', (tester) async {
     bool? autoNext;
     bool? subtitle;
     var opened = 0;
@@ -33,5 +32,23 @@ void main() {
     expect(subtitle, isFalse);
     expect(opened, 1);
     expect(tester.takeException(), isNull);
+  });
+
+  // 하나뿐이면 눌러도 넘어갈 곳이 없었다(12-29).
+  testWidgets('넘어갈 클립이 없으면 자동 넘김 단추가 없다', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: ActionRail(
+          autoNextEnabled: true,
+          onAutoNextChanged: null,
+          onOpenExternalPlayer: () {},
+          showSubtitle: true,
+          onSubtitleChanged: (_) {},
+        ),
+      ),
+    ));
+    expect(find.text('자동 넘김'), findsNothing);
+    expect(find.text('자막'), findsOneWidget);
+    expect(find.text('연습'), findsOneWidget);
   });
 }
