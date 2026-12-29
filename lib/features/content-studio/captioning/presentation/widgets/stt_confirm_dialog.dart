@@ -4,7 +4,7 @@ import 'package:parrokit/features/content-studio/captioning/data/constants/edit_
 // ============================================================================
 //
 // [역할]
-// STT 시작 전 코인 소모 안내 + ASR 엔진 선택 다이얼로그.
+// 자동 자막을 시작하기 전에 드는 패롯을 알리고, 만드는 동안 진행을 보여 주는 창.
 //
 // [레이어]
 // Presentation Layer > Widgets
@@ -24,12 +24,10 @@ import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
 Future<void> showSttConfirmDialog(
   BuildContext context, {
   required CaptioningProvider vm,
-  AsrEngine initial = AsrEngine.whisper,
 }) async {
   final theme = Theme.of(context);
   final isDark = theme.brightness == Brightness.dark;
   final bg = isDark ? context.tokens.surfaceContainer : context.tokens.surface;
-  const visibleEngines = [AsrEngine.whisper];
 
   ModalRoute<Object?>? route;
 
@@ -60,8 +58,6 @@ Future<void> showSttConfirmDialog(
     scrolls: true,
     builder: (ctx) {
       route = ModalRoute.of(ctx);
-      AsrEngine selected =
-          visibleEngines.contains(initial) ? initial : AsrEngine.whisper;
       final cs = Theme.of(ctx).colorScheme;
 
       return ListenableBuilder(
@@ -71,7 +67,7 @@ Future<void> showSttConfirmDialog(
             padding: EdgeInsets.only(
               left: 20,
               right: 20,
-              top: 24,
+              top: 8,
               bottom: 24 + MediaQuery.of(ctx).padding.bottom,
             ),
             decoration: BoxDecoration(
@@ -102,112 +98,86 @@ Future<void> showSttConfirmDialog(
                         ),
                       ],
                     )
-                  : StatefulBuilder(
+                  : Column(
                       key: const ValueKey('confirm'),
-                      builder: (ctx, setState) {
-                        return Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          EditStrings.sttConfirmTitle,
+                          style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w900,
+                              ),
+                        ),
+                        // 여기에 '영상 소리를 듣고 자막 초안을 만들어요.'와 '안정
+                        // (Whisper)' 하나만 있는 고르기 칸이 있었다. 제목과 같은
+                        // 말이고, 고를 것이 없었다(12-29).
+                        const SizedBox(height: 16),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: cs.primaryContainer,
+                            borderRadius: BorderRadius.circular(AppRadius.sm),
+                          ),
+                          child: Text(
+                            sttCostLine(vm.videoDurationMs),
+                            key: const ValueKey('stt-cost-line'),
+                            style: context.texts.labelMedium
+                                .copyWith(color: cs.onPrimaryContainer),
+                          ),
+                        ),
+                        if (vm.writtenSegments > 0) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            '적어 둔 구간 ${vm.writtenSegments}개가 새 자막으로 바뀌어요.',
+                            style: context.texts.bodySmall
+                                .copyWith(color: cs.error),
+                          ),
+                        ],
+                        // 모자라면 시작할 때 시트가 뜨지만, 누르기 전에
+                        // 알려 주는 편이 낫다(5차).
+                        if (sttShortOfParrotsLine(
+                          durationMs: vm.videoDurationMs,
+                          coins: vm.userProvider.coins,
+                        )
+                            case final short?) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            short,
+                            key: const ValueKey('stt-short-line'),
+                            style: context.texts.bodySmall
+                                .copyWith(color: cs.error),
+                          ),
+                        ],
+                        const SizedBox(height: 24),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
                           children: [
-                            Text(
-                              EditStrings.sttConfirmTitle,
-                              style:
-                                  Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                                        fontWeight: FontWeight.w900,
-                                      ),
+                            TextButton(
+                              onPressed: () => Navigator.pop(ctx),
+                              child: const Text('취소'),
                             ),
-                            const SizedBox(height: 6),
-                            Text(
-                              '영상 소리를 듣고 자막 초안을 만들어요.',
-                              style:
-                                  Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                                        color: isDark
-                                            ? context.tokens.textTertiary
-                                            : context.tokens.textSecondary,
-                                      ),
-                            ),
-                            const SizedBox(height: 16),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: cs.primaryContainer,
-                                borderRadius:
-                                    BorderRadius.circular(AppRadius.sm),
-                              ),
-                              child: Text(
-                                sttCostLine(vm.videoDurationMs),
-                                key: const ValueKey('stt-cost-line'),
-                                style: context.texts.labelMedium
-                                    .copyWith(color: cs.onPrimaryContainer),
-                              ),
-                            ),
-                            if (vm.writtenSegments > 0) ...[
-                              const SizedBox(height: 8),
-                              Text(
-                                '적어 둔 구간 ${vm.writtenSegments}개가 새 자막으로 바뀌어요.',
-                                style: context.texts.bodySmall
-                                    .copyWith(color: cs.error),
-                              ),
-                            ],
-                            // 모자라면 시작할 때 시트가 뜨지만, 누르기 전에
-                            // 알려 주는 편이 낫다(5차).
-                            if (sttShortOfParrotsLine(
-                              durationMs: vm.videoDurationMs,
-                              coins: vm.userProvider.coins,
-                            )
-                                case final short?) ...[
-                              const SizedBox(height: 8),
-                              Text(
-                                short,
-                                key: const ValueKey('stt-short-line'),
-                                style: context.texts.bodySmall
-                                    .copyWith(color: cs.error),
-                              ),
-                            ],
-                            const SizedBox(height: 24),
-                            ...visibleEngines.map((e) {
-                              return Padding(
-                                padding: const EdgeInsets.only(bottom: 12.0),
-                                child: _ModelOptionCard(
-                                  title: e.label,
-                                  description: e.description,
-                                  isSelected: selected == e,
-                                  accentColor: cs.primary,
-                                  onTap: () => setState(() => selected = e),
-                                ),
-                              );
-                            }),
-                            const SizedBox(height: 12),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.end,
-                              children: [
-                                TextButton(
-                                  onPressed: () => Navigator.pop(ctx),
-                                  child: const Text('취소'),
-                                ),
-                                const SizedBox(width: 8),
-                                FilledButton(
-                                  onPressed: vm.isSttProcessing
-                                      ? null
-                                      : () async {
-                                          await vm.startStt(selected);
-                                          // 시트가 아직 떠 있을 때만 시트를
-                                          // 닫는다. 전에는 부른 쪽 context로
-                                          // 맨 위를 닫아, 도는 사이 시트를
-                                          // 내렸으면 편집 화면이 닫혔다
-                                          // (반복 355에서 찾음).
-                                          closeSheet();
-                                        },
-                                  style: FilledButton.styleFrom(
-                                      backgroundColor: cs.primary),
-                                  child: const Text('시작'),
-                                ),
-                              ],
+                            const SizedBox(width: 8),
+                            FilledButton(
+                              onPressed: vm.isSttProcessing
+                                  ? null
+                                  : () async {
+                                      await vm.startStt(AsrEngine.whisper);
+                                      // 시트가 아직 떠 있을 때만 시트를
+                                      // 닫는다. 전에는 부른 쪽 context로
+                                      // 맨 위를 닫아, 도는 사이 시트를
+                                      // 내렸으면 편집 화면이 닫혔다
+                                      // (반복 355에서 찾음).
+                                      closeSheet();
+                                    },
+                              style: FilledButton.styleFrom(
+                                  backgroundColor: cs.primary),
+                              child: const Text('시작'),
                             ),
                           ],
-                        );
-                      },
+                        ),
+                      ],
                     ),
             ), // Ends AnimatedSwitcher
           ); // Ends Container
@@ -217,110 +187,4 @@ Future<void> showSttConfirmDialog(
   ).whenComplete(() {
     if (reopened) vm.removeListener(closeWhenDone);
   });
-}
-
-class _ModelOptionCard extends StatelessWidget {
-  const _ModelOptionCard({
-    required this.title,
-    required this.description,
-    required this.isSelected,
-    required this.accentColor,
-    required this.onTap,
-  });
-
-  final String title;
-  final String description;
-  final bool isSelected;
-  final Color accentColor;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    final cardBg = isDark
-        ? (isSelected
-            ? accentColor.withValues(alpha: 0.1)
-            : context.tokens.surfaceContainerHigh)
-        : (isSelected
-            ? accentColor.withValues(alpha: 0.05)
-            : context.tokens.surfaceContainerHigh);
-
-    final borderColor =
-        isSelected ? accentColor : (context.tokens.dividerSubtle);
-
-    return Semantics(
-        button: true,
-        selected: isSelected,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: cardBg,
-              borderRadius: BorderRadius.circular(AppRadius.lg),
-              border: Border.all(
-                color: borderColor,
-                width: isSelected ? 2.0 : 1.0,
-              ),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w900,
-                          color: isSelected
-                              ? (isDark
-                                  ? context.tokens.textPrimary
-                                  : accentColor)
-                              : null,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        description,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: context.tokens.textSecondary,
-                          height: 1.35,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Container(
-                  width: 20,
-                  height: 20,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: isSelected ? accentColor : Colors.transparent,
-                    border: Border.all(
-                      color: isSelected
-                          ? accentColor
-                          : (context.tokens.textDisabled),
-                      width: 2,
-                    ),
-                  ),
-                  child: isSelected
-                      ? const Icon(
-                          Icons.check,
-                          color: Colors.white,
-                          size: 12,
-                        )
-                      : null,
-                ),
-              ],
-            ),
-          ),
-        ));
-  }
 }

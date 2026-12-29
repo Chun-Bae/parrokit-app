@@ -146,15 +146,17 @@ void main() {
       expect(find.text(line), findsOneWidget);
     });
 
-    testWidgets('무엇을 하는지와 고를 엔진, 두 단추가 있다', (tester) async {
+    testWidgets('제목과 드는 패롯, 두 단추만 있다', (tester) async {
       await open(tester, _Vm());
 
       expect(find.text(EditStrings.sttConfirmTitle), findsOneWidget);
-      expect(find.text('영상 소리를 듣고 자막 초안을 만들어요.'), findsOneWidget);
-      expect(find.text(AsrEngine.whisper.label), findsOneWidget);
-      expect(find.text(AsrEngine.whisper.description), findsOneWidget);
-      // 하나뿐인 엔진이 골라져 있다.
-      expect(find.byIcon(Icons.check), findsOneWidget);
+      // 하나뿐인 엔진을 고르는 칸이 있었다(12-29에 뺐다).
+      expect(find.textContaining('Whisper'), findsNothing);
+      expect(
+          find.descendant(
+              of: find.byKey(const ValueKey('confirm')),
+              matching: find.byType(Text)),
+          findsNWidgets(4));
       expect(startButton(), findsOneWidget);
       expect(cancelButton(), findsOneWidget);
       expect(find.byType(SttProgressCard), findsNothing);

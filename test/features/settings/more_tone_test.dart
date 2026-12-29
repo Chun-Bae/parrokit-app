@@ -21,7 +21,7 @@ void main() {
   test('자동 자막 확인 창도 앱 말투다', () {
     final code = _read(
         'lib/features/content-studio/captioning/presentation/widgets/stt_confirm_dialog.dart');
-    expect(code, contains('영상 소리를 듣고 자막 초안을 만들어요.'));
+    expect(code, contains('새 자막으로 바뀌어요.'));
     expect(code.contains('자동 생성합니다'), isFalse);
   });
 
