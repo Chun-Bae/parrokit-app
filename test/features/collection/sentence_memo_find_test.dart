@@ -156,7 +156,7 @@ void main() {
       await tester.pumpWidget(app());
       await tester.pumpAndSettle();
       expect(chip(memoSentenceChip), findsNothing);
-      expect(chip('여행'), findsOneWidget);
+      expect(find.text('Good morning'), findsOneWidget);
     });
 
     testWidgets('메모 칩은 둘러보기를 거르지 않고, 둘러보기 화면에는 없다', (tester) async {

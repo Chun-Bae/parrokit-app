@@ -155,6 +155,10 @@ void main() {
       shown.value = true;
       SharedPreferences.setMockInitialValues({...oldApp, 'libraryTab': 0});
       await AppConfig.loadFromPrefs();
+      // 주제 칩은 내 문장이 나뉘어 있을 때만 있다.
+      await MySentenceStore.add('guest', language: '영어', text: 'Plain');
+      await MySentenceStore.add('guest',
+          language: '영어', text: 'Boarding pass', topic: '여행');
       tester.view
         ..physicalSize = const Size(440, 1000)
         ..devicePixelRatio = 1;

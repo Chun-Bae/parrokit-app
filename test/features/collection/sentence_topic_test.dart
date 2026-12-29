@@ -199,6 +199,24 @@ void main() {
 
     Finder chip(String name) => find.widgetWithText(ChoiceChip, name);
 
+    // 문장이 셋뿐인 사람에게도 주제 칩이 다 나와, 누르면 거의 다 빈 화면이었다(12-29).
+    testWidgets('주제 칩은 내 문장이 나뉘어 있는 것만 있다', (tester) async {
+      await tester.runAsync(() => seed('Boarding pass', topic: '여행'));
+      await show(tester);
+      expect(find.byType(ChoiceChip), findsNothing, reason: "'전체'와 같다");
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(() async {
+        await seed('Plain');
+        await seed('To go, please', topic: '카페');
+      });
+      await show(tester);
+      expect([
+        for (final c in tester.widgetList<ChoiceChip>(find.byType(ChoiceChip)))
+          (c.label as Text).data,
+      ], unorderedEquals([allSentenceTopics, '여행', '카페']));
+    });
+
     testWidgets('칩을 누르면 내 문장도 그 주제만 보이고, 비면 모두 보기로 돌아간다', (tester) async {
       await tester.runAsync(() async {
         await seed('Plain');
@@ -215,14 +233,20 @@ void main() {
       // 다 켜져 있으면 '앵무새 1/1'은 옆의 수와 같아 적지 않는다(12-28).
       expect(find.textContaining(RegExp(r'앵무새 \d+/\d+')), findsNothing);
 
-      await tester.tap(chip('회사'));
+      // 보던 주제의 마지막 문장을 지워도 칩은 남아, 왜 비었는지 보인다.
+      final id = await tester.runAsync(() async =>
+          (await MySentenceStore.load('guest'))
+              .firstWhere((s) => s.topic == '여행')
+              .id);
+      await tester.runAsync(() => MySentenceStore.remove('guest', id!));
       await tester.pumpAndSettle();
-      expect(find.text(noSentenceInTopicMessage('회사')), findsOneWidget);
+      expect(chip('여행'), findsOneWidget);
+      expect(find.text(noSentenceInTopicMessage('여행')), findsOneWidget);
       expect(key('my-sentences-starter'), findsNothing);
       await tester.tap(key('my-sentences-all-topics'));
       await tester.pumpAndSettle();
       expect(find.text('Plain'), findsOneWidget);
-      expect(find.text('Boarding pass'), findsOneWidget);
+      expect(find.byType(ChoiceChip), findsNothing);
     });
 
     testWidgets('오늘 복습도 고른 주제의 것만 센다', (tester) async {
@@ -237,9 +261,6 @@ void main() {
       await tester.tap(chip('여행'));
       await tester.pumpAndSettle();
       expect(deck('1'), findsOneWidget);
-      await tester.tap(chip('회사'));
-      await tester.pumpAndSettle();
-      expect(key('sentence-review-deck'), findsNothing);
     });
 
     testWidgets('둘러보기 화면이 주제 때문에 비면 모두 보기로 돌아간다', (tester) async {
@@ -264,16 +285,18 @@ void main() {
       expect(find.text('To go, please'), findsOneWidget);
     });
 
-    testWidgets('문장이 하나도 없으면 주제를 골라도 처음 안내 그대로다', (tester) async {
+    testWidgets('문장이 하나도 없으면 주제 칩 없이 처음 안내만 있다', (tester) async {
       await show(tester);
-      await tester.tap(chip('여행'));
-      await tester.pumpAndSettle();
+      expect(find.byType(ChoiceChip), findsNothing);
       expect(find.text('아직 모은 문장이 없어요'), findsOneWidget);
       expect(key('my-sentences-all-topics'), findsNothing);
     });
 
     testWidgets('보던 주제를 떼고 담으면 전체로 돌아가 방금 담은 문장이 보인다', (tester) async {
-      await tester.runAsync(() => seed('Boarding pass', topic: '여행'));
+      await tester.runAsync(() async {
+        await seed('Plain');
+        await seed('Boarding pass', topic: '여행');
+      });
       await show(tester);
       await tester.tap(chip('여행'));
       await tester.pumpAndSettle();

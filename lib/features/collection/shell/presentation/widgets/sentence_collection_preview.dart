@@ -949,7 +949,15 @@ class _SentenceCollectionPreviewState extends State<SentenceCollectionPreview>
             (category == reviewRestingLabel ||
                 languageSentences.any(_isResting)))
           reviewRestingLabel,
-        ...sentenceCategories.skip(1),
+        // 보관함에서는 내 문장이 있는 주제만 둔다. 문장이 셋뿐인 사람에게도 주제
+        // 칩이 다 나와서, 누르면 거의 다 빈 화면이었다. 모두 같은 주제면
+        // '전체'와 같으니 그것도 뺀다(12-29).
+        for (final topic in sentenceCategories.skip(1))
+          if (explore ||
+              topic == category ||
+              (languageSentences.any((s) => s.topic == topic) &&
+                  languageSentences.any((s) => s.topic != topic)))
+            topic,
       ],
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
       onLanguageChanged: (value) {

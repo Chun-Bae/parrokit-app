@@ -13,6 +13,7 @@ import 'package:parrokit/core/content/my_word_store.dart';
 import 'package:parrokit/core/content/shared_sentence_repository.dart';
 import 'package:parrokit/core/shared/widgets/learning_language_picker.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/sentence_collection_preview.dart';
+import 'package:parrokit/features/collection/shell/presentation/widgets/sentence_filter_row.dart';
 import 'package:parrokit/features/collection/shell/presentation/widgets/word_collection_preview.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -90,7 +91,7 @@ void main() {
   // 에는 빈 자리를 줄였고(12-23), 그 뒤 제목과 안내 한 줄('아직 공유된 문장이
   // 없어요…')까지 뺐다 - 그 언어에서는 늘 떠 있는 빈 칸이었다(군더더기 덜기,
   // 12-28).
-  testWidgets('공유 문장이 없으면 둘러보기 줄 없이 칩 바로 아래에 내 문장이 온다', (tester) async {
+  testWidgets('공유 문장이 없으면 둘러보기 줄 없이 언어 고르기 바로 아래에 내 문장이 온다', (tester) async {
     tester.view.physicalSize = const Size(800, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -105,7 +106,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('공유 문장 둘러보기'), findsNothing);
     expect(find.textContaining('아직 공유된 문장이'), findsNothing);
-    final chips = tester.getBottomLeft(find.text('전체')).dy;
+    // 내 문장이 없으면 주제 칩도 없다(12-29).
+    expect(find.text('전체'), findsNothing);
+    final chips = tester.getBottomLeft(find.byType(SentenceFilterRow)).dy;
     final mine = tester.getTopLeft(find.text('내 문장')).dy;
     expect(mine - chips, inInclusiveRange(0, 60));
   });
