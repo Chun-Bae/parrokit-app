@@ -13,6 +13,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
+import 'package:parrokit/data/models/user.dart';
 import 'package:parrokit/features/content-studio/tts/domain/models/tts_elevenlabs_models.dart';
 import 'package:parrokit/features/content-studio/tts/domain/models/tts_gemini_models.dart';
 import 'package:parrokit/features/content-studio/tts/domain/models/tts_google_models.dart';
@@ -26,6 +27,9 @@ class _Wallet extends Fake implements UserProvider {
   _Wallet(this.coins);
   @override
   int coins;
+  String owner = 'me';
+  @override
+  AppUser? get currentUser => AppUser(id: owner, parrots: coins);
 }
 
 class _Repo implements TtsGenerationRepository {
@@ -187,7 +191,8 @@ void main() {
 
     test('실패하면 사람 말로 적고, 만든 음성은 없다', () async {
       vm.updateText('안녕');
-      repo.failWith = Exception('[firebase_functions/failed-precondition] 패롯이 부족합니다');
+      repo.failWith =
+          Exception('[firebase_functions/failed-precondition] 패롯이 부족합니다');
       await vm.generateTts();
       expect(vm.errorMessage, '패롯이 모자라요. 더 채우고 다시 해 주세요.');
       expect(vm.generatedFilePath, isNull);
@@ -202,6 +207,57 @@ void main() {
       vm.dispose();
       repo.hold!.complete('/tmp/late.mp3');
       await pending;
+    });
+
+    // 전에는 만드는 중에 나가면 패롯은 쓰고 소리는 못 들었다(12-29).
+    group('만드는 중에 떠나면', () {
+      setUp(TtsProvider.forgetLeft);
+      tearDown(TtsProvider.forgetLeft);
+
+      Future<void> leaveWhileMaking() {
+        vm.updateText('안녕');
+        repo.hold = Completer<String>();
+        final pending = vm.generateTts();
+        vm.dispose();
+        return pending;
+      }
+
+      test('다시 열 때 만들던 것을 이어 쓰고, 다 된 소리가 있다', () async {
+        final pending = leaveWhileMaking();
+        final again = TtsProvider.forStudio(wallet);
+        expect(identical(again, vm), isTrue);
+        expect(again.isGenerating, isTrue);
+        var heard = 0;
+        again.addListener(() => heard++);
+        repo.hold!.complete('/tmp/late.mp3');
+        await pending;
+        expect(again.generatedFilePath, '/tmp/late.mp3');
+        expect(heard, greaterThan(0));
+        again.dispose();
+        expect(identical(TtsProvider.forStudio(wallet), vm), isFalse,
+            reason: '다 만든 뒤에 나가면 새로 연다');
+      });
+
+      test('안 보는 사이 다 되거나 못 만들어도 다시 열면 그대로 있다', () async {
+        final pending = leaveWhileMaking();
+        repo.hold!.completeError(StateError('x'));
+        await pending;
+        final again = TtsProvider.forStudio(wallet);
+        expect(again.text, '안녕');
+        expect(again.isGenerating, isFalse);
+        expect(again.errorMessage, isNotNull);
+        again.dispose();
+      });
+
+      test('다른 계정이면 이어 쓰지 않는다', () async {
+        final pending = leaveWhileMaking();
+        wallet.owner = 'other';
+        final again = TtsProvider.forStudio(wallet);
+        expect(identical(again, vm), isFalse);
+        expect(again.text, isEmpty);
+        repo.hold!.complete('/tmp/late.mp3');
+        await pending;
+      });
     });
   });
 
@@ -232,7 +288,8 @@ void main() {
       final path = await vm.previewGoogleVoice('g-1');
       expect(path, '/tmp/out.mp3');
       final call = repo.calls.single;
-      expect(call['text'], getLanguageByTtsCode(defaultTtsLanguageCode).previewText);
+      expect(call['text'],
+          getLanguageByTtsCode(defaultTtsLanguageCode).previewText);
       expect(call['provider'], TtsProviderType.google);
       expect(call['voiceId'], 'g-1');
       expect(call['serverCharge'], isFalse);

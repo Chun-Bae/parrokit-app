@@ -87,8 +87,9 @@ class _TtsScreenContentState extends State<_TtsScreenContent> {
   @override
   void initState() {
     super.initState();
-    _textController = TextEditingController();
     _tts = context.read<TtsProvider>();
+    // 만드는 중에 나갔다 왔으면 그 글이 이미 있다.
+    _textController = TextEditingController(text: _tts.text);
     _accountId = context.read<UserProvider?>()?.currentUser?.id ?? '';
     // 글만 남기면 고른 목소리와 만든 음성이 사라져, 같은 소리를 패롯을 들여
     // 다시 만들게 됐다(12-26).
@@ -104,6 +105,7 @@ class _TtsScreenContentState extends State<_TtsScreenContent> {
             },
       restore: _restoreDraft,
     );
+    _rememberVoice();
     _tts.addListener(_rememberVoice);
     WidgetsBinding.instance.addPostFrameCallback((_) => _openLastVoice());
   }
@@ -206,11 +208,15 @@ class _TtsScreenContentState extends State<_TtsScreenContent> {
         provider.isGenerating || provider.generatedFilePath != null;
     context.read<StudioHubProvider?>()?.setWorkCheck(
         'tts',
+        // 만드는 중에는 나가도 잃는 것이 없다. 다 만들면 알리고, 다시 열면
+        // 그대로 있다.
         () =>
             mounted &&
+            !provider.isGenerating &&
             (_textController.text.trim().isNotEmpty ||
-                provider.generatedFilePath != null),
-        onDiscard: _keeper.finish);
+                provider.generatedFilePath != null), onDiscard: () {
+      if (!provider.isGenerating) _keeper.finish();
+    });
 
     if (_textController.text != provider.text) {
       final newText = provider.text;

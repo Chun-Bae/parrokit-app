@@ -245,7 +245,7 @@ class _ContentStudioHubScreenState extends State<ContentStudioHubScreen> {
         ChangeNotifierProvider(create: (_) => StudioHubProvider()),
         ChangeNotifierProvider(
           create: (context) =>
-              TtsProvider(userProvider: context.read<UserProvider>()),
+              TtsProvider.forStudio(context.read<UserProvider>()),
         ),
         ChangeNotifierProvider(
           create: (context) =>

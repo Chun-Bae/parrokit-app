@@ -2,11 +2,14 @@ import 'package:parrokit/core/shared/utils/remote_call_timeout.dart';
 import 'package:parrokit/features/content-studio/tts/domain/validators/tts_validator.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
+import 'package:parrokit/core/app/router/app_router.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/features/settings/subscription/presentation/not_enough_parrots_sheet.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
+import 'package:parrokit/features/content-studio/hub/presentation/studio_tab_names.dart';
 
 import '../../data/data_sources/tts_remote_data_source.dart';
 import '../../data/repositories/tts_generation_repository_impl.dart';
@@ -20,6 +23,9 @@ import '../../domain/usecases/generate_tts_usecase.dart';
 import 'tts_provider_settings.dart';
 import 'package:parrokit/features/content-studio/tts/presentation/tts_error_text.dart';
 
+/// 만드는 중에 화면을 떠났을 때.
+const String ttsKeepsGoingMessage = '음성을 다 만들면 알려 드릴게요.';
+
 class TtsProvider extends ChangeNotifier {
   late final GenerateTtsUseCase _useCase;
   final UserProvider userProvider;
@@ -30,6 +36,33 @@ class TtsProvider extends ChangeNotifier {
           TtsGenerationRepositoryImpl(TtsRemoteDataSource()),
         );
   }
+
+  /// 만드는 중에 화면을 떠난 것. 끝까지 만들고, 화면을 다시 열면 이어 쓴다.
+  ///
+  /// 전에는 만드는 중에 나가면 패롯은 쓰고 소리는 못 들었다. 나간 뒤에 '음성 생성
+  /// 완료!'만 떴다(12-29).
+  static TtsProvider? _left;
+  String? _leftOwner;
+
+  /// 음성 만들기 화면이 쓸 것. 만드는 중에 떠난 것이 있으면 그것이다.
+  static TtsProvider forStudio(UserProvider userProvider) {
+    final left = _left;
+    _left = null;
+    if (left != null) {
+      if (left._leftOwner == userProvider.currentUser?.id) return left;
+      left._drop();
+    }
+    return TtsProvider(userProvider: userProvider);
+  }
+
+  @visibleForTesting
+  static void leave(TtsProvider provider) {
+    _left = provider;
+    provider._leftOwner = provider.userProvider.currentUser?.id;
+  }
+
+  @visibleForTesting
+  static void forgetLeft() => _left = null;
 
   // provider별 설정. 서로 다른 필드만 갖고 있어 값이 새어 들어갈 수 없다.
   final GoogleTtsSettings _google = GoogleTtsSettings();
@@ -395,17 +428,35 @@ class TtsProvider extends ChangeNotifier {
       // 패롯은 서버(generateTts)가 만들기 전에 깎고, 실패하면 돌려준다.
       // 잔액은 사용자 문서 구독으로 화면에 반영된다. 기기에 캐시된 음성을
       // 다시 꺼낸 경우는 서버를 부르지 않아 깎이지 않는다.
-      showToast(charged > 0 ? '음성 생성 완료! ($charged패롯 소모)' : '음성 생성 완료!');
+      showToast(
+        charged > 0 ? '음성 생성 완료! ($charged패롯 소모)' : '음성 생성 완료!',
+        action: _hasLeft ? (label: '듣기', onPressed: _openVoiceMaker) : null,
+      );
     } catch (e) {
       AppLogger.e(
           '[TTS][Provider] generateTts failed provider=${_providerType.name}',
           error: e);
       _errorMessage = ttsErrorText(e);
       _generatedFilePath = before;
+      if (_hasLeft) {
+        showToast(
+          _errorMessage!,
+          action: (label: '열기', onPressed: _openVoiceMaker),
+        );
+      }
     } finally {
       _isGenerating = false;
       notifyListeners();
     }
+  }
+
+  bool get _hasLeft => identical(_left, this);
+
+  static void _openVoiceMaker() {
+    final context = rootNavigatorKey.currentContext;
+    if (context == null) return;
+    unawaited(GoRouter.of(context)
+        .push('${AppRoutes.contentStudioHubPath}?tab=$studioVoiceTab'));
   }
 
   /// 서버에 보낼 목소리. null이면 서버의 기본 목소리.
@@ -436,7 +487,8 @@ class TtsProvider extends ChangeNotifier {
   }
 
   /// 이 Provider는 콘텐츠 제작 화면에서 만들어지고 화면을 떠나면 dispose된다.
-  /// 생성·조회가 도는 중에 떠나면 dispose 뒤에 notifyListeners가 불린다.
+  /// 만드는 중이면 남겨 두지만([_left]), 목소리 목록을 받는 중에 떠나면 dispose
+  /// 뒤에 notifyListeners가 불린다.
   /// debug 빌드에서는 ChangeNotifier의 assert에 걸려 빨간 화면이 뜨고,
   /// release에서는 조용히 넘어간다. 개발 중에만 터지는 종류라 더 늦게 보인다.
   bool _disposed = false;
@@ -449,6 +501,21 @@ class TtsProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (_isGenerating && !_disposed) {
+      _left = this;
+      _leftOwner = userProvider.currentUser?.id;
+      // 화면을 치우는 중에는 알림을 띄울 수 없다.
+      scheduleMicrotask(() {
+        if (_hasLeft && _isGenerating) showToast(ttsKeepsGoingMessage);
+      });
+      return;
+    }
+    _disposed = true;
+    super.dispose();
+  }
+
+  /// 떠난 것을 이어 쓰지 않는다(다른 계정이 만들던 것).
+  void _drop() {
     _disposed = true;
     super.dispose();
   }

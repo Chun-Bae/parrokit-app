@@ -202,9 +202,9 @@ class _TtsAudioPlayerWidgetState extends State<TtsAudioPlayerWidget> {
                     fontWeight: FontWeight.w800,
                   ),
                 ),
-                const SizedBox(height: AppSpacing.xs),
                 if (widget.provider.generatedFilePath != null &&
-                    !widget.provider.isGenerating)
+                    !widget.provider.isGenerating) ...[
+                  const SizedBox(height: AppSpacing.xs),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
@@ -406,19 +406,8 @@ class _TtsAudioPlayerWidgetState extends State<TtsAudioPlayerWidget> {
                       ),
                       const SizedBox(width: AppSpacing.lg),
                     ],
-                  )
-                // 만들기 전에는 위의 '아직 만든 음성이 없어요' 한 줄만 둔다. 그 아래에
-                // '음성을 만들면 여기서 들어 볼 수 있어요.'가 더 있었다(군더더기 덜기,
-                // 12-28).
-                else if (widget.provider.isGenerating)
-                  Text(
-                    '잠시만 기다려 주세요.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: mutedText,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                   ),
+                ],
               ],
             ),
           ),
