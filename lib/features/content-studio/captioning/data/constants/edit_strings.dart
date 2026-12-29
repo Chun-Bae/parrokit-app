@@ -37,7 +37,6 @@ class EditStrings {
 
   // 세그먼트 섹션
   static const segmentsSectionTitle = '자막 정보';
-  static const segmentsNotice = '소음이나 음악이 많은 영상에선 자동 자막 정확도가 낮을 수 있어요.';
   // 같은 기능을 네 가지 이름으로 부르고 있었다(5차 427):
   // '자동 자막 생성', '자막 자동 생성', '자동 자막 생성 중', 'AI 자막 생성 중...'.
   // 앱은 '만들기'를 쓴다(음성 만들기·영상 만들기·클립 만들기).

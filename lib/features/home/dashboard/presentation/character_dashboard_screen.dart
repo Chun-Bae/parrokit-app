@@ -22,7 +22,7 @@ import 'package:parrokit/core/content/my_word_store.dart';
 
 import 'package:parrokit/core/app/router/app_routes.dart';
 import 'package:parrokit/core/shared/widgets/learning_language_picker.dart';
-import 'package:parrokit/core/shared/widgets/tip_dialog.dart';
+import 'package:parrokit/features/collection/library/presentation/widgets/clip_backup_action.dart';
 
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
 import 'widgets/study_garden_preview.dart';
@@ -101,12 +101,13 @@ class _CharacterDashboardScreenState extends State<CharacterDashboardScreen>
     ProgressCloudSync.instance.waiting.addListener(_reloadPracticeStats);
   }
 
-  /// 첫 문장 고르기를 이번에 켠 동안 띄웠는지. 띄웠으면 이용 안내는 다음에 켤 때로
+  /// 첫 문장 고르기를 이번에 켠 동안 띄웠는지. 띄웠으면 백업 안내는 다음에 켤 때로
   /// 미룬다 - 처음 온 사람에게 창 둘을 잇달아 띄우지 않으려는 것이다.
   static bool _starterShown = false;
 
   /// 홈에 처음 온 계정을 맞는다. 담은 문장이 하나도 없으면 첫 문장을 고르게 하고
-  /// (사용자 요청 2026-12-25), 아니면 전처럼 이용 안내를 한 번 보여 준다.
+  /// (사용자 요청 2026-12-25), 아니면 이 기기에만 있는 클립이 있을 때 백업하라고
+  /// 한 번 알린다.
   Future<void> _welcome(String accountId) async {
     if (accountId != guestAccountId) {
       final picked = await offerStarterSentences(context,
@@ -117,7 +118,7 @@ class _CharacterDashboardScreenState extends State<CharacterDashboardScreen>
         return;
       }
     }
-    if (mounted && !_starterShown) await showTipDialog(context);
+    if (mounted && !_starterShown) await remindBackupOnce(context);
   }
 
   void _changeLanguage(String value) {

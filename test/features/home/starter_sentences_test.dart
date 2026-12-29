@@ -144,7 +144,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('starter-skip')));
     await tester.pumpAndSettle();
     expect(await MySentenceStore.load('me'), isEmpty);
-    expect(result, '영어', reason: '띄웠다는 뜻이라 이용 안내를 잇달아 띄우지 않는다');
+    expect(result, '영어', reason: '띄웠다는 뜻이라 백업 안내를 잇달아 띄우지 않는다');
     await pump(tester);
     expect(title(), findsNothing);
   });

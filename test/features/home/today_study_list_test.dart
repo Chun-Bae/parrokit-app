@@ -285,7 +285,7 @@ void main() {
 
   testWidgets('따라 말하는 도중 폰을 눕혀도 꺼지지 않고, 완료 단추가 보인다', (tester) async {
     StageMemory.forgetAll();
-    // 처음 온 사람에게 뜨는 이용 안내 창은 이미 봤다.
+    // 한 번만 뜨는 백업 안내 창은 이미 봤다.
     SharedPreferences.setMockInitialValues({'tip_dialog_auto_shown_v1': true});
     await addSentences(1);
     tester.view.physicalSize = const Size(411, 914);

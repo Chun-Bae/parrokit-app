@@ -6,7 +6,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:parrokit/core/state/provider/clip_provider.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:parrokit/core/content/study_data_transfer.dart';
 import 'package:parrokit/core/domain/collection_clip/data/constants/clip_storage_constants.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
@@ -35,14 +37,54 @@ bool canBackUpToServer(SubscriptionTier tier) => tier != SubscriptionTier.free;
 bool ensureBackupAllowed(BuildContext context, {PaywallPresenter? presenter}) {
   final tier = context.read<SubscriptionProvider>().tier;
   if (canBackUpToServer(tier)) return true;
-  unawaited(_showBackupWays(context, presenter));
+  unawaited(showBackupWays(context, presenter: presenter));
   return false;
+}
+
+/// 저절로 뜨는 백업 안내를 이미 봤는지. 전에 이 자리에 있던 '이용 안내' 창의
+/// 열쇠를 그대로 써서, 그 창을 본 사람에게 또 띄우지 않는다.
+const _backupReminderSeenKey = 'tip_dialog_auto_shown_v1';
+
+/// 이 기기에만 있는 클립이 생긴 사람에게 백업하라고 한 번만 알린다.
+///
+/// 전에는 클립이 하나도 없는 사람에게도 설치 뒤 처음에 '이용 안내' 창이 떠서
+/// 자동 자막 정확도와 백업을 길게 설명했고, 백업은 "보관함에서 왼쪽으로 밀어…"라고
+/// 글로 시켰다(12-29). 구독 중이면 저절로 백업되니 알리지 않는다.
+Future<void> remindBackupOnce(BuildContext context) async {
+  final clips = context.read<ClipProvider?>();
+  final tier = context.read<SubscriptionProvider?>()?.tier;
+  if (clips == null || (tier != null && canBackUpToServer(tier))) return;
+  final prefs = await SharedPreferences.getInstance();
+  if (prefs.getBool(_backupReminderSeenKey) == true) return;
+  if (!await clips.hasLocalClip()) return;
+  await prefs.setBool(_backupReminderSeenKey, true);
+  if (!context.mounted) return;
+  final backUp = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      key: const ValueKey('backup-reminder'),
+      title: const Text('클립을 백업해 두세요'),
+      content: const Text(deviceOnlyClipWarning),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext),
+          child: const Text('나중에'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(dialogContext, true),
+          child: const Text('백업하기'),
+        ),
+      ],
+    ),
+  );
+  if (backUp == true && context.mounted) await showBackupWays(context);
 }
 
 enum _BackupWay { server, file }
 
-Future<void> _showBackupWays(
-    BuildContext context, PaywallPresenter? presenter) async {
+/// 클립을 지킬 길 두 가지(서버·파일)를 보여 준다.
+Future<void> showBackupWays(BuildContext context,
+    {PaywallPresenter? presenter}) async {
   final way = await showAppSheet<_BackupWay>(
     context: context,
     scrolls: true,
