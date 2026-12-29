@@ -56,11 +56,25 @@ class _AccountSectionState extends State<AccountSection>
       (widget.socialName ?? currentSocialName)() == null &&
       !(widget.emailVerified ?? _firebaseEmailVerified)();
 
+  bool _shown = false;
+  bool _sending = false;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _lookAgain());
+  }
+
+  /// 이 탭이 보일 때마다 살핀다. 컴퓨터에서 인증한 사람은 앱을 떠난 적이 없어
+  /// 돌아올 일도 없다.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final shown = TickerMode.of(context);
+    if (shown && !_shown) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _lookAgain());
+    }
+    _shown = shown;
   }
 
   @override
@@ -81,23 +95,16 @@ class _AccountSectionState extends State<AccountSection>
     if (_needsVerification(users)) unawaited(users.refreshEmailVerified());
   }
 
-  Future<void> _checkEmailVerification(BuildContext context) async {
-    final userProvider = context.read<UserProvider>();
-    try {
-      await userProvider.reloadFirebaseUser();
-      final verified = await userProvider.isEmailVerified();
-      if (!context.mounted) return;
-      showToast(verified ? '이메일 인증을 마쳤어요.' : '아직 이메일 인증 전이에요.');
-    } catch (e, st) {
-      AppLogger.e('이메일 인증 상태 확인 실패', error: e, stackTrace: st);
-      if (!context.mounted) return;
-      showToast(userErrorMessage(e, fallback: '인증 상태를 확인하지 못했어요. 다시 시도해 주세요.'));
-    }
-  }
-
   Future<void> _resendVerificationEmail(BuildContext context) async {
     final userProvider = context.read<UserProvider>();
+    setState(() => _sending = true);
     try {
+      // 그 사이 인증했으면 메일을 또 보내지 않는다.
+      await userProvider.refreshEmailVerified();
+      if (!context.mounted) return;
+      if (!_needsVerification(userProvider)) {
+        return showToast('이메일 인증을 마쳤어요.');
+      }
       await userProvider.sendEmailVerification();
       if (!context.mounted) return;
       showToast('인증 메일을 보냈어요. 안 보이면 스팸함도 봐 주세요.');
@@ -105,6 +112,8 @@ class _AccountSectionState extends State<AccountSection>
       AppLogger.e('인증 메일 재전송 실패', error: e, stackTrace: st);
       if (!context.mounted) return;
       showToast(userErrorMessage(e, fallback: '인증 메일을 보내지 못했어요. 다시 시도해 주세요.'));
+    } finally {
+      if (mounted) setState(() => _sending = false);
     }
   }
 
@@ -209,8 +218,7 @@ class _AccountSectionState extends State<AccountSection>
           const SizedBox(height: 12),
           EmailVerificationSection(
             email: user!.email!,
-            isLoading: userProvider.isLoading,
-            onCheckVerification: () => _checkEmailVerification(context),
+            isLoading: userProvider.isLoading || _sending,
             onResendEmail: () => _resendVerificationEmail(context),
           ),
         ],

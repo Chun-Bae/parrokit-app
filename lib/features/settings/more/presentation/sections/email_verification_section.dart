@@ -1,100 +1,45 @@
-// ============================================================================
-// lib/features/auth/presentation/sections/email_verification_section.dart
-// ============================================================================
-//
-// [역할]
-// 이메일 인증 관련 버튼들을 표시하는 섹션 위젯.
-// 인증 여부 확인, 인증 메일 재발송 기능 제공.
-//
-// [레이어]
-// Presentation Layer > Sections
-// - 화면 전용 빌드 위젯
-// - LoggedInSection의 하위 컴포넌트
-// - 이메일 미인증 상태에서만 표시됨
-// ============================================================================
-
 import 'package:flutter/material.dart';
 
-/// 이메일 인증 섹션.
+/// 아직 이메일을 인증하지 않은 사람에게 보이는 한 줄: 메일이 간 주소와 다시 보내기.
 ///
-/// 이메일 인증이 완료되지 않은 사용자에게 표시:
-/// - 인증 여부 확인 버튼
-/// - 인증 메일 재발송 버튼
+/// 인증했는지는 더보기를 열 때와 앱으로 돌아올 때 저절로 살핀다. 그래서 '인증 여부
+/// 확인' 단추와, 위의 '이메일 미인증' 표시와 같은 말이던 제목을 뺐다(군더더기
+/// 덜기, 12-29).
 class EmailVerificationSection extends StatelessWidget {
-  // ─────────────────────────────────────────────────────────────────
-  // 필수 파라미터
-  // ─────────────────────────────────────────────────────────────────
-
-  /// 인증 메일이 간 이메일. 잘못 적고 가입했는지 여기서 알아본다.
-  final String email;
-
-  /// 로딩 상태 (버튼 비활성화용)
-  final bool isLoading;
-
-  /// 인증 여부 확인 콜백
-  final VoidCallback onCheckVerification;
-
-  /// 인증 메일 재발송 콜백
-  final VoidCallback onResendEmail;
-
   const EmailVerificationSection({
     super.key,
     required this.email,
     required this.isLoading,
-    required this.onCheckVerification,
     required this.onResendEmail,
   });
 
-  // ─────────────────────────────────────────────────────────────────
-  // Build
-  // ─────────────────────────────────────────────────────────────────
+  /// 인증 메일이 간 이메일. 잘못 적고 가입했는지 여기서 알아본다.
+  final String email;
+
+  /// 보내는 중에는 단추를 막는다.
+  final bool isLoading;
+
+  final VoidCallback onResendEmail;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // 섹션 제목
-        Text('이메일 인증', style: theme.textTheme.titleMedium),
-        const SizedBox(height: 2),
-        Text(
+    return Row(children: [
+      Expanded(
+        // 잘못 적은 곳은 @ 뒤인 때가 많아, 길면 자르지 않고 두 줄로 보인다.
+        child: Text(
           email,
           style: theme.textTheme.bodySmall
               ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-          maxLines: 1,
+          maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
-        const SizedBox(height: 8),
-
-        // 버튼 row (50:50 비율). 좁은 화면·큰 글자에선 '재전 / 송'처럼 낱말 가운데가
-        // 끊겨 두 줄이 됐다(안드로이드 점검 12-20) — 칸에 맞게 줄인다.
-        Row(
-          children: [
-            // 인증 여부 확인 버튼
-            Expanded(
-              child: OutlinedButton(
-                onPressed: isLoading ? null : onCheckVerification,
-                child: const FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text('인증 여부 확인', maxLines: 1)),
-              ),
-            ),
-            const SizedBox(width: 8),
-
-            // 인증 메일 재발송 버튼
-            Expanded(
-              child: OutlinedButton(
-                onPressed: isLoading ? null : onResendEmail,
-                child: const FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text('인증 메일 재전송', maxLines: 1)),
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
+      ),
+      const SizedBox(width: 8),
+      OutlinedButton(
+        onPressed: isLoading ? null : onResendEmail,
+        child: const Text('인증 메일 재전송', maxLines: 1),
+      ),
+    ]);
   }
 }

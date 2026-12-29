@@ -33,18 +33,6 @@ class _User extends ChangeNotifier implements UserProvider {
   Object? failWith;
   final calls = <String>[];
 
-  @override
-  Future<void> reloadFirebaseUser() async {
-    calls.add('reload');
-    if (failWith != null) throw failWith!;
-  }
-
-  @override
-  Future<bool> isEmailVerified() async {
-    calls.add('isVerified');
-    return verifiedOnServer;
-  }
-
   /// 화면이 스스로 살핀 횟수. 단추로 부른 것과 섞이지 않게 따로 센다.
   int looks = 0;
 
@@ -97,12 +85,13 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('인증 전이면 미인증 표시와 두 단추를 보인다', (tester) async {
+  testWidgets('인증 전이면 미인증 표시와 다시 보내기 단추를 보인다', (tester) async {
     await pump(tester, verified: false);
     expect(find.text('앵무'), findsOneWidget);
     expect(find.text('이메일 미인증'), findsOneWidget);
     expect(find.byType(EmailVerificationSection), findsOneWidget);
-    expect(find.text('인증 여부 확인'), findsOneWidget);
+    // 인증했는지는 저절로 살핀다. 따로 누를 단추가 없다(12-29).
+    expect(find.text('인증 여부 확인'), findsNothing);
     expect(find.text('인증 메일 재전송'), findsOneWidget);
   });
 
@@ -152,6 +141,36 @@ void main() {
       expect(user.calls, isEmpty);
     });
 
+    // 탭 화면은 떠나도 살아 있다. 컴퓨터에서 인증한 사람은 앱을 떠난 적이 없다.
+    testWidgets('다른 탭에 갔다 오기만 해도 바뀐다', (tester) async {
+      final user = _User(_emailUser);
+      Future<void> show(bool visible) async {
+        await tester.pumpWidget(ChangeNotifierProvider<UserProvider>.value(
+          value: user,
+          child: MaterialApp(
+            theme: AppTheme.light,
+            home: Scaffold(
+                body: TickerMode(
+              enabled: visible,
+              child: AccountSection(
+                  emailVerified: () => user.verifiedHere,
+                  socialName: () => null),
+            )),
+          ),
+        ));
+        await tester.pump();
+      }
+
+      await show(true);
+      expect(user.looks, 1);
+      await show(false);
+      user.verifiedOnServer = true;
+      expect(user.looks, 1);
+      await show(true);
+      expect(user.looks, 2);
+      expect(find.text('이메일 인증됨'), findsOneWidget);
+    });
+
     testWidgets('인증한 사람과 소셜로 가입한 사람은 살피지 않는다', (tester) async {
       expect((await pump(tester, verified: true)).looks, 0);
       await tester.pumpWidget(const SizedBox());
@@ -180,36 +199,21 @@ void main() {
     });
   });
 
-  group('인증 여부 확인', () {
-    testWidgets('다시 읽고 마쳤으면 마쳤다고', (tester) async {
-      final user = await pump(tester, verified: false);
-      user.verifiedOnServer = true;
-      await tapText(tester, '인증 여부 확인');
-      expect(user.calls, ['reload', 'isVerified']);
-      expect(find.text('이메일 인증을 마쳤어요.'), findsOneWidget);
-    });
-
-    testWidgets('아직이면 아직이라고', (tester) async {
-      final user = await pump(tester, verified: false);
-      await tapText(tester, '인증 여부 확인');
-      expect(find.text('아직 이메일 인증 전이에요.'), findsOneWidget);
-      expect(user.calls, ['reload', 'isVerified']);
-    });
-
-    testWidgets('읽지 못하면 다시 하라고', (tester) async {
-      final user = await pump(tester, verified: false);
-      user.failWith = Exception('network');
-      await tapText(tester, '인증 여부 확인');
-      expect(find.text('인증 상태를 확인하지 못했어요. 다시 시도해 주세요.'), findsOneWidget);
-    });
-  });
-
   group('인증 메일 재전송', () {
     testWidgets('보내면 스팸함도 보라고', (tester) async {
       final user = await pump(tester, verified: false);
       await tapText(tester, '인증 메일 재전송');
       expect(user.calls, ['send']);
       expect(find.text('인증 메일을 보냈어요. 안 보이면 스팸함도 봐 주세요.'), findsOneWidget);
+    });
+
+    testWidgets('그 사이 인증했으면 보내지 않고 마쳤다고 한다', (tester) async {
+      final user = await pump(tester, verified: false);
+      user.verifiedOnServer = true;
+      await tapText(tester, '인증 메일 재전송');
+      expect(user.calls, isEmpty);
+      expect(find.text('이메일 인증을 마쳤어요.'), findsOneWidget);
+      expect(find.text('이메일 인증됨'), findsOneWidget);
     });
 
     testWidgets('못 보내면 다시 하라고', (tester) async {
@@ -220,7 +224,7 @@ void main() {
     });
   });
 
-  testWidgets('처리 중이면 두 단추를 막는다', (tester) async {
+  testWidgets('처리 중이면 단추를 막는다', (tester) async {
     final provider = _User(_emailUser)..isLoading = true;
     await tester.pumpWidget(ChangeNotifierProvider<UserProvider>.value(
       value: provider,
@@ -231,10 +235,8 @@ void main() {
                 emailVerified: () => false, socialName: () => null)),
       ),
     ));
-    for (final label in ['인증 여부 확인', '인증 메일 재전송']) {
-      final button = tester
-          .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, label));
-      expect(button.onPressed, isNull, reason: label);
-    }
+    final button = tester.widget<OutlinedButton>(
+        find.widgetWithText(OutlinedButton, '인증 메일 재전송'));
+    expect(button.onPressed, isNull);
   });
 }
