@@ -1050,29 +1050,41 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  // 손님 눈 목록 49 '츠3'(12-27). 전에는 셋 다 눌러도 아무 일이 없었다.
-  testWidgets('문장이 하나도 없을 때 따라 말하기를 누르면 고르고 나서 바로 켜진다', (tester) async {
+  // 처음 온 사람에게 단추 일곱 개가 다 켜져 보였는데 '이전'·'다음'·'순서대로'는
+  // 눌러도 아무 일이 없었다(12-29). 하나뿐이어도 앞뒤와 순서는 없다.
+  testWidgets('문장이 없으면 조작 줄이 없고, 하나면 앞뒤와 순서가 없다', (tester) async {
+    final row = find.byKey(const ValueKey('phrase-list-button'));
+    final step = find.byKey(const ValueKey('next-phrase'));
+    final back = find.byKey(const ValueKey('previous-phrase'));
+    final order = find.byKey(const ValueKey('play-order'));
+    Future<void> reopen() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await openPreview(tester);
+    }
+
     SharedPreferences.setMockInitialValues({});
     await openPreview(tester);
-    await tester.tap(find.byKey(const ValueKey('phrase-list-button')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('starter-title')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('starter-skip')));
-    await tester.pumpAndSettle();
+    expect(row, findsNothing);
+    expect(find.byTooltip('따라 말하기 모드 켜기'), findsNothing);
+    expect(find.byTooltip('말하기 일시 정지'), findsNothing);
+    // 왼쪽의 두 단추는 그대로다.
+    expect(find.byKey(const ValueKey('add-phrase')), findsOneWidget);
 
-    await tapTooltip(tester, '따라 말하기 모드 켜기');
-    await tester.pumpAndSettle();
-    // 그냥 닫으면 켜지 않는다.
-    await tester.tap(find.byKey(const ValueKey('starter-skip')));
-    await tester.pumpAndSettle();
-    expect(find.byTooltip('따라 말하기 모드 켜기'), findsOneWidget);
+    await MySentenceStore.add('guest',
+        language: '영어', text: 'Hi.', translation: '안녕.');
+    await reopen();
+    expect(row, findsOneWidget);
+    expect(find.byTooltip('말하기 일시 정지'), findsOneWidget);
+    for (final gone in [step, back, order]) {
+      expect(gone, findsNothing);
+    }
 
-    await tapTooltip(tester, '따라 말하기 모드 켜기');
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('starter-save')));
-    await finishPhrase(tester);
-    expect(find.byTooltip('따라 말하기 모드 끄기'), findsOneWidget);
-    expect(find.byType(SpeechPracticeView), findsOneWidget);
+    await MySentenceStore.add('guest',
+        language: '영어', text: 'Bye.', translation: '잘 가.');
+    await reopen();
+    for (final shown in [row, step, back, order]) {
+      expect(shown, findsOneWidget);
+    }
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

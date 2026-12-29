@@ -74,6 +74,8 @@ void main() {
   });
 
   testWidgets('다음 문장으로 넘어가도 되풀이하지 않고, 듣기를 다시 켜면 또 알린다', (tester) async {
+    await MySentenceStore.add('guest',
+        language: '영어', text: 'See you.', translation: '또 봐요.');
     await open(tester);
     await turnOnListening(tester);
     expect(find.text(ttsNoVoiceHint), findsOneWidget);

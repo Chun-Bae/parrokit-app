@@ -510,6 +510,13 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
       ];
   String get phrase => phrases[phraseIndex % phrases.length];
 
+  /// 이 언어에 있는 문장 수. 앵무새가 말하게 켜 두었는지는 따지지 않는다.
+  int get sentenceCount => allSentences.length + customPhrases.length;
+
+  /// 앞뒤로 넘기거나 순서를 정할 것이 있는지. 아직 읽는 중이면 있다고 보고 자리를
+  /// 지킨다.
+  bool get hasOtherSentences => !sentencesLoaded || sentenceCount > 1;
+
   Future<void> loadRoutineSettings() async {
     try {
       if (!sentencesLoaded) await _loadPlace();
@@ -1381,15 +1388,6 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
     }
   }
 
-  /// 아래 '목록' 단추. 이 언어에 문장이 하나도 없으면 첫 문장부터 고르게 한다.
-  Future<void> openPhraseList() async {
-    if (sentencesLoaded && allSentences.isEmpty) {
-      await fillPhrases();
-      return;
-    }
-    await showPhraseList();
-  }
-
   /// 레벨 배지를 누르면 뜨는 창. 전에는 옆의 ? 단추도 같은 창을 열었고, 창에는
   /// 단추마다 풀이가 한 줄씩 있었다(군더더기 덜기, 12-27).
   Future<void> showLevelGuide() => showDialog<void>(
@@ -1565,64 +1563,72 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
             // 과제, 쇼츠 학습, 공유 영상, 학습 기록)과 글자 없는 아이콘 줄은
             // 4차에서 아래 글자 달린 조작 줄로 바꾸며 지웠다.
           ])),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(12, 4, 12, 14),
-        child: Row(children: [
-          _LabeledControl(
-              key: const ValueKey('mode-repeat'),
-              label: '따라 말하기',
-              tooltip: mode == _SpeakingMode.repeat
-                  ? '따라 말하기 모드 끄기'
-                  : '따라 말하기 모드 켜기',
-              icon: Icons.record_voice_over_rounded,
-              selected: mode == _SpeakingMode.repeat,
-              onTap: () => mode == _SpeakingMode.repeat
-                  ? changeMode(_SpeakingMode.automatic)
-                  : withPhrases(() => changeMode(_SpeakingMode.repeat))),
-          _LabeledControl(
-              label: '듣기',
-              tooltip: listenMode ? '듣기 모드 끄기' : '듣기 모드 켜기',
-              icon: Icons.headphones_rounded,
-              selected: listenMode,
-              onTap: () => listenMode
-                  ? setListenMode(false)
-                  : withPhrases(() => setListenMode(true))),
-          _LabeledControl(
-              key: const ValueKey('previous-phrase'),
-              label: '이전',
-              tooltip: '이전 문장',
-              icon: Icons.skip_previous_rounded,
-              onTap: () => skipPhrase(forward: false)),
-          _LabeledControl(
-              label: paused ? '재생' : '멈춤',
-              tooltip: paused ? '말하기 재개' : '말하기 일시 정지',
-              icon: paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
-              emphasized: true,
-              onTap: () {
-                setState(() => paused = !paused);
-                syncPlayback();
-              }),
-          _LabeledControl(
-              key: const ValueKey('next-phrase'),
-              label: '다음',
-              tooltip: '다음 문장',
-              icon: Icons.skip_next_rounded,
-              onTap: () => skipPhrase(forward: true)),
-          _LabeledControl(
-              key: const ValueKey('play-order'),
-              label: playOrder.label,
-              tooltip: '재생 순서: ${playOrder.label}',
-              icon: playOrder.icon,
-              selected: playOrder != _PlayOrder.sequential,
-              onTap: changePlayOrder),
-          _LabeledControl(
-              key: const ValueKey('phrase-list-button'),
-              label: '목록',
-              tooltip: '문장 목록',
-              icon: Icons.queue_music_rounded,
-              onTap: openPhraseList),
-        ]),
-      ),
+      // 말할 문장이 하나도 없으면 이 줄을 그리지 않는다. 처음 온 사람에게 단추
+      // 일곱 개가 다 켜져 보이는데 '이전'·'다음'·'순서대로'는 눌러도 아무 일이
+      // 없었다. 첫 문장은 말풍선을 눌러 고른다(12-29).
+      if (!sentencesLoaded || sentenceCount > 0)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 14),
+          child: Row(children: [
+            _LabeledControl(
+                key: const ValueKey('mode-repeat'),
+                label: '따라 말하기',
+                tooltip: mode == _SpeakingMode.repeat
+                    ? '따라 말하기 모드 끄기'
+                    : '따라 말하기 모드 켜기',
+                icon: Icons.record_voice_over_rounded,
+                selected: mode == _SpeakingMode.repeat,
+                onTap: () => mode == _SpeakingMode.repeat
+                    ? changeMode(_SpeakingMode.automatic)
+                    : withPhrases(() => changeMode(_SpeakingMode.repeat))),
+            _LabeledControl(
+                label: '듣기',
+                tooltip: listenMode ? '듣기 모드 끄기' : '듣기 모드 켜기',
+                icon: Icons.headphones_rounded,
+                selected: listenMode,
+                onTap: () => listenMode
+                    ? setListenMode(false)
+                    : withPhrases(() => setListenMode(true))),
+            // 하나뿐이면 앞뒤도 순서도 없다.
+            if (hasOtherSentences)
+              _LabeledControl(
+                  key: const ValueKey('previous-phrase'),
+                  label: '이전',
+                  tooltip: '이전 문장',
+                  icon: Icons.skip_previous_rounded,
+                  onTap: () => skipPhrase(forward: false)),
+            _LabeledControl(
+                label: paused ? '재생' : '멈춤',
+                tooltip: paused ? '말하기 재개' : '말하기 일시 정지',
+                icon: paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                emphasized: true,
+                onTap: () {
+                  setState(() => paused = !paused);
+                  syncPlayback();
+                }),
+            if (hasOtherSentences)
+              _LabeledControl(
+                  key: const ValueKey('next-phrase'),
+                  label: '다음',
+                  tooltip: '다음 문장',
+                  icon: Icons.skip_next_rounded,
+                  onTap: () => skipPhrase(forward: true)),
+            if (hasOtherSentences)
+              _LabeledControl(
+                  key: const ValueKey('play-order'),
+                  label: playOrder.label,
+                  tooltip: '재생 순서: ${playOrder.label}',
+                  icon: playOrder.icon,
+                  selected: playOrder != _PlayOrder.sequential,
+                  onTap: changePlayOrder),
+            _LabeledControl(
+                key: const ValueKey('phrase-list-button'),
+                label: '목록',
+                tooltip: '문장 목록',
+                icon: Icons.queue_music_rounded,
+                onTap: showPhraseList),
+          ]),
+        ),
       // 안내 글(말할 문장 없음)에는 연습 칸을 띄우지 않는다(점검 162).
       if (hasSpeakablePhrase &&
           (awaitingResponse || mode == _SpeakingMode.repeat))
