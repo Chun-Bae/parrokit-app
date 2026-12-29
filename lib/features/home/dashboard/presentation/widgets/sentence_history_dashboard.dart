@@ -159,35 +159,36 @@ class _SentenceHistoryDashboardState extends State<SentenceHistoryDashboard>
               child: Text('내 문장 기록',
                   style: context.texts.headlineSmall
                       .copyWith(color: ink, letterSpacing: -0.4))),
-          if (widget.onViewAll != null)
+          // 담은 문장이 없으면 가서 볼 것도 없다(12-29).
+          if (widget.onViewAll != null && data != null && data.total > 0)
             TextButton(
                 onPressed: widget.onViewAll,
-                child: Text(
-                    data == null || data.isEmpty
-                        ? '전체 보기'
-                        : '${data.total}개 전체 보기',
+                child: Text('${data.total}개 전체 보기',
                     style: TextStyle(color: muted))),
         ]),
         const SizedBox(height: 12),
         if (data == null)
           const SizedBox(
               height: 80, child: Center(child: CircularProgressIndicator()))
-        else if (data.isEmpty) ...[
+        else if (data.total == 0)
           Padding(
               padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Text('아직 연습한 문장이 없어요. 앵무새를 따라 말하면 여기에 기록돼요.',
+              child: Text('문장을 담고 따라 말하면 여기에 기록돼요.',
                   style: context.texts.labelMedium
-                      .copyWith(color: muted, height: 1.5))),
-          // 따라 말한 적이 없어도 담아 둔 문장은 복습할 수 있다.
-          if (due.isNotEmpty) _reviewButton(context),
-        ] else ...[
-          _Stats(data: data),
-          if (practice case final log?
-              when !log.isEmpty && !widget.compact) ...[
-            const SizedBox(height: 10),
-            _AttemptLine(log: log),
+                      .copyWith(color: muted, height: 1.5)))
+        else ...[
+          // 담아 두기만 했으면 0뿐인 숫자 칸은 빼고 막대부터 보인다. 전에는 문장
+          // 셋을 담고 복습까지 마친 사람에게도 '아직 연습한 문장이 없어요'라고
+          // 했다(12-29).
+          if (!data.isEmpty) ...[
+            _Stats(data: data),
+            if (practice case final log?
+                when !log.isEmpty && !widget.compact) ...[
+              const SizedBox(height: 10),
+              _AttemptLine(log: log),
+            ],
+            const SizedBox(height: 18),
           ],
-          const SizedBox(height: 18),
           RecordStepBar(steps: [
             for (final m in SentenceMastery.values.reversed)
               (

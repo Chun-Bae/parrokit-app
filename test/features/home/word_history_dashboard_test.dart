@@ -130,7 +130,7 @@ void main() {
     testWidgets('단어가 없으면 안내 한 줄', (tester) async {
       await pump(tester);
       expect(find.text('내 단어 기록'), findsOneWidget);
-      expect(find.textContaining('아직 모은 단어가 없어요'), findsOneWidget);
+      expect(find.text('문장에서 단어를 저장하면 여기에 모여요.'), findsOneWidget);
       expect(find.byKey(const ValueKey('word-history-review')), findsNothing);
     });
 
@@ -213,7 +213,7 @@ void main() {
 
     testWidgets('단어를 더하면 저절로 다시 센다', (tester) async {
       await pump(tester);
-      expect(find.textContaining('아직 모은 단어가 없어요'), findsOneWidget);
+      expect(find.text('문장에서 단어를 저장하면 여기에 모여요.'), findsOneWidget);
       await tester.runAsync(
           () => MyWordStore.add('guest', language: '영어', word: 'kiwi'));
       await tester.runAsync(
@@ -243,10 +243,16 @@ void main() {
       expect(find.text('3개 전체 보기'), findsOneWidget);
     });
 
-    testWidgets('전체 보기를 누르면 넘겨준 일을 한다', (tester) async {
+    testWidgets('전체 보기는 단어가 있을 때만 있고, 누르면 넘겨준 일을 한다', (tester) async {
       var opened = 0;
       await pump(tester, onViewAll: () => opened++);
-      await tester.tap(find.text('전체 보기'));
+      expect(find.textContaining('전체 보기'), findsNothing);
+      await tester.runAsync(() async {
+        await MyWordStore.add('guest', language: '영어', word: 'apple');
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('1개 전체 보기'));
       expect(opened, 1);
     });
   });

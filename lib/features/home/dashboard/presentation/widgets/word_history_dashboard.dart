@@ -190,13 +190,11 @@ class _WordHistoryDashboardState extends State<WordHistoryDashboard>
               child: Text('내 단어 기록',
                   style: context.texts.headlineSmall
                       .copyWith(color: palette.ink, letterSpacing: -0.4))),
-          if (widget.onViewAll != null)
+          // 모은 단어가 없으면 가서 볼 것도 없다(12-29).
+          if (widget.onViewAll != null && data != null && !data.isEmpty)
             TextButton(
                 onPressed: widget.onViewAll,
-                child: Text(
-                    data == null || data.isEmpty
-                        ? '전체 보기'
-                        : '${data.total}개 전체 보기',
+                child: Text('${data.total}개 전체 보기',
                     style: TextStyle(color: palette.muted))),
         ]),
         const SizedBox(height: 12),
@@ -206,7 +204,7 @@ class _WordHistoryDashboardState extends State<WordHistoryDashboard>
         else if (data.isEmpty)
           Padding(
               padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Text('아직 모은 단어가 없어요. 문장에서 단어를 저장하면 여기에 모여요.',
+              child: Text('문장에서 단어를 저장하면 여기에 모여요.',
                   style: context.texts.labelMedium
                       .copyWith(color: palette.muted, height: 1.5)))
         else ...[

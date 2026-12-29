@@ -202,7 +202,7 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
-    expect(find.textContaining('아직 모은 단어가 없어요'), findsOneWidget);
+    expect(find.text('문장에서 단어를 저장하면 여기에 모여요.'), findsOneWidget);
 
     SharedPreferences.setMockInitialValues(saved);
     now = DateTime(2026, 12, 24, 8);

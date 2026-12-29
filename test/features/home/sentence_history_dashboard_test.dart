@@ -38,7 +38,9 @@ void main() {
                     accountId: 'guest', language: '영어')))));
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pump();
-    expect(find.textContaining('아직 연습한 문장이 없어요'), findsOneWidget);
+    // 담기만 한 때는 0뿐인 숫자 칸이 없다.
+    expect(find.text('새 문장 ${_texts.length}'), findsOneWidget);
+    expect(find.text('연습한 문장'), findsNothing);
 
     await tester.runAsync(() async {
       await SentenceActivityStore.incrementListen(
@@ -228,7 +230,7 @@ void main() {
 
     testWidgets('따라 말한 적이 없어도 담아 둔 문장이 있으면 버튼이 있다', (tester) async {
       await pump(tester);
-      expect(find.textContaining('아직 연습한 문장이 없어요'), findsOneWidget);
+      expect(find.text('새 문장 ${_texts.length}'), findsOneWidget);
       expect(find.text('오늘 복습 ${_texts.length}개'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     });
@@ -259,8 +261,32 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       await pump(tester);
       expect(find.byKey(reviewKey), findsNothing);
+      expect(find.text('문장을 담고 따라 말하면 여기에 기록돼요.'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     });
+  });
+
+  // 담은 것이 없는데도 '전체 보기'가 있어, 누르면 빈 보관함이었다(12-29).
+  testWidgets('전체 보기는 담은 문장이 있을 때만 개수와 함께 보인다', (tester) async {
+    Future<void> pump(String language) async {
+      await tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+              body: SingleChildScrollView(
+                  child: SentenceHistoryDashboard(
+                      accountId: 'guest',
+                      language: language,
+                      compact: true,
+                      onViewAll: () {})))));
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+    }
+
+    await pump('영어');
+    expect(find.text('${_texts.length}개 전체 보기'), findsOneWidget);
+    await pump('일본어');
+    expect(find.textContaining('전체 보기'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   test('최고 점수 꼬리말은 0점이면 붙이지 않는다', () {
