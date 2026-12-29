@@ -16,6 +16,7 @@ import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/core/shared/theme/app_spacing.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
+import 'package:parrokit/core/shared/utils/study_share.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
 
 /// 단어 시험지 만들기 시트를 연다(2026-12-09, 사용자 요청).
@@ -133,10 +134,6 @@ class _WordTestMakerSheetState extends State<WordTestMakerSheet> {
     final now = DateTime.now();
     final questions = buildWordTestQuestions(pool, options);
     if (questions.isEmpty) return;
-    // 공유 시트를 아이패드에서 띄울 자리. await 앞에서 잡아 둔다.
-    final box = context.findRenderObject() as RenderBox?;
-    final origin =
-        box == null ? null : box.localToGlobal(Offset.zero) & box.size;
     setState(() => busy = output);
     try {
       final fonts = await loadWordTestFonts(
@@ -152,29 +149,34 @@ class _WordTestMakerSheetState extends State<WordTestMakerSheet> {
         fonts: fonts,
         includeAnswerKey: options.includeAnswerKey,
       );
+      // 만드는 사이에 창을 내렸으면 그만둔 것이다. 전에는 다른 화면을 보는 중에
+      // 공유 창이나 인쇄 창이 튀어나왔다(12-29).
+      if (!mounted) return;
       final name = wordTestFileName(options.language, now);
       if (output == _Output.print) {
         await Printing.layoutPdf(onLayout: (_) async => bytes, name: name);
       } else {
-        await _share(bytes, name, origin);
+        await _share(bytes, name);
       }
     } on WordTestFontException catch (e) {
-      showToast(e.message);
+      if (mounted) showToast(e.message);
     } catch (e) {
+      if (!mounted) return;
       showToast(userErrorMessage(e, fallback: '시험지를 만들지 못했어요. 다시 시도해 주세요.'));
     } finally {
       if (mounted) setState(() => busy = null);
     }
   }
 
-  Future<void> _share(Uint8List bytes, String name, Rect? origin) async {
+  Future<void> _share(Uint8List bytes, String name) async {
     final dir = await getTemporaryDirectory();
     final file = File('${dir.path}/$name');
     await file.writeAsBytes(bytes, flush: true);
+    if (!mounted) return;
     await SharePlus.instance.share(ShareParams(
       files: [XFile(file.path, mimeType: 'application/pdf')],
       title: wordTestTitle(options.language),
-      sharePositionOrigin: origin,
+      sharePositionOrigin: shareOriginOf(context),
     ));
   }
 

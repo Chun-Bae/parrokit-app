@@ -4,7 +4,10 @@
 // 만들기 단추를 끈다. 숫자가 어긋나면 인쇄해 보고서야 알게 된다.
 //
 // 실행: flutter test test/features/collection/word_test_maker_sheet_test.dart
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/content/my_word_store.dart';
 import 'package:parrokit/core/content/word_review_store.dart';
@@ -200,5 +203,60 @@ void main() {
           tester.widget<ButtonStyleButton>(find.byKey(ValueKey(key)));
       expect(button.onPressed, isNull, reason: key);
     }
+  });
+
+  group('PDF 보내기', () {
+    const share = MethodChannel('dev.fluttercommunity.plus/share');
+    const paths = MethodChannel('plugins.flutter.io/path_provider');
+    late List<Map<Object?, Object?>> shared;
+    late Directory temp;
+
+    setUp(() {
+      shared = [];
+      temp = Directory.systemTemp.createTempSync('word_test_share');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(share, (call) async {
+        shared.add(call.arguments as Map<Object?, Object?>);
+        return '';
+      });
+      messenger.setMockMethodCallHandler(paths, (_) async => temp.path);
+    });
+    tearDown(() {
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(share, null);
+      messenger.setMockMethodCallHandler(paths, null);
+      temp.deleteSync(recursive: true);
+    });
+
+    /// 시험지를 만드는 일은 진짜 시간이 든다.
+    Future<void> work(WidgetTester tester) async {
+      for (var i = 0; i < 40 && shared.isEmpty; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump();
+      }
+    }
+
+    testWidgets('만든 파일을 공유 창에 넘기고, 아이패드에서 뜰 자리도 준다', (tester) async {
+      await _pump(tester, words);
+      await tester.tap(_key('word-test-share'));
+      await tester.pump();
+      await work(tester);
+      expect(shared, hasLength(1));
+      expect((shared.single['paths'] as List).single, endsWith('.pdf'));
+      expect(shared.single['originWidth'], greaterThan(0));
+    });
+
+    // 전에는 창을 내려도 끝까지 만들어, 다른 화면을 보는 중에 공유 창이 떴다.
+    testWidgets('만드는 사이에 창을 내리면 공유 창을 띄우지 않는다', (tester) async {
+      await _pump(tester, words);
+      await tester.tap(_key('word-test-share'));
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox());
+      await work(tester);
+      expect(shared, isEmpty);
+    });
   });
 }
