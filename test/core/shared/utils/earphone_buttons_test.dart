@@ -1,6 +1,8 @@
 // 앱을 보고 있을 때의 이어폰 단추와, 이어폰이 빠진 순간(손님 눈 목록 27 '조2', 12-26).
 //
 // 실행: flutter test test/core/shared/utils/earphone_buttons_test.dart
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -70,5 +72,36 @@ void main() {
 
     expect((playing.earphonePlaying, paused.earphonePlaying), (false, false));
     expect(EarphoneButtons.unplugged.value, before + 1);
+  });
+
+  // 아이폰은 영상만 시스템이 멈춘다. 홈 앵무새는 이어폰이 빠져도 스피커로 다음
+  // 문장을 계속 말했다(12-29).
+  test('아이폰도 이어폰이 빠지면 알린다. 영상은 시스템이 멈추니 건드리지 않는다', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    final gone = StreamController<void>.broadcast();
+    addTearDown(gone.close);
+    var asked = 0;
+    EarphoneButtons.iosUnplugged = () async {
+      asked++;
+      return gone.stream;
+    };
+    final video = _Screen()..earphonePlaying = true;
+    EarphoneButtons.add(video);
+    EarphoneButtons.start();
+    await pumpEventQueue();
+    expect(asked, 1, reason: '여러 번 불러도 한 번만 듣는다');
+
+    final before = EarphoneButtons.unplugged.value;
+    gone.add(null);
+    await pumpEventQueue();
+    expect(EarphoneButtons.unplugged.value, before + 1);
+    expect(video.earphonePlaying, isTrue);
+  });
+
+  test('아이폰에서 들을 길이 없어도 앱은 그대로 돈다', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    EarphoneButtons.iosUnplugged = () async => throw StateError('no session');
+    EarphoneButtons.start();
+    await pumpEventQueue();
   });
 }

@@ -64,6 +64,11 @@ class AppAudioSession {
     await session.configure(configuration);
   }
 
+  /// 듣던 기기(이어폰·블루투스)가 없어질 때마다 온다. 아이폰의 앵무새가 쓴다
+  /// (EarphoneButtons). 듣기만 하고 세션은 건드리지 않는다.
+  static Future<Stream<void>> unplugged() async =>
+      (await AudioSession.instance).becomingNoisyEventStream;
+
   static bool get _isAndroid =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 

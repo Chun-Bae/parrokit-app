@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:parrokit/core/shared/utils/app_audio_session.dart';
+import 'package:parrokit/core/shared/utils/app_logger.dart';
 
 /// 이어폰 단추를 받아 움직이는 화면(클립 플레이어, 쇼츠).
 abstract interface class EarphoneTarget {
@@ -13,13 +17,14 @@ abstract interface class EarphoneTarget {
   void earphoneSkip(int step);
 }
 
-/// 앱을 보고 있을 때 누른 이어폰 단추와, 이어폰이 빠진 순간을 화면에 전한다
-/// (안드로이드만. 손님 눈 목록 27 '조2', 12-26).
+/// 앱을 보고 있을 때 누른 이어폰 단추(안드로이드만)와, 이어폰이 빠진 순간을
+/// 화면에 전한다(손님 눈 목록 27 '조2', 12-26).
 ///
 /// 전에는 영상을 보며 이어폰 단추를 누르면 멈추기만 하고 다시 눌러도 이어지지
 /// 않았다. 그 멈춤도 알림용 소리가 차례를 뺏어서 생긴 것이라, 알림에는 '패로킷
 /// 실행 중'이라는 빈 재생 카드가 남았다. 이어폰을 빼면 소리가 스피커로 그대로
-/// 이어졌다. 아이폰은 시스템 플레이어가 둘 다 알아서 한다.
+/// 이어졌다. 아이폰은 영상이면 시스템 플레이어가 둘 다 알아서 한다. 앵무새의
+/// 말은 영상이 아니라서 빠진 순간만 따로 듣는다(12-29).
 ///
 /// 앱을 내린 뒤에는 알림에 띄운 소리가 단추를 직접 받는다(audio_bg.dart).
 class EarphoneButtons {
@@ -44,15 +49,39 @@ class EarphoneButtons {
 
   static bool _started = false;
 
+  /// 아이폰이 알려 주는 '듣던 기기가 없어졌다'. 테스트에서 바꿔 끼운다.
+  @visibleForTesting
+  static Future<Stream<void>> Function() iosUnplugged =
+      AppAudioSession.unplugged;
+
+  static StreamSubscription<void>? _iosListening;
+
   /// 빠지는 순간을 듣기 시작한다. 여러 번 불러도 된다.
   static void start() {
-    if (_started || kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+    if (_started || kIsWeb) return;
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      _started = true;
+      unawaited(_listenOnIos());
       return;
     }
+    if (defaultTargetPlatform != TargetPlatform.android) return;
     _started = true;
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'unplugged') unplug();
     });
+  }
+
+  /// 영상은 시스템이 이미 멈췄다. 여기서 또 누르면 다시 틀 수 있어 알리기만 한다.
+  static Future<void> _listenOnIos() async {
+    try {
+      final stream = await iosUnplugged();
+      _iosListening = stream.listen((_) {
+        AppLogger.i('[EarphoneButtons] 이어폰이 빠졌어요');
+        unplugged.value++;
+      });
+    } catch (error) {
+      AppLogger.w('[EarphoneButtons] 이어폰이 빠지는 것을 듣지 못해요: $error');
+    }
   }
 
   static void add(EarphoneTarget target) {
@@ -89,5 +118,8 @@ class EarphoneButtons {
   static void reset() {
     _targets.clear();
     _started = false;
+    unawaited(_iosListening?.cancel());
+    _iosListening = null;
+    iosUnplugged = AppAudioSession.unplugged;
   }
 }
