@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:parrokit/core/content/typed_tags.dart';
+import 'package:parrokit/core/shared/widgets/enter_moves_on.dart';
 import 'package:parrokit/features/community/shared/presentation/widgets/named_when_filled.dart';
 import 'package:parrokit/features/community/notification/presentation/providers/community_notification_provider.dart';
 import 'package:parrokit/features/community/shared/presentation/comment_input_text.dart';
@@ -449,8 +450,6 @@ class _BoardWriteScreenState extends State<BoardWriteScreen> {
     final panelBg = tokens.surfaceContainer;
     // 본문이 비었을 때 칸 아래에 있던 TIP 상자는 뺐다(12-28). 칸 안의 안내와
     // 같은 말을 세 번 했고, 지킬 것은 처음 올릴 때 '커뮤니티 약속'이 알린다.
-    // 상자가 차지하던 자리만큼 칸을 늘 넓게 둔다 - 전에는 글자를 쳐야 넓어졌다.
-    const contentFieldHeight = 420.0;
 
     return DraftPopScope(
       hasDraft: _hasDraft,
@@ -513,77 +512,95 @@ class _BoardWriteScreenState extends State<BoardWriteScreen> {
                   ),
                   Divider(height: 1, thickness: 1, color: lineColor),
                   Expanded(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(0, 0, 0, 16),
-                      keyboardDismissBehavior:
-                          ScrollViewKeyboardDismissBehavior.onDrag,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (_isBoard) ...[
-                            Semantics(
-                                container: true,
-                                button: true,
-                                label: '게시판 주제',
-                                child: InkWell(
-                                  onTap: _showBoardTopicSheet,
-                                  child: Padding(
-                                    padding:
-                                        EdgeInsets.fromLTRB(16, 16, 16, 16),
-                                    child: Row(
-                                      children: [
-                                        Text(
-                                          _selectedBoardTopic ?? '주제를 골라 주세요',
-                                          style: context.texts.titleLarge
-                                              .copyWith(
-                                                  color: colorScheme.onSurface),
+                    child: _CloseKeyboardAfterDrag(
+                        child: CustomScrollView(
+                      slivers: [
+                        SliverToBoxAdapter(
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                              if (_isBoard) ...[
+                                Semantics(
+                                    container: true,
+                                    button: true,
+                                    label: '게시판 주제',
+                                    child: InkWell(
+                                      onTap: _showBoardTopicSheet,
+                                      child: Padding(
+                                        padding:
+                                            EdgeInsets.fromLTRB(16, 16, 16, 16),
+                                        child: Row(
+                                          children: [
+                                            Text(
+                                              _selectedBoardTopic ??
+                                                  '주제를 골라 주세요',
+                                              style: context.texts.titleLarge
+                                                  .copyWith(
+                                                      color: colorScheme
+                                                          .onSurface),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Icon(
+                                                Icons
+                                                    .keyboard_arrow_down_rounded,
+                                                size: 32,
+                                                color: colorScheme.onSurface),
+                                          ],
                                         ),
-                                        const SizedBox(width: 8),
-                                        Icon(Icons.keyboard_arrow_down_rounded,
-                                            size: 32,
-                                            color: colorScheme.onSurface),
-                                      ],
-                                    ),
-                                  ),
-                                )),
-                            Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 8),
-                              child: Divider(
-                                  height: 1, thickness: 1, color: lineColor),
-                            ),
-                          ],
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 20, 32, 0),
-                            child: namedWhenFilled(
-                                '제목',
-                                _titleController,
-                                TextField(
-                                  controller: _titleController,
-                                  maxLines: null,
-                                  keyboardType: TextInputType.text,
-                                  textInputAction: TextInputAction.done,
-                                  inputFormatters: wrappedLineFormatters,
-                                  onChanged: (_) => setState(() {}),
-                                  decoration: InputDecoration(
-                                    hintText: writeTitleHint,
-                                    hintStyle: context.texts.headlineSmall
-                                        .copyWith(color: mutedText),
-                                    border: InputBorder.none,
-                                    enabledBorder: InputBorder.none,
-                                    focusedBorder: InputBorder.none,
-                                    errorBorder: InputBorder.none,
-                                    disabledBorder: InputBorder.none,
-                                    contentPadding: EdgeInsets.zero,
-                                  ),
-                                  style: context.texts.headlineSmall
-                                      .copyWith(color: tokens.textPrimary),
-                                )),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 18, 32, 0),
-                            child: SizedBox(
-                              height: contentFieldHeight,
+                                      ),
+                                    )),
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(horizontal: 8),
+                                  child: Divider(
+                                      height: 1,
+                                      thickness: 1,
+                                      color: lineColor),
+                                ),
+                              ],
+                              Padding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(16, 20, 32, 0),
+                                child: EnterMovesOn(
+                                    child: namedWhenFilled(
+                                        '제목',
+                                        _titleController,
+                                        TextField(
+                                          controller: _titleController,
+                                          maxLines: null,
+                                          keyboardType: TextInputType.text,
+                                          // 자판의 '다음'으로 바로 본문에 간다.
+                                          textInputAction: TextInputAction.next,
+                                          inputFormatters:
+                                              wrappedLineFormatters,
+                                          onChanged: (_) => setState(() {}),
+                                          decoration: InputDecoration(
+                                            hintText: writeTitleHint,
+                                            hintStyle: context
+                                                .texts.headlineSmall
+                                                .copyWith(color: mutedText),
+                                            border: InputBorder.none,
+                                            enabledBorder: InputBorder.none,
+                                            focusedBorder: InputBorder.none,
+                                            errorBorder: InputBorder.none,
+                                            disabledBorder: InputBorder.none,
+                                            contentPadding: EdgeInsets.zero,
+                                          ),
+                                          style: context.texts.headlineSmall
+                                              .copyWith(
+                                                  color: tokens.textPrimary),
+                                        ))),
+                              ),
+                            ])),
+                        // 본문 칸은 남은 종이를 다 채우고, 글이 길어지면 같이
+                        // 늘어난다. 높이를 420으로 두었더니 아이패드에서는 종이
+                        // 아래 절반을 눌러도 아무 일이 없었다(12-29).
+                        SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 18, 32, 16),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 120),
                               child: namedWhenFilled(
                                   '내용',
                                   _contentController,
@@ -618,9 +635,9 @@ class _BoardWriteScreenState extends State<BoardWriteScreen> {
                                   )),
                             ),
                           ),
-                        ],
-                      ),
-                    ),
+                        ),
+                      ],
+                    )),
                   ),
                   // 등록된 태그 칩들을 보여주는 횡스크롤 영역
                   if (_isBoard && _tags.isNotEmpty)
@@ -800,6 +817,42 @@ class _BoardWriteScreenState extends State<BoardWriteScreen> {
       ),
     );
   }
+}
+
+/// 종이를 끌었다가 손을 떼면 자판을 내린다.
+///
+/// 끄는 도중에 내리는 [ScrollViewKeyboardDismissBehavior.onDrag]는 쓰지 않는다.
+/// 아이패드에서는 적는 칸을 덮은 iOS 입력 뷰가 손가락을 받아 넘겨주는데, 자판이
+/// 내려가면 그 뷰가 사라져 손을 뗀 신호가 오지 않는다. 그러면 끌던 채로 굳어
+/// 제목도 본문도 눌리지 않는다.
+class _CloseKeyboardAfterDrag extends StatefulWidget {
+  const _CloseKeyboardAfterDrag({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_CloseKeyboardAfterDrag> createState() =>
+      _CloseKeyboardAfterDragState();
+}
+
+class _CloseKeyboardAfterDragState extends State<_CloseKeyboardAfterDrag> {
+  bool _dragged = false;
+
+  @override
+  Widget build(BuildContext context) => Listener(
+        onPointerDown: (_) => _dragged = false,
+        onPointerUp: (_) {
+          if (_dragged) FocusManager.instance.primaryFocus?.unfocus();
+        },
+        child: NotificationListener<ScrollUpdateNotification>(
+          onNotification: (n) {
+            // 긴 제목을 옆으로 민 것(안쪽 칸)은 세지 않는다.
+            if (n.depth == 0 && n.dragDetails != null) _dragged = true;
+            return false;
+          },
+          child: widget.child,
+        ),
+      );
 }
 
 /// 붙인 사진들. 길게 눌러 끌면 차례가 바뀌고, 누르면 크게 보인다.

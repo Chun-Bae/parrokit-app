@@ -286,6 +286,76 @@ void main() {
     expect(tester.getSize(body).height, before);
   });
 
+  /// 지금 자판이 가 있는 칸의 글 칸 차례. 없으면 -1.
+  int focusedField(WidgetTester tester) => tester
+      .stateList<EditableTextState>(find.byType(EditableText))
+      .toList()
+      .indexWhere((field) => field.widget.focusNode.hasFocus);
+
+  // 본문 칸이 420으로 정해져 있어, 아이패드에서는 종이 아래 절반을 눌러도 아무
+  // 일이 없었다(12-29 아이패드).
+  testWidgets('넓은 화면에서도 종이 맨 아래를 누르면 본문에 적는다', (tester) async {
+    await open(tester);
+    tester.view.physicalSize = const Size(820, 1180);
+    await tester.pumpAndSettle();
+    final tool = tester.getRect(find.textContaining('사진 (')).top;
+    await tester.tapAt(Offset(410, tool - 40));
+    await tester.pump();
+    expect(focusedField(tester), 1);
+  });
+
+  testWidgets('긴 글은 칸이 같이 늘어나 종이 전체로 읽는다', (tester) async {
+    await open(tester);
+    // 글이 길면 제목은 위로 밀려 안 보인다. 본문은 늘 마지막 칸이다.
+    final body = find.byType(TextField).last;
+    final before = tester.getSize(body).height;
+    await tester.enterText(body, List.filled(60, '한 줄').join('\n'));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(body).height, greaterThan(before * 2));
+    final inner = find.descendant(of: body, matching: find.byType(Scrollable));
+    expect(tester.state<ScrollableState>(inner).position.maxScrollExtent, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('종이를 끌면 손을 뗀 뒤에 자판이 내려간다', (tester) async {
+    await open(tester);
+    final body = find.byType(TextField).last;
+    await tester.enterText(body, List.filled(60, '한 줄').join('\n'));
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isTrue);
+
+    final finger = await tester
+        .startGesture(tester.getCenter(find.byType(CustomScrollView)));
+    for (var i = 0; i < 5; i++) {
+      await finger.moveBy(const Offset(0, 40));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    // 끄는 도중에 내리면 아이패드에서 손을 뗀 신호를 잃고 화면이 굳는다.
+    expect(tester.testTextInput.isVisible, isTrue);
+
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isFalse);
+
+    // 그냥 누르기만 하면 자판이 다시 올라온다.
+    await tester.tap(body, warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isTrue);
+  });
+
+  testWidgets('제목에서 다음이나 Enter를 누르면 본문으로 간다', (tester) async {
+    await open(tester);
+    await tester.showKeyboard(find.byType(TextField).at(0));
+    await tester.testTextInput.receiveAction(TextInputAction.next);
+    await tester.pump();
+    expect(focusedField(tester), 1);
+
+    await tester.showKeyboard(find.byType(TextField).at(0));
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(focusedField(tester), 1);
+  });
+
   group('올릴 수 없으면 올리지 않고 까닭을 말한다', () {
     // 작은 폰에서 글자를 키우면 단추 옆 좁은 자리에서 '주제를 / 골라 주 / 세요.'로
     // 접혔다(손님 눈 목록 28 '구2', 12-26).
