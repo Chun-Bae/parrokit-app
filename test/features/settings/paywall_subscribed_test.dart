@@ -19,7 +19,10 @@ import 'package:parrokit/features/settings/subscription/presentation/providers/s
 const _path =
     'lib/features/settings/subscription/presentation/paywall_presenter.dart';
 
-String _code() => File(_path)
+const _storePath =
+    'lib/features/settings/more/presentation/sections/store_paywall.dart';
+
+String _code([String path = _path]) => File(path)
     .readAsLinesSync()
     .where((line) => !line.trimLeft().startsWith('///'))
     .where((line) => !line.trimLeft().startsWith('//'))
@@ -39,8 +42,8 @@ Future<bool> _ask(
   final subscription = SubscriptionProvider(firestore: store);
   addTearDown(subscription.dispose);
   subscription.syncUser('uid-1');
-  await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 40)));
+  await tester
+      .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
 
   final iap = IapProvider();
   addTearDown(iap.dispose);
@@ -73,8 +76,7 @@ void main() {
   });
 
   testWidgets('서버가 아직 안 적었으면 RevenueCat entitlement로 본다', (tester) async {
-    expect(
-        await _ask(tester, entitlements: {lightEntitlementId}), isTrue);
+    expect(await _ask(tester, entitlements: {lightEntitlementId}), isTrue);
     expect(await _ask(tester, entitlements: {proEntitlementId}), isTrue);
   });
 
@@ -97,8 +99,11 @@ void main() {
     // 그냥 presentPaywall()을 부르면 기본 offering이 뜬다. 이 프로젝트의
     // 기본은 광고 제거라, 구독을 눌렀는데 '평생 광고 제거'가 떴다.
     expect(subscriptionOfferingId, 'parrokit_subscription');
-    final code = _code();
-    expect(code, contains('offerings.all[subscriptionOfferingId]'));
+    expect(
+        _code(), contains('presentOffering(context, subscriptionOfferingId)'));
+    // 띄우는 일은 가게 화면 셋이 한 곳을 같이 쓴다(12-29).
+    final code = _code(_storePath);
+    expect(code, contains('offerings.all[offeringId]'));
     expect(code, contains('RevenueCatUI.presentPaywall(offering: offering)'));
     // 그 offering이 없으면 엉뚱한 화면을 띄우지 않고 까닭을 말한다.
     expect(code, contains('if (offering == null)'));

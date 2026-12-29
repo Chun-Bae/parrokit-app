@@ -140,12 +140,26 @@ void main() {
         expect(find.text(toast), findsOneWidget);
       });
 
-      // 구독 화면과 달리 '안 떴다'(NOT_PRESENTED)를 따로 알리지 않는다.
-      // 지금 동작을 그대로 적어 둔다(반복 501 노트).
-      testWidgets('가게 화면이 안 떴다고 해도 따로 말하지 않는다(지금 동작)', (tester) async {
+      // 전에는 구독과 달리 아무 말이 없어, 눌러도 아무 일이 없었다(12-29).
+      testWidgets('가게 화면이 안 떴으면 까닭을 말한다', (tester) async {
         paywallAnswer = 'NOT_PRESENTED';
         await open(tester, opener);
+        expect(find.text(toast), findsOneWidget);
+      });
+
+      testWidgets('여는 동안 또 눌러도 하나만 연다', (tester) async {
+        await open(tester,
+            (context) => Future.wait([opener(context), opener(context)]));
+        expect(calls, ['purchases getOfferings', 'presentPaywall $id']);
         expect(find.byType(SnackBar), findsNothing);
+      });
+
+      testWidgets('한 번 열고 나면 다시 열 수 있다', (tester) async {
+        offeringsAnswer = PlatformException(code: 'NETWORK');
+        await open(tester, opener);
+        calls.clear();
+        await open(tester, opener);
+        expect(calls, ['purchases getOfferings']);
       });
     });
   }

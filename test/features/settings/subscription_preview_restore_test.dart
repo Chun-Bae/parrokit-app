@@ -84,7 +84,11 @@ void main() {
 
   Future<void> restore(WidgetTester tester) async {
     await tester.tap(find.byKey(const ValueKey('subscription-restore')));
-    await tester.pumpAndSettle(); // 창이 다 닫힌다
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1)); // 창이 다 닫힌다
+    // 답이 올 때까지 기다리는 표시가 돈다(12-29).
+    expect(find.byKey(const ValueKey('wait-sign')),
+        calls.isEmpty ? findsNothing : findsOneWidget);
     storeAnswers.complete();
     // 답이 채널을 거쳐 돌아오는 데 진짜 시간이 든다. 정해진 시간이 아니라
     // 알림이 뜨거나 스토어를 부르지 않았을 때까지 본다.

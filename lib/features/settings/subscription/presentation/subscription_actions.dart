@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:purchases_ui_flutter/purchases_ui_flutter.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
+import 'package:parrokit/core/shared/widgets/wait_or_give_up.dart';
 import 'package:parrokit/core/state/provider/iap_provider.dart';
 import 'package:parrokit/features/settings/subscription/presentation/subscription_texts.dart';
 
@@ -24,8 +25,9 @@ Future<void> restorePurchases(BuildContext context) async {
   final provider = context.read<IapProvider>();
   // 실패와 '살 것이 없음'을 가려 말한다(5차 356). 전에는 둘 다 '찾지
   // 못했어요'라고 해서, 인터넷이 끊겼을 때도 구독이 없는 줄 알았다.
-  final reached = await provider.restorePurchases();
-  if (!context.mounted) return;
+  // 스토어에 다녀오느라 몇 초 걸린다. 전에는 끝날 때까지 아무 표시가 없었다.
+  final reached = await waitOrGiveUp(context, provider.restorePurchases());
+  if (reached == null || !context.mounted) return;
   if (!reached) {
     showToast(subscriptionRestoreFailedToast);
     return;

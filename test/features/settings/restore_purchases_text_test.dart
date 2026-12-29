@@ -27,8 +27,8 @@ void main() {
             'lib/features/settings/subscription/presentation/subscription_actions.dart')
         .readAsStringSync()
         .replaceAll(RegExp(r'\s+'), ' ');
-    expect(
-        code, contains('final reached = await provider.restorePurchases();'));
+    expect(code,
+        contains('await waitOrGiveUp(context, provider.restorePurchases());'));
     expect(
         code,
         contains(

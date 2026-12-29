@@ -13,6 +13,7 @@ import 'package:parrokit/core/shared/utils/has_internet.dart';
 import 'package:parrokit/core/shared/utils/network_error.dart';
 import 'package:parrokit/core/shared/utils/remote_call_timeout.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
+import 'package:parrokit/core/shared/widgets/wait_or_give_up.dart';
 
 /// RevenueCat 대시보드의 offering 이름들. 거기와 같아야 한다.
 const String adsRemovalOfferingId = 'parrokit_ads_removed';
@@ -34,6 +35,32 @@ Future<void> toastStoreFailure(
 }) async =>
     say(await hasInternet() ? message : offlineMessage);
 
+/// 가게 화면을 여는 중인지. 두 번 눌러도 하나만 뜬다.
+bool _opening = false;
+
+/// [offeringId]에 붙은 가게 화면을 띄우고 어떻게 닫혔는지 돌려준다. 못 띄웠으면
+/// [PaywallResult.notPresented]다. 스토어를 읽지 못하면 던진다.
+///
+/// 상품을 읽어 오는 데 길면 15초가 걸린다. 전에는 그동안 아무 표시가 없어 안
+/// 눌린 줄 알고 또 눌렀고, 둘째 것까지 열렸다. 이제 빙글이를 보이고, 누르면
+/// 그만둔다(12-29).
+Future<PaywallResult> presentOffering(
+    BuildContext context, String offeringId) async {
+  if (_opening) return PaywallResult.cancelled;
+  _opening = true;
+  try {
+    final offerings = await waitOrGiveUp(
+        context, Purchases.getOfferings().timeout(shortCallTimeout));
+    if (offerings == null) return PaywallResult.cancelled;
+    final offering = offerings.all[offeringId];
+    // 없다고 인자 없이 띄우면 기본 offering(광고 제거)의 화면이 뜬다.
+    if (offering == null) return PaywallResult.notPresented;
+    return await RevenueCatUI.presentPaywall(offering: offering);
+  } finally {
+    _opening = false;
+  }
+}
+
 /// [offeringId]에 붙은 화면을 띄운다. 그 offering이 없으면 엉뚱한 화면을
 /// 띄우지 않고 까닭을 말한다.
 Future<void> showOfferingPaywall(
@@ -42,17 +69,14 @@ Future<void> showOfferingPaywall(
   required String notReadyToast,
   void Function(String message) say = showToast,
 }) async {
+  PaywallResult result;
   try {
-    final offerings = await Purchases.getOfferings().timeout(shortCallTimeout);
-    final offering = offerings.all[offeringId];
-    if (offering == null) {
-      await toastStoreFailure(notReadyToast, say: say);
-      return;
-    }
-    await RevenueCatUI.presentPaywall(offering: offering);
+    result = await presentOffering(context, offeringId);
   } catch (_) {
-    await toastStoreFailure(notReadyToast, say: say);
+    result = PaywallResult.notPresented;
   }
+  if (result != PaywallResult.notPresented) return;
+  await toastStoreFailure(notReadyToast, say: say);
 }
 
 /// 광고 제거 화면.
