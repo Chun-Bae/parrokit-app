@@ -71,6 +71,13 @@ class ShortsProvider extends ChangeNotifier {
   int _lastPrefetchAtLength = -1;
   final List<int> _warmupQueue = [];
 
+  /// 지금 보는 자리.
+  int _at = 0;
+
+  /// 보는 것 뒤로 몇 개까지 영상을 미리 받는지. 전에는 실린 열 개를 다 받아서, 서버에
+  /// 둔 클립이 많으면 쇼츠를 한 번 열 때마다 안 볼 영상까지 수백 MB를 받았다(12-29).
+  static const int warmupAhead = 2;
+
   /// 한 번에 로드할 클립 개수 (배치 크기)
   static const int pageSize = 10;
 
@@ -123,6 +130,8 @@ class ShortsProvider extends ChangeNotifier {
   /// 영영 불러오지 못해 클립 10개 이하일 때의 랜덤 반복 재생이 멈춥니다.
   Future<void> prefetchNextBatch(int currentIndex) async {
     if (currentIndex < 0) return;
+    _at = currentIndex;
+    _warmUp();
     final total = _shorts.length;
     if (total == 0 || currentIndex < total - 5) return;
     if (_lastPrefetchAtLength == total) return;
@@ -145,7 +154,7 @@ class ShortsProvider extends ChangeNotifier {
 
       if (newClips.isNotEmpty) {
         _shorts.addAll(newClips);
-        _enqueueWarmup(newClips);
+        _warmUp();
       }
     } finally {
       _loading = false;
@@ -182,6 +191,7 @@ class ShortsProvider extends ChangeNotifier {
   void removeItems(int count) {
     if (count <= 0 || count > _shorts.length) return;
     _shorts.removeRange(0, count);
+    _at = _at < count ? 0 : _at - count;
 
     // prefetchNextBatch는 "이 길이에서는 이미 당겨왔다"를 _lastPrefetchAtLength로
     // 기억한다. 여기서 길이가 줄어드는 건 미리 불러왔기 때문이 아니라 앞 배치를
@@ -201,15 +211,17 @@ class ShortsProvider extends ChangeNotifier {
     _warmupQueue.clear();
     _warmupRunning = false;
     _lastPrefetchAtLength = -1;
+    _at = 0;
   }
 
-  void _enqueueWarmup(List<ClipItem> items) {
-    final queuedIds = _warmupQueue.toSet();
-    for (final item in items) {
-      if (queuedIds.add(item.clip.id)) {
-        _warmupQueue.add(item.clip.id);
-      }
-    }
+  /// 지금 보는 것부터 [warmupAhead]개 뒤까지 차례로 받는다. 보는 것이 맨 앞이라,
+  /// 다음 것을 받느라 보는 것이 늦어지지 않는다.
+  void _warmUp() {
+    _warmupQueue
+      ..clear()
+      ..addAll({
+        for (final item in _shorts.skip(_at).take(1 + warmupAhead)) item.clip.id
+      });
     unawaited(_drainWarmupQueue(_warmupGeneration));
   }
 

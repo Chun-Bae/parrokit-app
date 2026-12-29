@@ -20,7 +20,7 @@ import 'package:video_player/video_player.dart';
 import 'package:parrokit/core/shared/widgets/paused_video.dart';
 import 'package:parrokit/data/local/app_database.dart'; // Segment 타입 사용
 import 'package:parrokit/core/state/provider/clip_provider.dart';
-import 'package:parrokit/features/collection/clip/shorts/presentation/widgets/video_layer_placeholder.dart';
+import 'package:parrokit/features/collection/clip/clip_opening.dart';
 import 'package:parrokit/features/collection/clip/shorts/presentation/widgets/action_rail.dart';
 import 'package:parrokit/features/collection/clip/shorts/presentation/sections/shorts_page_subtitle_section.dart';
 import 'package:parrokit/features/collection/clip/shorts/presentation/sections/shorts_page_control_section.dart';
@@ -460,7 +460,9 @@ class _ShortsPageState extends State<ShortsPage>
           ),
         );
       }
-      if (!_init || c == null) return const VideoLayerPlaceholder();
+      if (!_init || c == null) {
+        return ClipOpening(clipId: widget.clipId, color: Colors.white70);
+      }
 
       final aspect = c.value.aspectRatio == 0 ? 16 / 9 : c.value.aspectRatio;
 

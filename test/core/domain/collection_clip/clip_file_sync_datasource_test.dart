@@ -6,6 +6,7 @@
 // 캐시를 지우거나, 기기 원본을 '캐시'로 지운다.
 //
 // 실행: flutter test test/core/domain/collection_clip/clip_file_sync_datasource_test.dart
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -14,6 +15,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/domain/collection_clip/data/datasources/clip_file_sync_datasource.dart';
 import 'package:parrokit/core/domain/collection_clip/data/datasources/clip_source_ref_datasource.dart';
+import 'package:parrokit/core/domain/collection_clip/data/utils/clip_downloads.dart';
 import 'package:parrokit/core/infrastructure/services/cloud/google_drive_storage_service.dart';
 import 'package:parrokit/core/infrastructure/services/cloud/user_file_storage.dart';
 import 'package:parrokit/data/local/app_database.dart';
@@ -31,6 +33,9 @@ class _PathProvider extends PathProviderPlatform
 /// R2 대신. 받으라는 것을 적고 'server' 글을 쓴다.
 class _Storage implements UserFileStorage {
   final downloads = <String>[];
+
+  /// 걸어 두면 이것이 끝날 때까지 받는 중이다.
+  Completer<void>? gate;
   @override
   Future<void> downloadToFile(
       {String? path,
@@ -38,6 +43,8 @@ class _Storage implements UserFileStorage {
       required File destination,
       void Function(int received, int total)? onProgress}) async {
     downloads.add('${path ?? '-'} ${url ?? '-'}');
+    onProgress?.call(38, 100);
+    await gate?.future;
     await destination.parent.create(recursive: true);
     await destination.writeAsString('server');
   }
@@ -189,6 +196,41 @@ void main() {
       expect(storage.downloads, ['users/u1/clips/r1/video.mov -']);
       expect(
           await cacheRows(), ['${c.id}/u1/media/cache/r1/clip_${c.id}.mov/42']);
+    });
+
+    // 쇼츠는 첫 영상을 화면과 '미리 받기'가 함께 달라고 한다. 따로 받으면 늦게 끝난
+    // 쪽이 받아 둔 파일을 지우고 실패했다(12-29).
+    test('같은 영상을 둘이 함께 달라고 하면 한 번만 받는다', () async {
+      final c = await serverClip();
+      storage.gate = Completer<void>();
+      final both = Future.wait(
+          [sync.ensurePlayableClipFile(c), sync.ensurePlayableClipFile(c)]);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      // 얼마나 받았는지는 누가 열었든 화면이 알 수 있다.
+      expect(clipDownloads.value, {c.id: (title: '내 영상 #1', progress: 0.38)});
+
+      storage.gate!.complete();
+      final path = '${docs.path}/media/cache/r1/clip_${c.id}.mov';
+      expect(await both, [path, path]);
+      expect(storage.downloads, hasLength(1));
+      expect(File(path).existsSync(), isTrue);
+      expect(await cacheRows(), hasLength(1));
+      expect(clipDownloads.value, isEmpty);
+    });
+
+    test('받다 실패하면 받는 중에서 빠지고, 다시 열면 다시 받는다', () async {
+      final c = await serverClip();
+      storage.gate = Completer<void>();
+      final first = sync.ensurePlayableClipFile(c);
+      final failed = expectLater(first, throwsA('offline'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      storage.gate!.completeError('offline');
+      await failed;
+      expect(clipDownloads.value, isEmpty);
+
+      storage.gate = null;
+      await sync.ensurePlayableClipFile(c);
+      expect(storage.downloads, hasLength(2));
     });
 
     // 주소만 남은 서버 클립(정리 잡 반복 900). 다른 테스트는 경로가 있거나 둘 다

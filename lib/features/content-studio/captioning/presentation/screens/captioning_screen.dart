@@ -26,6 +26,7 @@ import '../../../hub/presentation/content_studio_app_bar.dart';
 import '../../../hub/presentation/studio_hub_provider.dart';
 import '../sections/sections.dart';
 import 'video_part_screen.dart';
+import 'package:parrokit/features/collection/clip/clip_opening.dart';
 import 'package:parrokit/features/content-studio/captioning/domain/validators/clip_validator.dart';
 
 /// 클립 에디터 화면.
@@ -293,26 +294,7 @@ class _CaptioningBodyState extends State<_CaptioningBody> {
                 Positioned.fill(
                   child: Container(
                     color: Theme.of(context).colorScheme.surface,
-                    child: Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const CircularProgressIndicator(),
-                          const SizedBox(height: 16),
-                          Text(
-                            '클립 정보를 불러오고 있어요',
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodyMedium
-                                ?.copyWith(
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSurfaceVariant,
-                                ),
-                          ),
-                        ],
-                      ),
-                    ),
+                    child: ClipOpening(clipId: vm.clipId),
                   ),
                 ),
             ],

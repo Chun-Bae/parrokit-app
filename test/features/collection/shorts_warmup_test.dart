@@ -1,4 +1,6 @@
-// 쇼츠 목록을 읽으면 실린 클립을 차례로 미리 불러 둔다(반복 717).
+// 쇼츠는 보는 것과 그 뒤 두 개만 차례로 미리 불러 둔다(반복 717, 12-29).
+//
+// 전에는 실린 열 개를 다 불러서, 서버에 둔 클립이 많으면 안 볼 영상까지 받았다.
 //
 // 미리 불러 두기 고리의 `generation != _warmupGeneration`이면 그만(새로 읽었으면
 // 옛 줄은 버림)을 `==`로 바꿔도 통과했다. 그러면 지금 줄도 바로 그만둬서
@@ -74,17 +76,48 @@ void main() {
 
   Future<void> drain() => Future<void>.delayed(Duration.zero);
 
-  test('읽은 클립을 차례로 미리 불러 둔다', () async {
-    final provider = ShortsProvider(
-        _Repo(db, [
-          [_item(1), _item(2), _item(3)]
-        ]),
-        clips);
+  List<ClipItem> items(int from, int to) =>
+      [for (var i = from; i <= to; i++) _item(i)];
 
+  test('보는 것과 뒤의 두 개만 차례로 미리 불러 둔다', () async {
+    final provider = ShortsProvider(_Repo(db, [items(1, 10)]), clips);
     await provider.loadInitial();
     await drain();
-
     expect(clips.fetched, [1, 2, 3]);
+
+    clips.fetched.clear();
+    await provider.prefetchNextBatch(1);
+    await drain();
+    expect(clips.fetched, [2, 3, 4]);
+  });
+
+  test('넘기면 받던 것만 마저 받고, 줄은 넘긴 자리부터 다시 선다', () async {
+    clips.gates[1] = Completer<void>();
+    final provider = ShortsProvider(_Repo(db, [items(1, 10)]), clips);
+    await provider.loadInitial();
+    await drain();
+    expect(clips.fetched, [1]);
+
+    await provider.prefetchNextBatch(4);
+    clips.gates[1]!.complete();
+    await drain();
+    expect(clips.fetched, [1, 5, 6, 7]);
+  });
+
+  test('앞의 묶음을 버려도 보던 자리부터 이어 받는다', () async {
+    final provider =
+        ShortsProvider(_Repo(db, [items(1, 10), items(11, 20)]), clips);
+    await provider.loadInitial();
+    await provider.prefetchNextBatch(9); // 뒤의 묶음이 붙는다
+    await drain();
+    expect(clips.fetched.toSet(), containsAll([10, 11, 12]));
+
+    clips.fetched.clear();
+    await provider.prefetchNextBatch(10);
+    provider.removeItems(10);
+    await provider.prefetchNextBatch(0);
+    await drain();
+    expect(clips.fetched.toSet(), {11, 12, 13});
   });
 
   test('새로 읽으면 옛 줄의 남은 클립은 버리고 새 줄을 불러 둔다', () async {
