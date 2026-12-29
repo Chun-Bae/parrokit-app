@@ -158,12 +158,15 @@ void main() {
     await tester.pumpAndSettle();
     // 테스트에는 스토어가 없어 늘 못 연다.
     final topup = find.byKey(const ValueKey('not-enough-topup'));
-    await tester.runAsync(() async {
-      await tester.tap(topup);
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-    });
-    await tester.pumpAndSettle();
     final note = find.byKey(const ValueKey('get-parrots-note'));
+    await tester.runAsync(() => tester.tap(topup));
+    // 정해진 시간만 기다리면 컴퓨터가 바쁠 때 모자란다(12-29). 적힐 때까지 본다.
+    for (var i = 0; i < 200 && note.evaluate().isEmpty; i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
     expect(note, findsOneWidget);
     expect(find.byType(SnackBar), findsNothing);
     expect(tester.widget<OutlinedButton>(topup).onPressed, isNotNull);

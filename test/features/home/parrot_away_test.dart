@@ -109,11 +109,12 @@ void main() {
 
     Future<void> settle() async {
       int seen() => made.length + handler.said.length + handler.stops;
-      // 한 번 조용한 것으로는 모자란다. 바쁠 때는 파일을 찾는 데만 60ms가 넘어
-      // 다음 문장을 틀기 전에 끝난 줄 알았다(12-29 전체 테스트).
-      for (var quiet = 0; quiet < 4;) {
+      // 음성을 만든 뒤 파일을 닫는 일은 디스크가 바쁘면 한참 걸린다. 조용한
+      // 시간만 재서 끝난 줄 알았다가 전체 테스트에서 두 번 걸렸다(12-29).
+      for (var quiet = 0; quiet < 2;) {
         final before = seen();
-        await Future<void>.delayed(const Duration(milliseconds: 40));
+        await away.idle;
+        await Future<void>.delayed(const Duration(milliseconds: 30));
         quiet = making > 0 || seen() != before ? 0 : quiet + 1;
       }
     }

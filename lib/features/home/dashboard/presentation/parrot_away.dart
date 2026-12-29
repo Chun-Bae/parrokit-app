@@ -114,6 +114,10 @@ class ParrotAway implements PieceFeeder {
 
   final _files = <String, Future<String?>>{};
   Future<void> _queue = Future.value();
+
+  /// 만들던 음성이 다 끝날 때. 파일을 닫는 일까지 친다.
+  @visibleForTesting
+  Future<void> get idle => _queue;
   Completer<bool>? _making;
   int _named = 0;
 
