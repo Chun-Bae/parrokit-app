@@ -137,7 +137,7 @@ class _CaptioningBodyState extends State<_CaptioningBody> {
     final hubProvider = context.watch<StudioHubProvider?>();
     hubProvider?.setWorkCheck(
       'caption',
-      () => mounted && !vm.isUntouchedNew,
+      () => mounted && vm.asksBeforeLeaving,
       onDiscard: vm.discardDraft,
     );
 
@@ -369,9 +369,9 @@ class _CaptioningBodyState extends State<_CaptioningBody> {
       await showSttConfirmDialog(context, vm: vm);
       return;
     }
-    // 아무것도 안 했으면 잃을 것이 없으니 묻지 않고 닫는다.
+    // 아무것도 안 적었으면 잃을 것이 없으니 묻지 않고 닫는다.
     // 편집으로 열어 구경만 한 때도 마찬가지다(5차 523).
-    if (vm.isUntouchedNew || vm.isUnchangedEdit) {
+    if (!vm.asksBeforeLeaving) {
       await _close(context, vm.closeResult);
       return;
     }

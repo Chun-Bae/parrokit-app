@@ -162,6 +162,42 @@ void main() {
     await close(again);
   });
 
+  // 묻지 않고 나가므로 남기지도 않는다. 남기면 다음 새 클립이 안 쓰기로 한 영상을
+  // 들고 열린다(12-29).
+  test('영상만 고르고 나갔으면 남기지 않고 영상도 지운다', () async {
+    final vm = await open();
+    await vm.reopenFile(staged.path, name: '여행.mov', originalPath: staged.path);
+    expect(vm.hasOnlyVideo, isTrue);
+    await close(vm);
+    await until(() => !staged.existsSync());
+    expect(staged.existsSync(), isFalse);
+
+    final again = await open();
+    expect(again.picked, isNull);
+    expect(again.isUntouchedNew, isTrue);
+    await close(again);
+  });
+
+  test('영상을 지웠어도 적은 자막은 남긴다', () async {
+    final vm = await open();
+    await vm.reopenFile(staged.path, name: '여행.mov', originalPath: staged.path);
+    vm.setSegmentAt(0,
+        start: '00:00.000',
+        end: '00:01.000',
+        original: 'はい',
+        pron: '',
+        ko: '네');
+    vm.removePicked();
+    await close(vm);
+
+    final again = await open();
+    await until(() => again.segmentForms.first.koCtl.text == '네');
+    expect(again.picked, isNull);
+    expect(again.segmentForms.first.koCtl.text, '네');
+    again.discardDraft();
+    await close(again);
+  });
+
   test('영상이 치워졌으면 글과 구간만 돌아온다', () async {
     await close(await make());
     staged.deleteSync();

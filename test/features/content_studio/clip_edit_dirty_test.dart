@@ -78,6 +78,8 @@ void main() {
     final screen = File(
             'lib/features/content-studio/captioning/presentation/screens/captioning_screen.dart')
         .readAsStringSync();
-    expect(screen, contains('vm.isUntouchedNew || vm.isUnchangedEdit'));
+    expect(screen, contains('if (!vm.asksBeforeLeaving) {'));
+    expect(provider,
+        contains('!(isUntouchedNew || isUnchangedEdit || hasOnlyVideo)'));
   });
 }

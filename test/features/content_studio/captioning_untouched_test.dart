@@ -140,6 +140,38 @@ void main() {
       await vm.setExistingFile(videoPath);
       expect(vm.isUntouchedNew, isFalse);
     });
+
+    // 적은 것이 없는데 '적은 내용이 모두 사라져요'라고 물었다(12-29).
+    test('영상만 골랐으면 나갈 때 묻지 않고, 하나라도 적으면 묻는다', () async {
+      for (final touch in <void Function(_Vm)>[
+        (vm) => vm.titleCtl.text = '제목',
+        (vm) => vm.tagsCtl.text = '여름',
+        (vm) => vm.tags.add('여름'),
+        (vm) => vm.collectionNameCtl.text = '폴더',
+        (vm) => vm.segmentForms.first.koCtl.text = '안녕',
+        (vm) => vm.segmentForms.first.endCtl.text = '00:01.000',
+      ]) {
+        final vm = open();
+        expect(vm.asksBeforeLeaving, isFalse);
+        await vm.setExistingFile(videoPath);
+        expect(vm.hasOnlyVideo, isTrue);
+        expect(vm.asksBeforeLeaving, isFalse);
+        touch(vm);
+        expect(vm.hasOnlyVideo, isFalse);
+        expect(vm.asksBeforeLeaving, isTrue);
+      }
+    });
+
+    // 묻지도 남기지도 않아 적은 자막이 사라졌다(12-29).
+    test('자막을 적고 영상을 지웠어도 나갈 때 묻는다', () async {
+      final vm = open();
+      await vm.setExistingFile(videoPath);
+      vm.segmentForms.first.originalCtl.text = 'Hello';
+      vm.removePicked();
+      expect(vm.picked, isNull);
+      expect(vm.isUntouchedNew, isFalse);
+      expect(vm.asksBeforeLeaving, isTrue);
+    });
   });
 
   group('편집', () {

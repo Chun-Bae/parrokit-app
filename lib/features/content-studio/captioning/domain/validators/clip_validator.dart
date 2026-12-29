@@ -114,6 +114,10 @@ class ClipValidator {
     return used.isEmpty ? segments : used;
   }
 
+  /// 구간에 적은 것이 하나도 없는지.
+  bool nothingWritten(List<SegmentInput> segments) =>
+      segments.every(_isUntouched);
+
   bool _isUntouched(SegmentInput s) =>
       s.hasNoText && _parseTimecode(s.end) <= _parseTimecode(s.start);
 

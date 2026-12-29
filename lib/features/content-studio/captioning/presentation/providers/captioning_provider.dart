@@ -165,8 +165,30 @@ class CaptioningProvider extends ChangeNotifier
   bool get isUntouchedNew =>
       clipId == null &&
       (picked == null || _formFingerprint() == _anotherFingerprint) &&
+      _nothingWritten;
+
+  /// 새 클립에서 영상만 고르고 아무것도 안 적었는지. 쓸 부분을 골라 잘랐으면
+  /// 거짓이다.
+  bool get hasOnlyVideo =>
+      clipId == null &&
+      picked != null &&
+      usedPart == null &&
+      _anotherFingerprint == null &&
+      _nothingWritten;
+
+  /// 나가면 잃을 것이 있어 물어야 하는지.
+  ///
+  /// 전에는 영상만 고르고 나가도 '적은 내용이 모두 사라져요'라고 물었다. 적은 것이
+  /// 없으니 맞지 않는 말이고, 영상은 다시 고르면 된다(12-29).
+  bool get asksBeforeLeaving =>
+      !(isUntouchedNew || isUnchangedEdit || hasOnlyVideo);
+
+  /// 자막 줄도 본다. 전에는 자막을 적고 영상을 지운 뒤 나가면 묻지도 남기지도
+  /// 않고 사라졌다(12-29).
+  bool get _nothingWritten =>
       titleCtl.text.trim().isEmpty &&
       tagsCtl.text.trim().isEmpty &&
+      _validator.nothingWritten(_segmentInputs()) &&
       (_anotherFingerprint != null ||
           tags.isEmpty &&
               collectionNameCtl.text.trim() ==
@@ -781,6 +803,9 @@ class CaptioningProvider extends ChangeNotifier
   void dispose() {
     // 알림을 눌러 화면이 닫히는 때처럼 묻지 않고 닫혔으면 만들던 것을 남긴다.
     // 그때는 고른 영상도 지우지 않는다. 안 쓰면 48시간 뒤 sweepOld가 치운다.
+    // 영상만 고른 것은 남기지 않는다. 남기면 다음 '새 클립'이 안 쓰기로 한 영상을
+    // 들고 열린다.
+    if (hasOnlyVideo) discardDraft();
     final kept = _keeper?.dispose() ?? false;
     _disposed = true;
     KeepScreenOn.set(this, false);

@@ -404,6 +404,15 @@ void main() {
       expect(closed, [null]);
     });
 
+    testWidgets('영상만 골랐으면 묻지 않고 닫는다', (tester) async {
+      final closed = await open(tester);
+      await pickVideo(tester);
+      await back(tester);
+
+      expect(find.text('편집을 그만둘까요?'), findsNothing);
+      expect(closed, [null]);
+    });
+
     // 닫을 몫(onClose)이 없고 더 돌아갈 화면도 없으면(맨 아래 화면) 아무것도
     // 하지 않는다. `context.mounted && canPop()`을 `||`로 바꿔도 통과했다(정리
     // 잡 반복 676) - 그러면 맨 아래 화면을 꺼내 빈 화면이 된다.
