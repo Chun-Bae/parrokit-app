@@ -14,12 +14,12 @@ import 'package:parrokit/core/shared/utils/user_error_message.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
 import 'package:parrokit/core/shared/utils/keep_screen_on.dart';
+import 'package:parrokit/core/shared/utils/time_left.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/core/shared/utils/study_share.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
 import 'package:parrokit/data/local/app_database.dart';
 import 'package:parrokit/features/collection/clip/export/data/subtitle_burn_service.dart';
-import 'package:parrokit/features/collection/clip/export/domain/subtitle_burn.dart';
 
 const String subtitleExportTitle = '자막 넣어 내보내기';
 const String subtitleExportCancelLabel = '그만두기';
@@ -130,7 +130,7 @@ class SubtitleExportSheetState extends State<SubtitleExportSheet> {
             if (!mounted) return;
             setState(() {
               progress = value;
-              timeLeft = burnTimeLeft(DateTime.now().difference(began), value);
+              timeLeft = timeLeftText(DateTime.now().difference(began), value);
             });
           },
         )

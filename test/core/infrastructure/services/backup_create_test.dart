@@ -12,8 +12,8 @@
 // - 클립을 담으면 DB(app.db)와 앱 폴더 파일을 담되, 예전 백업 zip·manifest·study·progress는 빼고
 //   (study·progress는 지금 값으로 새로 만든다) 앱 폴더의 예전 백업 찌꺼기는 지운다
 // - 문장·단어만 고르면 DB·미디어 없이 study.json·progress.json만(진도가 하나도 없으면 progress.json은 안 담는다)
-// - 진행: 확인 → 확인(총 용량) → 압축 → 저장
-//   **지금 동작(결함 후보): 총 용량에 DB가 두 번 들어간다**(zip에는 한 번)
+// - 진행: 확인 → 확인(총 용량) → 압축(담은 만큼, 끝까지 찬다) → 저장
+// - 그만두면 만들던 zip을 지우고 저장 창을 열지 않는다(12-29)
 // - 저장했든 못 했든 앱 폴더에 만든 zip은 지운다, 못 했으면 던진다
 //
 // 실행: flutter test test/core/infrastructure/services/backup_create_test.dart
@@ -25,6 +25,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/content/my_sentence_store.dart';
 import 'package:parrokit/core/content/progress_transfer.dart';
 import 'package:parrokit/core/content/study_data_transfer.dart';
+import 'package:parrokit/core/infrastructure/services/backup_cancelled.dart';
 import 'package:parrokit/core/infrastructure/services/backup_service.dart';
 import 'package:parrokit/features/settings/more/presentation/widgets/backup_progress_dialog.dart'
     show BackupProgress, BackupProgressState;
@@ -97,6 +98,30 @@ void main() {
         reason: '찌꺼기 정리도 시작하지 않는다');
   });
 
+  test('담는 중에 그만두면 만들던 zip을 지우고 저장하지 않는다', () async {
+    write('app.db', 'DB');
+    // 담는 데 몇 초는 걸리게 한다. 다 담기를 기다렸다 멈추면 안 된다.
+    final big = File(p.join(docs.path, 'clips', 'big.mp4'))
+      ..createSync(recursive: true);
+    big.writeAsBytesSync(List.filled(64 * 1024 * 1024, 7));
+
+    final stop = BackupStop();
+    final states = <BackupProgressState>[];
+    await expectLater(
+        service.createBackup(
+          stop: stop,
+          onProgress: (e) {
+            states.add(e.state);
+            if (e.processedBytes == 2) stop.ask();
+          },
+        ),
+        throwsA(isA<BackupCancelled>()));
+
+    expect(states, isNot(contains(BackupProgressState.saving)));
+    expect(docsFiles(), ['app.db', 'clips/big.mp4']);
+    expect(downloads.listSync(), isEmpty);
+  });
+
   test('클립을 담으면 DB와 앱 폴더 파일을 담고, 예전 백업·되돌리기 찌꺼기는 빼고 지운다', () async {
     write('app.db', 'DB');
     write('clips/a.mp4', 'VIDEO');
@@ -130,12 +155,16 @@ void main() {
       BackupProgressState.checking,
       BackupProgressState.checking,
       BackupProgressState.compressing,
+      // 담은 파일마다 한 번씩(DB·영상·썸네일)
+      BackupProgressState.compressing,
+      BackupProgressState.compressing,
+      BackupProgressState.compressing,
       BackupProgressState.saving,
     ]);
-    // 지금 동작(결함 후보): 미디어 폴더가 앱 폴더 전체라 app.db가 미디어 훑기에도 걸려
-    // **총 용량에 DB가 두 번 들어간다**(DB 2 + 훑기의 DB 2 + 영상 5 + 썸네일 3).
-    // zip에는 한 번만 담긴다(압축 쪽이 dbPath를 건너뛴다) - 진행 창 숫자만 크다.
-    expect(progress[1].totalBytes, 2 + 2 + 5 + 3);
+    // 전에는 앱 폴더를 훑다 만난 DB를 한 번 더 세어, 막대가 끝까지 안 찼다.
+    expect(progress[1].totalBytes, 2 + 5 + 3);
+    expect(progress[3].fraction, 0.2, reason: 'DB부터 담는다');
+    expect(progress[5].fraction, 1);
     final entries = (manifest['entries'] as List).cast<Map<String, dynamic>>();
     expect(entries.where((e) => e['path'] == 'app.db'), hasLength(1));
   }, skip: macOnly);

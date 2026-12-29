@@ -1,3 +1,5 @@
+import 'dart:async';
+
 // 사용자가 파일 고르기·저장을 그만둔 것(5차 362).
 //
 // 전에는 이것도 Exception으로 던져서 '안 됐어요 / 불러오지 못했어요' 빨간
@@ -8,6 +10,24 @@ class BackupCancelled implements Exception {
 
   @override
   String toString() => 'BackupCancelled';
+}
+
+/// 도는 백업·불러오기를 그만두게 하는 것(12-29).
+///
+/// 창의 '그만두기'가 [ask]를 부르고, 일하는 쪽은 멈춰도 되는 자리마다 [check]를
+/// 부른다. 전에는 영상이 많아 몇 분이 걸려도 그만둘 길이 없었다.
+class BackupStop {
+  final _asked = Completer<void>();
+
+  Future<void> get whenAsked => _asked.future;
+
+  void ask() {
+    if (!_asked.isCompleted) _asked.complete();
+  }
+
+  void check() {
+    if (_asked.isCompleted) throw const BackupCancelled();
+  }
 }
 
 /// 백업 파일을 저장하려 한 결과.

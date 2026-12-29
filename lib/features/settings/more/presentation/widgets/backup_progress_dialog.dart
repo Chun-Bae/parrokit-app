@@ -3,12 +3,12 @@
 // ============================================================================
 //
 // [역할]
-// 백업 및 복원 작업의 진행 상황을 단계별로 사용자에게 보여주는 다이얼로그.
+// 백업·불러오기를 하는 동안 얼마나 됐는지 보여 주는 창.
 //
 // [단계]
-// 1. Initial: 작업 설명 및 시작 확인
-// 2. Progress: 진행률(LinearProgressIndicator) 및 상태 텍스트 표시
-// 3. Result: 성공/실패 결과 아이콘 및 메시지 표시
+// 1. 묻기: 클립을 불러올 때만(지금 것이 지워진다)
+// 2. 하는 중: 얼마나 됐고 얼마나 남았는지, 그만두기
+// 3. 못 했을 때: 까닭. 다 되면 창을 닫고 토스트로 알린다
 //
 // [사용법]
 // showDialog(
@@ -23,12 +23,13 @@
 import 'package:parrokit/core/shared/utils/user_error_message.dart';
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
 import 'package:parrokit/core/shared/utils/keep_screen_on.dart';
+import 'package:parrokit/core/shared/utils/show_toast.dart';
+import 'package:parrokit/core/shared/utils/time_left.dart';
 import 'package:flutter/material.dart';
 import 'package:parrokit/core/infrastructure/services/backup_cancelled.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
 import 'package:parrokit/core/content/study_data_transfer.dart';
-import 'package:parrokit/core/shared/theme/app_tokens.dart';
 
 enum BackupDialogType {
   backup,
@@ -103,16 +104,22 @@ class BackupProgress {
     this.processedBytes,
   });
 
-  /// 용량 표시 문자열 (예: "12.5 MB / 35.2 MB")
-  String? get sizeLabel {
-    if (totalBytes == null || totalBytes == 0) return null;
-    final totalMB = (totalBytes! / 1024 / 1024).toStringAsFixed(1);
-    if (processedBytes != null) {
-      final processedMB = (processedBytes! / 1024 / 1024).toStringAsFixed(1);
-      return '$processedMB / $totalMB MB';
-    }
-    return '$totalMB MB';
+  /// 얼마나 했는지(0~1). 모르면 null.
+  double? get fraction {
+    final (total, done) = (totalBytes, processedBytes);
+    if (total == null || total <= 0 || done == null) return null;
+    return (done / total).clamp(0.0, 1.0);
   }
+
+  /// 지금 그만둬도 되는가. 저장 창이 떠 있으면 거기서 닫고, 자료를 바꾸는 중에는
+  /// 끝까지 해야 한다.
+  bool get canStop => switch (state) {
+        BackupProgressState.saving ||
+        BackupProgressState.restoring ||
+        BackupProgressState.done =>
+          false,
+        _ => true,
+      };
 }
 
 class BackupProgressDialog extends StatefulWidget {
@@ -129,12 +136,16 @@ class BackupProgressDialog extends StatefulWidget {
   /// 들어왔는지는 끝나야 알아서 그때 부른다.
   final String Function()? doneMessage;
 
+  /// '그만두기'가 부른다. 없으면 그만두기 단추도 없다.
+  final BackupStop? stop;
+
   const BackupProgressDialog({
     super.key,
     required this.type,
     required this.onStart,
     this.parts = const BackupParts.all(),
     this.doneMessage,
+    this.stop,
   });
 
   /// 시작하기 전에 묻는가. 지금 것이 지워지는 클립 불러오기만 묻는다.
@@ -152,11 +163,14 @@ class _BackupProgressDialogState extends State<BackupProgressDialog> {
   /// 현재 단계 (0: 대기, 1: 진행 중, 2: 완료)
   int _step = 0;
 
-  /// 현재 진행 상태
-  BackupProgressState _currentState = BackupProgressState.idle;
+  BackupProgress _progress =
+      const BackupProgress(state: BackupProgressState.idle);
 
-  /// 용량 표시 라벨
-  String? _sizeLabel;
+  /// 남은 시간을 셈하려고, 처음으로 한 만큼을 안 때부터 잰다.
+  final _clock = Stopwatch();
+
+  /// '그만두기'를 눌러 멈추기를 기다리는 중
+  bool _stopping = false;
 
   /// 작업 성공 여부 (완료 단계에서 사용)
   bool? _isSuccess;
@@ -182,19 +196,20 @@ class _BackupProgressDialogState extends State<BackupProgressDialog> {
   // UI Helpers
   // ─────────────────────────────────────────────────────────────────
 
-  /// 끝난 뒤에는 제목을 두지 않는다. 전에는 '다 됐어요' 아래에 '백업했어요.',
-  /// '안 됐어요' 아래에 '백업하지 못했어요.'로 같은 말을 두 번 했다(12-28).
-  String? get _title {
-    if (_step == 2) return null;
-    // 더보기 카드의 칸 이름('백업' · '불러오기')과 같은 말로 둔다(5차).
-    return widget.type == BackupDialogType.backup ? '데이터 백업' : '데이터 불러오기';
-  }
+  /// 끝난 뒤에는 제목을 두지 않는다. 전에는 '안 됐어요' 아래에 '백업하지
+  /// 못했어요.'로 같은 말을 두 번 했다(12-28).
+  ///
+  /// 하는 동안에는 '데이터 백업' 아래에 '백업하는 중'과 '데이터 확인 · 데이터 압축 ·
+  /// 파일 저장' 세 줄이 더 있었다. 몇 분을 기다리는 사람이 궁금한 것은 얼마나
+  /// 남았는지라, 막대와 남은 시간만 둔다(12-29).
+  String? get _title => switch (_step) {
+        0 => '데이터 불러오기',
+        1 => widget.type == BackupDialogType.backup ? '백업하는 중' : '불러오는 중',
+        _ => null,
+      };
 
   /// 묻는 단계는 클립을 불러올 때만 있다.
   static const String _startLabel = '불러오기 시작';
-
-  String get _headerLabel =>
-      widget.type == BackupDialogType.backup ? '백업하는 중' : '불러오는 중';
 
   // ─────────────────────────────────────────────────────────────────
   // Actions
@@ -203,31 +218,34 @@ class _BackupProgressDialogState extends State<BackupProgressDialog> {
   Future<void> _handleStart() async {
     setState(() {
       _step = 1;
-      _currentState = BackupProgressState.idle;
-      _sizeLabel = null;
+      _progress = const BackupProgress(state: BackupProgressState.idle);
     });
 
     // 영상까지 담으면 몇 분 걸린다. 그동안 화면이 꺼지지 않게 한다('주2').
     KeepScreenOn.set(this, true);
     try {
       await widget.onStart((progress) {
-        if (mounted) {
-          setState(() {
-            _currentState = progress.state;
-            _sizeLabel = progress.sizeLabel;
-          });
-        }
+        if (!mounted) return;
+        if (progress.fraction != null) _clock.start();
+        setState(() => _progress = progress);
       });
 
-      if (mounted) {
+      if (!mounted) return;
+      if (widget.asks) {
+        // 클립을 불러오면 앱이 다시 켜진다. 켜지지 않는 때를 위해 창을 남긴다.
         setState(() {
           _step = 2;
           _isSuccess = true;
-          _currentState = BackupProgressState.done;
         });
+        return;
       }
+      // 전에는 '백업했어요.'만 있는 창에서 '확인'을 한 번 더 눌러야 했다(12-29).
+      Navigator.of(context).pop();
+      showToast(widget.doneMessage?.call() ??
+          (widget.type == BackupDialogType.backup ? '백업했어요.' : '다 불러왔어요.'));
     } on BackupCancelled {
-      // 사용자가 저장 창을 닫은 것이다. 실패가 아니니 이 창도 닫는다.
+      // 사용자가 저장 창을 닫았거나 '그만두기'를 눌렀다. 실패가 아니니 이 창도
+      // 닫는다.
       if (mounted) Navigator.of(context).pop();
     } catch (e, stack) {
       AppLogger.e(
@@ -240,7 +258,6 @@ class _BackupProgressDialogState extends State<BackupProgressDialog> {
           _step = 2;
           _isSuccess = false;
           _errorMessage = backupFailureMessage(e, type: widget.type);
-          _currentState = BackupProgressState.done;
         });
       }
     } finally {
@@ -301,123 +318,32 @@ class _BackupProgressDialogState extends State<BackupProgressDialog> {
     );
   }
 
-  /// 2. 진행 화면
+  /// 2. 하는 중
   Widget _buildProgressStep(ThemeData theme) {
-    final cs = theme.colorScheme;
-    final isBackup = widget.type == BackupDialogType.backup;
-
-    // 백업 단계 정의 (State, Label, Icon)
-    final backupSteps = [
-      (BackupProgressState.checking, '데이터 확인', Icons.folder_open_rounded),
-      (BackupProgressState.compressing, '데이터 압축', Icons.archive_rounded),
-      (BackupProgressState.saving, '파일 저장', Icons.save_alt_rounded),
-    ];
-
-    // 복원 단계 정의
-    final restoreSteps = [
-      (BackupProgressState.analyzing, '파일 확인', Icons.manage_search_rounded),
-      (BackupProgressState.extracting, '압축 풀기', Icons.unarchive_rounded),
-      (BackupProgressState.restoring, '데이터 넣기', Icons.restore_page_rounded),
-    ];
-
-    final steps = isBackup ? backupSteps : restoreSteps;
-
-    // 현재 상태의 인덱스 계산
-    int currentIndex = -1;
-    for (int i = 0; i < steps.length; i++) {
-      if (steps[i].$1 == _currentState) {
-        currentIndex = i;
-        break;
-      }
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // 헤더: 아이콘 + 제목 + 용량 (SttProgressCard 스타일)
-        Row(
-          children: [
-            Icon(
-              isBackup ? Icons.backup_rounded : Icons.restore_rounded,
-              color: cs.primary,
-              size: 20,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                _headerLabel,
-                style: theme.textTheme.labelLarge?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: context.tokens.primary,
-                ),
-              ),
-            ),
-            if (_sizeLabel != null)
-              Text(
-                _sizeLabel!,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: context.tokens.primary,
-                ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        // 단계별 리스트
-        ...steps.asMap().entries.map((entry) {
-          final index = entry.key;
-          final (state, label, icon) = entry.value;
-
-          final isCompleted = currentIndex > index;
-          final isActive = currentIndex == index;
-
-          return Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(
-              children: [
-                // Status Icon
-                if (isCompleted)
-                  Icon(Icons.check_circle, color: cs.primary, size: 20)
-                else if (isActive)
-                  SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: cs.primary,
-                    ),
-                  )
-                else
-                  Icon(Icons.circle_outlined,
-                      color: cs.onSurface.withValues(alpha: 0.3), size: 20),
-
-                const SizedBox(width: 12),
-
-                // Category Icon
-                Icon(
-                  icon,
-                  size: 18,
-                  color: isActive || isCompleted
-                      ? cs.primary
-                      : cs.onSurface.withValues(alpha: 0.4),
-                ),
-
-                const SizedBox(width: 8),
-
-                // Label
-                Text(
-                  label,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
-                    color: isActive || isCompleted
-                        ? cs.onSurface
-                        : cs.onSurface.withValues(alpha: 0.5),
-                  ),
-                ),
-              ],
-            ),
-          );
-        }),
-      ],
+    final fraction = _progress.fraction;
+    final left =
+        fraction == null ? null : timeLeftText(_clock.elapsed, fraction);
+    return SizedBox(
+      width: double.maxFinite,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          LinearProgressIndicator(
+            key: const ValueKey('backup-progress'),
+            value: fraction == 0 ? null : fraction,
+            minHeight: 8,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            [
+              if (fraction != null) '${(fraction * 100).round()}%',
+              if (left != null) left,
+            ].join(' · '),
+            style: theme.textTheme.labelSmall
+                ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          ),
+        ],
+      ),
     );
   }
 
@@ -429,8 +355,6 @@ class _BackupProgressDialogState extends State<BackupProgressDialog> {
         isSuccess ? theme.colorScheme.primary : theme.colorScheme.error;
     final icon = isSuccess ? Icons.check_circle_rounded : Icons.error_rounded;
 
-    final successMessage = widget.doneMessage?.call() ??
-        (widget.type == BackupDialogType.backup ? '백업했어요.' : '다 불러왔어요.');
     final failureMessage = widget.type == BackupDialogType.backup
         ? '백업하지 못했어요.'
         : loadFailedMessage;
@@ -442,7 +366,7 @@ class _BackupProgressDialogState extends State<BackupProgressDialog> {
           Icon(icon, size: 48, color: color),
           const SizedBox(height: 16),
           Text(
-            isSuccess ? successMessage : failureMessage,
+            isSuccess ? '다 불러왔어요.' : failureMessage,
             style: theme.textTheme.titleMedium?.copyWith(
               fontWeight: FontWeight.bold,
             ),
@@ -471,7 +395,21 @@ class _BackupProgressDialogState extends State<BackupProgressDialog> {
   }
 
   List<Widget>? _buildActions(BuildContext context) {
-    if (_step == 1) return null; // 진행 중에는 버튼 없음
+    if (_step == 1) {
+      final stop = widget.stop;
+      if (stop == null || !_progress.canStop) return null;
+      return [
+        TextButton(
+          onPressed: _stopping
+              ? null
+              : () {
+                  setState(() => _stopping = true);
+                  stop.ask();
+                },
+          child: const Text('그만두기'),
+        ),
+      ];
+    }
 
     if (_step == 2) {
       // 완료 시 닫기/확인 버튼

@@ -15,6 +15,7 @@ import 'package:parrokit/core/content/study_file_name.dart';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:parrokit/core/infrastructure/services/backup_cancelled.dart';
 import 'package:parrokit/core/infrastructure/services/backup_service.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
@@ -44,14 +45,19 @@ Future<void> runBackup(
   if (parts == null || !context.mounted) return;
 
   final accountId = _accountIdOf(context);
+  final stop = BackupStop();
   await showDialog<void>(
     context: context,
     barrierDismissible: false,
     builder: (context) => BackupProgressDialog(
       type: BackupDialogType.backup,
       parts: parts,
+      stop: stop,
       onStart: (onProgress) => BackupService.instance.createBackup(
-          onProgress: onProgress, parts: parts, accountId: accountId),
+          onProgress: onProgress,
+          parts: parts,
+          accountId: accountId,
+          stop: stop),
     ),
   );
 }
@@ -80,20 +86,23 @@ Future<void> runRestore(BuildContext context) async {
         : await showBackupPartsSheet(context, restoring: true, initial: inFile);
     if (parts != null && context.mounted) {
       final accountId = _accountIdOf(context);
+      final stop = BackupStop();
       await showDialog<void>(
         context: context,
         barrierDismissible: false,
         builder: (context) => BackupProgressDialog(
           type: BackupDialogType.restore,
           parts: parts,
+          stop: stop,
           onStart: (onProgress) => service.restoreBackup(
               onProgress: onProgress,
               only: parts,
               accountId: accountId,
-              zipPath: path),
+              zipPath: path,
+              stop: stop),
           // 하나도 안 들어왔을 때도 그대로 말한다(5차). '다 불러왔어요.'만
-          // 보이면 다 들어온 줄 알고 백업 파일을 지운다. 전에는 이 말이 창을
-          // 닫은 뒤 토스트로 따로 떴고, 시작도 안 하고 취소해도 떴다(12-29).
+          // 보이면 다 들어온 줄 알고 백업 파일을 지운다. 전에는 시작도 안 하고
+          // 취소해도 이 말이 떴다(12-29).
           // 클립을 불러오면 앱이 다시 켜져서 이 창이 남지 않는다.
           doneMessage: parts.clips
               ? null

@@ -163,17 +163,17 @@ void main() {
     expect(find.textContaining('건너뛰어요'), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('backup-parts-confirm')));
-    await settle(tester, () => find.text('확인').evaluate().isNotEmpty);
-    // 몇 개 들어왔는지는 그 창에서 한 번만 말한다.
+    // 다 되면 창이 저절로 닫히고, 몇 개 들어왔는지 한 번만 말한다.
+    await settle(
+        tester,
+        () =>
+            find.byType(SnackBar).evaluate().isNotEmpty &&
+            find.byType(BackupProgressDialog).evaluate().isEmpty);
     expect(find.text('문장 1개를 불러왔어요.'), findsOneWidget);
     expect(find.text('다 불러왔어요.'), findsNothing);
     final mine = await tester.runAsync(() => MySentenceStore.load('guest'));
     expect(mine!.map((s) => s.text), ['From backup']);
 
-    await tester.tap(find.text('확인'));
-    await settle(
-        tester, () => find.byType(BackupProgressDialog).evaluate().isEmpty);
-    expect(find.textContaining('불러왔어요'), findsNothing);
     // 고르며 생긴 사본은 남기지 않는다.
     await settle(tester, () => !File(picker.path!).existsSync());
   });
@@ -186,7 +186,7 @@ void main() {
     // 하나만 든 파일은 고를 것이 없다. 바로 불러온다.
     await tapRestore(tester, BackupProgressDialog);
     expect(find.byType(BackupPartsSheet), findsNothing);
-    await settle(tester, () => find.text('확인').evaluate().isNotEmpty);
+    await settle(tester, () => find.byType(SnackBar).evaluate().isNotEmpty);
     expect(find.text('새로 들어온 문장과 단어는 없어요.'), findsOneWidget);
   });
 
@@ -216,7 +216,7 @@ void main() {
     await tester.tap(part('clips'));
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('backup-parts-confirm')));
-    await settle(tester, () => find.text('확인').evaluate().isNotEmpty);
+    await settle(tester, () => find.byType(SnackBar).evaluate().isNotEmpty);
     expect(find.text('문장 1개를 불러왔어요.'), findsOneWidget);
     expect(File('${root.path}/docs/app.db').readAsStringSync(), 'now-db');
   });

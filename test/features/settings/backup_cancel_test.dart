@@ -5,6 +5,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/infrastructure/services/backup_cancelled.dart';
+import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/features/settings/more/presentation/widgets/backup_progress_dialog.dart';
 
 Future<void> _pumpDialog(
@@ -13,6 +14,7 @@ Future<void> _pumpDialog(
 ) async {
   // 앱에서처럼 창으로 띄운다. 백업은 뜨자마자 시작한다(12-28).
   await tester.pumpWidget(MaterialApp(
+    scaffoldMessengerKey: scaffoldMessengerKey,
     home: Scaffold(
       body: Builder(
         builder: (context) => TextButton(
@@ -55,7 +57,8 @@ void main() {
     await _pumpDialog(tester, (_) async {});
     expect(find.text('백업했어요.'), findsOneWidget);
     expect(find.text('다 됐어요'), findsNothing);
-    expect(find.text('데이터 백업'), findsNothing);
-    expect(find.text('확인'), findsOneWidget);
+    // 닫으려고 한 번 더 누르지 않는다(12-29).
+    expect(find.text('확인'), findsNothing);
+    expect(find.byType(BackupProgressDialog), findsNothing);
   });
 }

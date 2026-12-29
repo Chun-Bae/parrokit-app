@@ -13,11 +13,13 @@ import 'package:parrokit/data/models/user.dart' show guestAccountId;
 // Core Layer > Services
 // ============================================================================
 
+import 'dart:async';
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:typed_data' show Uint8List;
 import 'dart:io' show File, Directory, Platform;
 
-import 'package:flutter/foundation.dart' show compute, visibleForTesting;
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:archive/archive_io.dart';
 import 'package:archive/archive.dart' as a;
 import 'package:crypto/crypto.dart';
@@ -185,6 +187,7 @@ class BackupService {
     Function(BackupProgress)? onProgress,
     BackupParts parts = const BackupParts.all(),
     String accountId = guestAccountId,
+    BackupStop? stop,
   }) async {
     if (parts.isEmpty) throw Exception(backupNoPartsMessage);
     // 1단계: 데이터 확인
@@ -215,6 +218,8 @@ class BackupService {
     if (parts.clips && await media.exists()) {
       await for (final ent in media.list(recursive: true, followLinks: false)) {
         if (ent is! File) continue;
+        // DB는 위에서 셌다. 두 번 세면 진행 막대가 끝까지 차지 않는다.
+        if (ent.path == db.path) continue;
         final base = p.basename(ent.path);
         // 앱 폴더를 훑어 담는데, 되돌리기가 거기에 남겨 둔 제 파일까지
         // 같이 담겼다(5차). study.json·progress.json·manifest.json은
@@ -239,7 +244,7 @@ class BackupService {
       totalBytes: totalBytes,
     ));
 
-    // 2단계: 데이터 압축 (compute()로 별도 스레드에서 실행)
+    // 2단계: 데이터 압축 (별도 Isolate에서 실행)
     onProgress?.call(BackupProgress(
       state: BackupProgressState.compressing,
       totalBytes: totalBytes,
@@ -265,8 +270,7 @@ class BackupService {
 
     final backupZip = File(backupZipPath);
 
-    // compute()로 별도 Isolate에서 압축 실행
-    await compute(
+    await _runApart(
       compressBackup,
       BackupCompressParams(
         zipPath: backupZipPath,
@@ -280,6 +284,12 @@ class BackupService {
         mediaRelativeDir: mediaRelativeDir,
         timestamp: ts.toIso8601String(),
       ),
+      onBytes: (bytes) => onProgress?.call(BackupProgress(
+        state: BackupProgressState.compressing,
+        totalBytes: totalBytes,
+        processedBytes: bytes,
+      )),
+      stop: stop,
     ).catchError((Object error, StackTrace stack) async {
       // 반쯤 만든 zip을 두면 꽉 찬 폰을 더 채운 채 다음 백업까지 남는다
       // ('마3', 12-26).
@@ -313,7 +323,61 @@ class BackupService {
   // Isolate Helpers (static)
   // ─────────────────────────────────────────────────────────────────────────────
 
-  /// 별도 Isolate에서 실행되는 압축 로직.
+  /// [work]를 별도 Isolate에서 돌린다. 한 만큼을 [onBytes]로 알리고, 그만두라고
+  /// 하면 하던 파일이 끝나기를 기다리지 않고 멈춘 뒤 [BackupCancelled]를 던진다.
+  static Future<void> _runApart<P>(
+    void Function(P params, void Function(int bytes) onBytes) work,
+    P params, {
+    void Function(int bytes)? onBytes,
+    BackupStop? stop,
+  }) async {
+    stop?.check();
+    final port = ReceivePort();
+    final done = Completer<void>();
+    port.listen((message) {
+      switch (message) {
+        case final int bytes:
+          // 그만두기를 누른 뒤에 온 보고로 막대가 더 차지 않게 한다.
+          if (!done.isCompleted) onBytes?.call(bytes);
+        case (final Object error, final StackTrace stack):
+          if (!done.isCompleted) done.completeError(error, stack);
+        case [final String error, final String? stack]:
+          if (!done.isCompleted) {
+            done.completeError(
+                RemoteError(error, stack ?? ''), StackTrace.current);
+          }
+        default: // 끝났다(onExit)
+          if (!done.isCompleted) done.complete();
+      }
+    });
+    try {
+      final isolate = await Isolate.spawn(
+        _apartMain<P>,
+        (work, params, port.sendPort),
+        onError: port.sendPort,
+        onExit: port.sendPort,
+      );
+      unawaited(stop?.whenAsked
+          .then((_) => isolate.kill(priority: Isolate.immediate)));
+      await done.future;
+      stop?.check();
+    } finally {
+      port.close();
+    }
+  }
+
+  static void _apartMain<P>(
+      (void Function(P, void Function(int)), P, SendPort) job) {
+    final (work, params, port) = job;
+    try {
+      work(params, port.send);
+    } catch (error, stack) {
+      // 까닭(폰이 꽉 참 등)을 가리려면 예외가 그대로 와야 한다.
+      port.send((error, stack));
+    }
+  }
+
+  /// 별도 Isolate에서 실행되는 압축 로직. 담은 만큼(바이트)을 [onBytes]로 알린다.
   ///
   /// 전에는 파일을 읽다 실패하면 빈 catch로 넘기고, manifest에는 그 파일이
   /// 들어간 것처럼 적었다. 그래서 이런 일이 생겼다.
@@ -330,8 +394,10 @@ class BackupService {
   /// 파일 선택창 없이 압축만 부를 수 있게 공개했다. 전에는 private static이라
   /// 위 버그에 회귀 테스트를 붙일 수 없었다.
   @visibleForTesting
-  static void compressBackup(BackupCompressParams params) {
+  static void compressBackup(BackupCompressParams params,
+      [void Function(int bytes)? onBytes]) {
     final encoder = ZipFileEncoder();
+    var done = 0;
     encoder.create(params.zipPath);
 
     final entries = <Map<String, dynamic>>[];
@@ -354,6 +420,7 @@ class BackupService {
         'sha256': sha256.convert(bytes).toString(),
         'bytes': bytes.length,
       });
+      onBytes?.call(done += bytes.length);
     }
 
     // 압축하는 쪽이 스스로 적는 이름. 훑어 담는 파일이 같은 이름으로
@@ -403,6 +470,7 @@ class BackupService {
         'sha256': sha256.convert(bytes).toString(),
         'bytes': bytes.length,
       });
+      onBytes?.call(done += bytes.length);
     }
 
     // 문장·단어 파일. 무결성 검사는 다른 파일과 같게 entries에 적는다.
@@ -448,7 +516,35 @@ class BackupService {
     encoder.addArchiveFile(
         a.ArchiveFile('manifest.json', manifestBytes.length, manifestBytes));
 
-    encoder.close();
+    encoder.closeSync();
+  }
+
+  /// 별도 Isolate에서 zip을 [params]의 root 아래에 푼다. 푼 만큼을 [onBytes]로
+  /// 알린다. 전에는 화면과 같은 데서 풀어, 큰 영상 하나를 푸는 동안 화면이 멈췄다.
+  static void _extractAll(({String zipPath, String root}) params,
+      [void Function(int bytes)? onBytes]) {
+    final input = InputFileStream(params.zipPath);
+    var done = 0;
+    try {
+      for (final file in ZipDecoder().decodeStream(input)) {
+        // 압축 안 이름이 묶음 밖을 가리키면(../) 풀지 않는다(5차).
+        final outPath = safeExtractPath(params.root, file.name);
+        if (outPath == null) {
+          throw StateError('백업 파일 안에 이상한 경로가 있어요: ${file.name}');
+        }
+        if (!file.isFile) {
+          Directory(outPath).createSync(recursive: true);
+          continue;
+        }
+        File(outPath).parent.createSync(recursive: true);
+        final out = OutputFileStream(outPath);
+        file.writeContent(out);
+        out.closeSync();
+        onBytes?.call(done += file.size);
+      }
+    } finally {
+      input.closeSync();
+    }
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -563,6 +659,7 @@ class BackupService {
     BackupParts only = const BackupParts.all(),
     String accountId = guestAccountId,
     String? zipPath,
+    BackupStop? stop,
   }) async {
     // 지난 되돌리기의 숫자를 지운다. 이 값을 안 비우면, 글을 못 읽고 넘어간
     // 되돌리기 뒤에 화면이 '문장 3개를 불러왔어요' 같은 지난번 숫자를 그대로
@@ -601,30 +698,37 @@ class BackupService {
       rethrow;
     }
 
+    // 푼 것을 하나씩 다시 읽어 맞는지 보므로, 목록(manifest)만 빼고 두 번 센다.
+    var unpacked = 0;
+    var toCheck = 0;
+    for (final file in archive.files) {
+      unpacked += file.size;
+      if (p.basename(file.name) != 'manifest.json') toCheck += file.size;
+    }
+    void extracted(int bytes) => onProgress?.call(BackupProgress(
+          state: BackupProgressState.extracting,
+          totalBytes: unpacked + toCheck,
+          processedBytes: bytes,
+        ));
+
+    /// 여기까지는 임시 폴더만 썼다. 그만두라고 했으면 그것만 지우고 멈춘다.
+    Future<void> stopIfAsked() async {
+      try {
+        stop?.check();
+      } on BackupCancelled {
+        try {
+          await _deleteDir(tmpDir);
+        } catch (_) {}
+        rethrow;
+      }
+    }
+
     // 2단계: 압축 해제
-    onProgress?.call(BackupProgress(state: BackupProgressState.extracting));
+    extracted(0);
 
     try {
-      for (final file in archive) {
-        await Future.delayed(const Duration(milliseconds: 1)); // UI 양보
-
-        // 압축 안 이름이 묶음 밖을 가리키면(../) 풀지 않는다(5차).
-        final outPath = safeExtractPath(tmpDir.path, file.name);
-        if (outPath == null) {
-          throw StateError('백업 파일 안에 이상한 경로가 있어요: ${file.name}');
-        }
-
-        if (file.isFile) {
-          await File(outPath).parent.create(recursive: true);
-          final out = OutputFileStream(outPath);
-          file.writeContent(out);
-          await out.close();
-        } else {
-          try {
-            await Directory(outPath).create(recursive: true);
-          } catch (_) {}
-        }
-      }
+      await _runApart(_extractAll, (zipPath: zipPath, root: tmpDir.path),
+          onBytes: extracted, stop: stop);
     } catch (e) {
       try {
         await _deleteDir(tmpDir);
@@ -669,7 +773,9 @@ class BackupService {
 
     // 엔트리 검증
     final List entries = manifestMap['entries'] ?? [];
+    var checked = 0;
     for (final e in entries) {
+      await stopIfAsked();
       final rel = (e['path'] as String?) ?? '';
       if (rel.isEmpty || p.isAbsolute(rel) || rel.contains('..')) {
         try {
@@ -695,6 +801,7 @@ class BackupService {
           throw StateError('Hash mismatch for $rel');
         }
       }
+      extracted(unpacked + (checked += await tmpFile.length()));
     }
 
     // 백업에 무엇이 담겼는지. 예전 백업에는 이 칸이 없어 클립만 담긴 것으로 읽는다.
@@ -713,6 +820,10 @@ class BackupService {
       } catch (_) {}
       throw Exception(backupNothingRestoredMessage);
     }
+
+    // 3단계: 데이터 복원. 여기부터는 지금 자료가 바뀌므로 그만두지 못한다.
+    await stopIfAsked();
+    onProgress?.call(BackupProgress(state: BackupProgressState.restoring));
 
     // 문장·단어 되돌리기. 파일 옮기기 전에 해 둔다(앱이 다시 켜지기 때문).
     var idMap = const <String, String>{};
@@ -784,9 +895,6 @@ class BackupService {
       } catch (_) {}
       rethrow;
     }
-
-    // 3단계: 데이터 복원
-    onProgress?.call(BackupProgress(state: BackupProgressState.restoring));
 
     var restored = false;
     try {

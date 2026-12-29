@@ -3,7 +3,7 @@
 // 시작 전 안내와 끝난 뒤(다 됐어요·안 됐어요·그만둠)는 묶여 있었지만, 그 사이는
 // 한 줄도 돌지 않았다. 여기서 틀리면
 // - 클립까지 되돌리는 도중에 뒤로가기로 창이 닫혀, 끝났는지도 모른 채 앱을 쓴다
-// - 지금 하는 단계가 아니라 다른 단계에 도는 표시가 붙는다
+// - 몇 분을 기다리는데 얼마나 남았는지 모르고, 그만둘 수도 없다(12-29)
 // - 창이 사라진 뒤에 온 보고가 닫힌 화면을 건드려 넘어진다
 //
 // 실행: flutter test test/features/settings/backup_progress_steps_test.dart
@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:parrokit/core/content/study_data_transfer.dart';
 import 'package:parrokit/core/infrastructure/services/backup_cancelled.dart';
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
+import 'package:parrokit/core/shared/utils/show_toast.dart';
 import 'package:parrokit/features/settings/more/presentation/widgets/backup_progress_dialog.dart';
 
 const _mb = 1024 * 1024;
@@ -41,13 +42,20 @@ class _Job {
 
 void main() {
   late _Job job;
+  late BackupStop stop;
 
-  setUp(() => job = _Job());
+  setUp(() {
+    job = _Job();
+    stop = BackupStop();
+  });
 
   /// 앞 화면('더보기')에서 창을 띄운다. 닫히면 창이 없어진다.
   Future<void> open(WidgetTester tester,
-      {BackupDialogType type = BackupDialogType.backup}) async {
+      {BackupDialogType type = BackupDialogType.backup,
+      BackupParts parts = const BackupParts.all(),
+      String Function()? doneMessage}) async {
     await tester.pumpWidget(MaterialApp(
+      scaffoldMessengerKey: scaffoldMessengerKey,
       home: Builder(
         builder: (context) => Scaffold(
           body: Center(
@@ -55,8 +63,13 @@ void main() {
               onPressed: () => showDialog<void>(
                 context: context,
                 barrierDismissible: false,
-                builder: (_) =>
-                    BackupProgressDialog(type: type, onStart: job.start),
+                builder: (_) => BackupProgressDialog(
+                  type: type,
+                  parts: parts,
+                  onStart: job.start,
+                  doneMessage: doneMessage,
+                  stop: stop,
+                ),
               ),
               child: const Text('더보기'),
             ),
@@ -66,7 +79,7 @@ void main() {
     ));
     await tester.tap(find.text('더보기'));
     // 백업은 뜨자마자 돈다(12-28). 도는 표시가 끝없이 돌아 settle은 못 쓴다.
-    if (type == BackupDialogType.backup) {
+    if (type == BackupDialogType.backup || !parts.clips) {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
     } else {
@@ -94,155 +107,101 @@ void main() {
     return popped;
   }
 
-  /// 그 단계 줄이 지금 어떤 꼴인가: 끝남 / 도는 중 / 기다림.
-  String status(WidgetTester tester, String label) {
-    final row =
-        find.ancestor(of: find.text(label), matching: find.byType(Row)).first;
-    bool has(Finder what) =>
-        find.descendant(of: row, matching: what).evaluate().isNotEmpty;
-    final bold = tester.widget<Text>(find.text(label)).style!.fontWeight ==
-        FontWeight.bold;
-    if (has(find.byIcon(Icons.check_circle))) return bold ? '?' : '끝남';
-    if (has(find.byType(CircularProgressIndicator))) {
-      return bold ? '도는 중' : '?';
-    }
-    if (has(find.byIcon(Icons.circle_outlined))) return bold ? '?' : '기다림';
-    return '?';
-  }
+  double? bar(WidgetTester tester) => tester
+      .widget<LinearProgressIndicator>(
+          find.byKey(const ValueKey('backup-progress')))
+      .value;
+  final stopButton = find.widgetWithText(TextButton, '그만두기');
 
-  List<String> statuses(WidgetTester tester, List<String> labels) =>
-      [for (final label in labels) status(tester, label)];
-
-  const backupLabels = ['데이터 확인', '데이터 압축', '파일 저장'];
-  const restoreLabels = ['파일 확인', '압축 풀기', '데이터 넣기'];
-
-  group('용량 표시', () {
-    test('전체를 모르면 적지 않는다', () {
-      expect(const BackupProgress(state: BackupProgressState.saving).sizeLabel,
-          isNull);
-      expect(
-          const BackupProgress(
-                  state: BackupProgressState.saving,
-                  totalBytes: 0,
-                  processedBytes: 5 * _mb)
-              .sizeLabel,
-          isNull);
-    });
-
-    test('전체만 알면 전체만 적는다', () {
-      expect(
-          const BackupProgress(
-                  state: BackupProgressState.saving, totalBytes: 35 * _mb)
-              .sizeLabel,
-          '35.0 MB');
-    });
-
-    test('처리한 양도 알면 앞에 적는다', () {
-      expect(
-          const BackupProgress(
-                  state: BackupProgressState.saving,
-                  totalBytes: 35 * _mb,
-                  processedBytes: 13107200)
-              .sizeLabel,
-          '12.5 / 35.0 MB');
-      // 아직 0이어도 '모른다'가 아니다.
-      expect(
-          const BackupProgress(
-                  state: BackupProgressState.saving,
-                  totalBytes: 35 * _mb,
-                  processedBytes: 0)
-              .sizeLabel,
-          '0.0 / 35.0 MB');
-    });
+  test('전체와 한 만큼을 다 알아야 얼마나 됐는지 안다', () {
+    double? fraction({int? total, int? done}) => BackupProgress(
+            state: BackupProgressState.compressing,
+            totalBytes: total,
+            processedBytes: done)
+        .fraction;
+    expect(fraction(), isNull);
+    expect(fraction(total: 0, done: 5), isNull);
+    expect(fraction(total: 10), isNull);
+    expect(fraction(total: 10, done: 0), 0);
+    expect(fraction(total: 10, done: 4), 0.4);
+    // 도는 사이 파일이 커져도 막대를 넘기지 않는다.
+    expect(fraction(total: 10, done: 12), 1);
   });
 
   group('도는 동안 보이는 것', () {
-    testWidgets('백업은 세 단계와 머리말을 보이고 단추는 없다', (tester) async {
+    testWidgets('백업은 막대와 얼마나 됐는지를 보인다', (tester) async {
       await run(tester);
-
       expect(job.starts, 1);
-      expect(find.text('데이터 백업'), findsOneWidget);
       expect(find.text('백업하는 중'), findsOneWidget);
-      for (final label in backupLabels) {
-        expect(find.text(label), findsOneWidget);
-      }
-      for (final label in restoreLabels) {
-        expect(find.text(label), findsNothing);
-      }
-      // 뒤 화면의 단추는 세지 않는다.
-      Finder inDialog(Type type) => find.descendant(
-          of: find.byType(BackupProgressDialog), matching: find.byType(type));
-      expect(inDialog(TextButton), findsNothing);
-      expect(inDialog(FilledButton), findsNothing);
+      expect(find.text('데이터 백업'), findsNothing);
+      expect(bar(tester), isNull, reason: '아직 모른다');
+      expect(find.textContaining('%'), findsNothing);
+
+      job.report(BackupProgressState.compressing,
+          total: 200 * _mb, processed: 0);
+      await tester.pump();
+      expect(bar(tester), isNull);
+      expect(find.text('0%'), findsOneWidget);
+
+      job.report(BackupProgressState.compressing,
+          total: 200 * _mb, processed: 85 * _mb);
+      await tester.pump();
+      expect(bar(tester), 0.425);
+      expect(find.text('43%'), findsOneWidget);
+      // 데이터 확인 · 데이터 압축 · 파일 저장 세 줄이 있었다(12-29).
+      expect(find.textContaining('데이터'), findsNothing);
+      expect(find.textContaining('MB'), findsNothing);
     });
 
-    testWidgets('불러오기는 제 세 단계와 머리말을 보인다', (tester) async {
+    testWidgets('불러오기도 같다', (tester) async {
       await run(tester, type: BackupDialogType.restore);
-
-      expect(find.text('데이터 불러오기'), findsOneWidget);
       expect(find.text('불러오는 중'), findsOneWidget);
-      for (final label in restoreLabels) {
-        expect(find.text(label), findsOneWidget);
-      }
-      for (final label in backupLabels) {
-        expect(find.text(label), findsNothing);
-      }
+      expect(find.text('데이터 불러오기'), findsNothing);
+      job.report(BackupProgressState.extracting, total: 10, processed: 5);
+      await tester.pump();
+      expect(bar(tester), 0.5);
+      expect(find.text('50%'), findsOneWidget);
     });
+  });
 
-    testWidgets('아직 보고가 없으면 셋 다 기다린다', (tester) async {
+  group('그만두기', () {
+    testWidgets('누르면 멈추라고 하고, 멈추면 창이 닫힌다', (tester) async {
       await run(tester);
-      expect(statuses(tester, backupLabels), ['기다림', '기다림', '기다림']);
+      job.report(BackupProgressState.compressing, total: 10, processed: 5);
+      await tester.pump();
+      expect(stop.check, returnsNormally);
+
+      await tester.tap(stopButton);
+      await tester.pump();
+      expect(stop.check, throwsA(isA<BackupCancelled>()));
+      // 멈추기를 기다리는 동안 또 누르지 않게 한다.
+      expect(tester.widget<TextButton>(stopButton).onPressed, isNull);
+      expect(find.byType(BackupProgressDialog), findsOneWidget);
+
+      job.fail(const BackupCancelled());
+      await tester.pumpAndSettle();
+      expect(find.byType(BackupProgressDialog), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
     });
 
-    testWidgets('보고한 단계만 돌고 앞 단계는 끝난 것으로 보인다', (tester) async {
-      await run(tester);
-
-      job.report(BackupProgressState.checking);
-      await tester.pump();
-      expect(statuses(tester, backupLabels), ['도는 중', '기다림', '기다림']);
-
-      job.report(BackupProgressState.compressing);
-      await tester.pump();
-      expect(statuses(tester, backupLabels), ['끝남', '도는 중', '기다림']);
-
-      job.report(BackupProgressState.saving);
-      await tester.pump();
-      expect(statuses(tester, backupLabels), ['끝남', '끝남', '도는 중']);
-    });
-
-    testWidgets('불러오기도 제 단계 차례로 간다', (tester) async {
+    // 여기서 멈추면 반쯤 바뀐 자료가 남는다.
+    testWidgets('자료를 바꾸는 동안에는 없다', (tester) async {
       await run(tester, type: BackupDialogType.restore);
-
-      job.report(BackupProgressState.extracting);
+      job.report(BackupProgressState.extracting, total: 10, processed: 5);
       await tester.pump();
-      expect(statuses(tester, restoreLabels), ['끝남', '도는 중', '기다림']);
+      expect(stopButton, findsOneWidget);
 
       job.report(BackupProgressState.restoring);
       await tester.pump();
-      expect(statuses(tester, restoreLabels), ['끝남', '끝남', '도는 중']);
+      expect(stopButton, findsNothing);
+      expect(bar(tester), isNull);
     });
 
-    // 지금 동작: 제 것이 아닌 단계는 어느 줄에도 안 붙는다(다 기다림).
-    testWidgets('다른 쪽 단계를 보고하면 어느 줄도 돌지 않는다(지금 동작)', (tester) async {
+    testWidgets('저장 창이 떠 있는 동안에도 없다', (tester) async {
       await run(tester);
-
-      job.report(BackupProgressState.extracting);
-      await tester.pump();
-      expect(statuses(tester, backupLabels), ['기다림', '기다림', '기다림']);
-    });
-
-    testWidgets('용량을 보고하면 머리말 옆에 적고, 용량 없는 보고가 오면 지운다', (tester) async {
-      await run(tester);
-      expect(find.textContaining('MB'), findsNothing);
-
-      job.report(BackupProgressState.compressing,
-          total: 35 * _mb, processed: 13107200);
-      await tester.pump();
-      expect(find.text('12.5 / 35.0 MB'), findsOneWidget);
-
       job.report(BackupProgressState.saving);
       await tester.pump();
-      expect(find.textContaining('MB'), findsNothing);
+      expect(stopButton, findsNothing);
     });
   });
 
@@ -258,20 +217,16 @@ void main() {
 
     // 문장·단어는 더하기만 해서 지워지는 것이 없다(12-29).
     testWidgets('문장·단어만 불러올 때도 바로 시작한다', (tester) async {
-      await tester.pumpWidget(MaterialApp(
-        home: BackupProgressDialog(
+      await open(tester,
           type: BackupDialogType.restore,
           parts: const BackupParts(clips: false),
-          onStart: job.start,
-          doneMessage: () => '문장 3개를 불러왔어요.',
-        ),
-      ));
-      await tester.pump();
+          doneMessage: () => '문장 3개를 불러왔어요.');
       expect(job.starts, 1);
       expect(find.text('불러오기 시작'), findsNothing);
 
       job.finish();
       await tester.pumpAndSettle();
+      expect(find.byType(BackupProgressDialog), findsNothing);
       expect(find.text('문장 3개를 불러왔어요.'), findsOneWidget);
       expect(find.text('다 불러왔어요.'), findsNothing);
     });
@@ -304,18 +259,16 @@ void main() {
       expect(find.text('불러오는 중'), findsOneWidget);
     });
 
-    testWidgets('끝난 뒤 확인을 누르면 닫는다', (tester) async {
+    // 전에는 '백업했어요.'만 있는 창에서 '확인'을 또 눌러야 했다(12-29).
+    testWidgets('백업이 다 되면 창을 닫고 알린다', (tester) async {
       await run(tester);
       job.finish();
       await tester.pumpAndSettle();
-      expect(find.text('백업했어요.'), findsOneWidget);
-
-      await tester.tap(find.widgetWithText(TextButton, '확인'));
-      await tester.pumpAndSettle();
       expect(find.byType(BackupProgressDialog), findsNothing);
+      expect(find.widgetWithText(SnackBar, '백업했어요.'), findsOneWidget);
     });
 
-    testWidgets('끝난 뒤에는 뒤로가기로도 닫힌다', (tester) async {
+    testWidgets('못 한 뒤에는 뒤로가기로도 닫힌다', (tester) async {
       await run(tester);
       job.fail(Exception('disk full'));
       await tester.pumpAndSettle();
@@ -327,7 +280,8 @@ void main() {
   });
 
   group('불러오기가 끝난 뒤', () {
-    testWidgets('다 되면 불러왔다고 한다', (tester) async {
+    // 클립을 불러오면 앱이 다시 켜진다. 켜지지 않아도 알 수 있게 창을 남긴다.
+    testWidgets('클립까지 불러왔으면 창에서 다 됐다고 한다', (tester) async {
       await run(tester, type: BackupDialogType.restore);
       job.finish();
       await tester.pumpAndSettle();
@@ -337,9 +291,9 @@ void main() {
       expect(find.text('데이터 불러오기'), findsNothing);
       expect(find.text('다 불러왔어요.'), findsOneWidget);
       expect(find.text('백업했어요.'), findsNothing);
-      // 도는 표시와 단계는 걷힌다.
       expect(find.text('불러오는 중'), findsNothing);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
     });
 
     testWidgets('못 하면 불러오지 못했다고 하고 할 일을 적는다(원문은 감춘다)', (tester) async {

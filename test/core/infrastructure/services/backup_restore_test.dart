@@ -162,6 +162,51 @@ void main() {
         ]));
   });
 
+  test('푸는 만큼 차오르고, 다 풀면 끝까지 찬다', () async {
+    picker.path = makeBackup();
+    final fractions = <double>[];
+    await service.restoreBackup(onProgress: (p) {
+      if (p.fraction case final value?) fractions.add(value);
+    });
+    expect(fractions.first, 0);
+    expect(fractions, orderedEquals([...fractions]..sort()));
+    expect(fractions.last, 1);
+    expect(fractions.where((f) => f > 0 && f < 1), isNotEmpty);
+  });
+
+  // 풀고 맞춰 보는 동안은 임시 폴더만 쓴다. 그때 그만두면 지금 자료가 그대로다.
+  for (final (moment, over) in [('푸는 중에', 0.0), ('맞춰 보는 중에', 0.5)]) {
+    test('$moment 그만두면 지금 자료는 그대로이고 임시 폴더도 안 남는다', () async {
+      picker.path = makeBackup();
+      final stop = BackupStop();
+      await expectLater(
+          service.restoreBackup(
+            stop: stop,
+            onProgress: (p) {
+              if ((p.fraction ?? 0) > over) stop.ask();
+            },
+          ),
+          throwsA(isA<BackupCancelled>()));
+      expect(read('app.db'), 'now-db');
+      expect(leftovers(), isEmpty);
+      expect(restarts, 0);
+    });
+  }
+
+  test('자료를 바꾸기 시작한 뒤에는 그만두라고 해도 끝까지 한다', () async {
+    picker.path = makeBackup();
+    final stop = BackupStop();
+    await service.restoreBackup(
+      stop: stop,
+      onProgress: (p) {
+        if (p.state == BackupProgressState.restoring) stop.ask();
+      },
+    );
+    expect(read('app.db'), 'backup-db');
+    expect(read('media/clip.mp4'), 'clip');
+    expect(restarts, 1);
+  });
+
   test('고르기 창을 그냥 닫으면 취소(실패 아님), 아무것도 안 바뀐다', () async {
     picker.path = null;
     await expectLater(service.restoreBackup(), throwsA(isA<BackupCancelled>()));

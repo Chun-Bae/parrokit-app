@@ -120,7 +120,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('백업 시작'), findsNothing);
-    await settle(tester, () => find.text('확인').evaluate().isNotEmpty);
+    await settle(tester, () => find.text('백업했어요.').evaluate().isNotEmpty);
 
     final zips = Directory('${root.path}/downloads')
         .listSync()
