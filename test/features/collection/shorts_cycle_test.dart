@@ -179,8 +179,8 @@ void main() {
       expect(code, contains('Future<void> refresh() => loadInitial();'));
       // 처음 불러오기 하나와 이어 붙이기(loadMore) 하나.
       expect('_loadRandomClips(limit: pageSize)'.allMatches(code).length, 2);
-      expect('_resetWarmupState();'.allMatches(code).length, 1,
-          reason: '비우기는 처음 불러오기 한 곳에서만');
+      expect('_resetWarmupState();'.allMatches(code).length, 2,
+          reason: '비우기는 처음 불러오기와 보던 데서 잇기(open)에서만');
     });
   });
 

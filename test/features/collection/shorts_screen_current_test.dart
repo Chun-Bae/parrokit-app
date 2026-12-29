@@ -56,7 +56,11 @@ class _Shorts extends ChangeNotifier implements ShortsProvider {
   @override
   void setAutoNext(bool value) {}
   @override
-  Future<void> loadInitial() async {}
+  Future<void> open() async {}
+  @override
+  int at = 0;
+  @override
+  Duration leftAt = Duration.zero;
 
   /// 다 받은 뒤 다시 읽으면 나올 클립.
   List<ClipItem> arrived = const [];
@@ -165,6 +169,14 @@ void main() {
     await tester.pump();
     await settle(tester);
   }
+
+  testWidgets('떠날 때 보던 클립에서 연다', (tester) async {
+    shorts.at = 1;
+    await open(tester);
+    expect(clips.asked, [2]);
+    expect(activity.logged, [2]);
+    expect(find.text('클립 2'), findsOneWidget);
+  });
 
   // 못 트는 클립에서 자동 넘김이 멈춰 섰다(손님 눈 목록 29 '수2', 12-26).
   Future<void> waitFailed(WidgetTester tester) async {

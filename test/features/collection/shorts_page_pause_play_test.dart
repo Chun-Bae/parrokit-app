@@ -74,7 +74,8 @@ class _Player extends VideoPlayerPlatform with MockPlatformInterfaceMixin {
   @override
   Future<void> setVolume(int playerId, double volume) async {}
   @override
-  Future<void> seekTo(int playerId, Duration position) async {}
+  Future<void> seekTo(int playerId, Duration position) async =>
+      calls.add('seek ${position.inSeconds}');
   @override
   Future<void> setPlaybackSpeed(int playerId, double speed) async {}
   @override
@@ -118,7 +119,10 @@ void main() {
   }
 
   Future<void> pumpPage(WidgetTester tester,
-      {List<Segment> segments = const [], ValueNotifier<int>? line}) async {
+      {List<Segment> segments = const [],
+      ValueNotifier<int>? line,
+      Duration startAt = Duration.zero,
+      ValueChanged<Duration>? onLeave}) async {
     await tester.pumpWidget(ChangeNotifierProvider<ClipProvider>.value(
       value: _Clips(),
       child: MaterialApp(
@@ -136,6 +140,8 @@ void main() {
               pauseSignal: paused,
               showSubtilte: true,
               line: line,
+              startAt: startAt,
+              onLeave: onLeave,
             ),
           ),
         ),
@@ -178,6 +184,56 @@ void main() {
     await tester.pump();
     await settle(tester);
     expect(player.calls, contains('play'));
+  });
+
+  // 전에는 홈에 갔다 오거나 '연습'에서 돌아오면 늘 처음부터 틀었다(12-29).
+  testWidgets('떠날 때 어디까지 봤는지 알리고, 그 자리부터 튼다', (tester) async {
+    Duration? left;
+    active.value = true;
+    await pumpPage(tester,
+        startAt: const Duration(seconds: 2), onLeave: (at) => left = at);
+    expect(player.calls.indexOf('seek 2'), isNonNegative);
+    expect(
+        player.calls.indexOf('seek 2'), lessThan(player.calls.indexOf('play')));
+
+    player.at = const Duration(seconds: 3);
+    await tester.pump(const Duration(milliseconds: 600));
+    await settle(tester);
+    await tester.pumpWidget(const SizedBox());
+    expect(left, const Duration(seconds: 3));
+  });
+
+  testWidgets("'연습'에서 돌아오면 보던 자리부터, 넘겼다 오면 처음부터", (tester) async {
+    active.value = true;
+    await pumpPage(tester);
+    player.at = const Duration(seconds: 3);
+    await tester.pump(const Duration(milliseconds: 600));
+    await settle(tester);
+    paused.value = true;
+    await settle(tester);
+    player.calls.clear();
+    paused.value = false;
+    await settle(tester);
+    expect(player.calls, contains('seek 3'));
+
+    await tester.pump(const Duration(milliseconds: 600));
+    await settle(tester);
+    active.value = false;
+    await tester.pump();
+    await settle(tester);
+    player.calls.clear();
+    active.value = true;
+    await tester.pump();
+    await settle(tester);
+    expect(player.calls, contains('play'));
+    expect(player.calls.where((c) => c.startsWith('seek')), isEmpty);
+  });
+
+  testWidgets('거의 다 보고 떠났으면 처음부터 튼다', (tester) async {
+    active.value = true;
+    await pumpPage(tester, startAt: const Duration(milliseconds: 4500));
+    expect(player.calls, contains('play'));
+    expect(player.calls.where((c) => c.startsWith('seek')), isEmpty);
   });
 
   // 재생 중인 화면은 화면 읽기에 이름 없는 칸이라 멈출 길을 몰랐다(고3, 12-27).

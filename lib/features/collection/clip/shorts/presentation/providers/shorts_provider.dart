@@ -71,8 +71,12 @@ class ShortsProvider extends ChangeNotifier {
   int _lastPrefetchAtLength = -1;
   final List<int> _warmupQueue = [];
 
-  /// 지금 보는 자리.
+  /// 지금 보는 자리. 쇼츠를 떠났다 오면 여기서 잇는다.
   int _at = 0;
+  int get at => _at;
+
+  /// 쇼츠를 떠날 때 [at]의 클립을 어디까지 봤는지.
+  Duration leftAt = Duration.zero;
 
   /// 보는 것 뒤로 몇 개까지 영상을 미리 받는지. 전에는 실린 열 개를 다 받아서, 서버에
   /// 둔 클립이 많으면 쇼츠를 한 번 열 때마다 안 볼 영상까지 수백 MB를 받았다(12-29).
@@ -96,13 +100,54 @@ class ShortsProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 쇼츠를 연다. 전에 넘기던 목록이 있으면 보던 클립부터 잇는다.
+  ///
+  /// 아래 탭은 화면을 새로 만든다. 전에는 그때마다 목록을 비우고 다시 섞어서, 홈에
+  /// 잠깐 갔다 오면 보던 클립이 사라지고 다시 찾을 길도 없었다(12-29). 그 사이 지우거나
+  /// 고친 클립이 있을 수 있어 같은 차례로 다시 읽는다.
+  Future<void> open() async {
+    if (_loading) return;
+    if (_shorts.isEmpty) return loadInitial();
+    final before = [for (final item in _shorts) item.clip.id];
+    final at = _at.clamp(0, before.length - 1);
+    _resetWarmupState();
+    _shorts.clear();
+    _loading = true;
+    notifyListeners();
+    try {
+      final again = await _repository.getClipsAgain(before);
+      final left = {for (final item in again) item.clip.id};
+      if (!left.contains(before[at])) leftAt = Duration.zero;
+      _shorts.addAll(again);
+      _at = before.take(at).where(left.contains).length;
+      if (_at >= again.length) _at = again.isEmpty ? 0 : again.length - 1;
+      // 끝에 가까우면 아직 안 나온 클립을 붙인다. 클립이 하나뿐이던 사람이 하나를 더
+      // 넣고 오면 넘길 곳이 없어 새 클립이 안 나온다.
+      if (_at >= _shorts.length - 5) {
+        final fresh = [
+          for (final item
+              in await _repository.getRandomClips(limit: pageSize, seen: _seen))
+            // 보던 목록이 통째로 지워졌으면 나왔던 것이라도 보인다.
+            if (again.isEmpty || !_seen.contains(item.clip.id)) item,
+        ];
+        _rememberSeen(fresh);
+        _shorts.addAll(fresh);
+      }
+      if (_shorts.isNotEmpty) _warmUp();
+    } finally {
+      _loading = false;
+      notifyListeners();
+    }
+  }
+
   /// 초기 데이터 로드 (첫 진입 또는 완전 초기화 시).
   ///
   /// 기존에 로드된 클립 목록을 모두 비우고([clear]),
   /// 새로운 랜덤 클립을 [limit]만큼 로드하여 채웁니다.
-  /// 화면 진입 시 한 번 호출됩니다.
+  /// 화면 진입 시에는 [open]이 부른다.
   Future<void> loadInitial() async {
     _resetWarmupState();
+    leftAt = Duration.zero;
     _shorts.clear();
     await _loadRandomClips(limit: pageSize);
   }

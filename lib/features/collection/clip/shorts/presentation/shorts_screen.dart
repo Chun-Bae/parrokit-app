@@ -80,7 +80,15 @@ class _ShortsScreenScreenState extends State<ShortsScreen> {
   // ─────────────────────────────────────────────────────────────────
   // State
   // ─────────────────────────────────────────────────────────────────
-  final PageController _pageController = PageController();
+  /// 목록이 처음 찰 때 만든다. 떠날 때 보던 클립에서 열려면 그때 안다.
+  PageController? _pageController;
+
+  /// 목록을 열기 전에는 지난번 목록이 남아 있다. 그 사이 계정이 바뀌었을 수도 있어
+  /// 그리지 않는다.
+  bool _opened = false;
+
+  /// 처음 보이는 클립을 틀기 시작할 자리.
+  Duration _startAt = Duration.zero;
   final ValueNotifier<bool> _pauseSignal = ValueNotifier<bool>(false);
   int _currentIndex = 0; // 현재 보는 클립 인덱스
 
@@ -122,8 +130,9 @@ class _ShortsScreenScreenState extends State<ShortsScreen> {
     if (!context.read<AdProvider>().premium) AdService().loadInterstitialAd();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
+      setState(() => _opened = true);
       context.read<ShortsProvider>().setAutoNext(AppConfig.autoNext);
-      context.read<ShortsProvider>().loadInitial();
+      context.read<ShortsProvider>().open();
     });
   }
 
@@ -157,8 +166,9 @@ class _ShortsScreenScreenState extends State<ShortsScreen> {
 
   void _goNext(int index, int count) {
     if (!context.read<ShortsProvider>().autoNext || index >= count - 1) return;
-    if (_pageController.hasClients && _pageController.page?.round() == index) {
-      _pageController.nextPage(
+    final pages = _pageController;
+    if (pages != null && pages.hasClients && pages.page?.round() == index) {
+      pages.nextPage(
         duration: const Duration(milliseconds: 700),
         curve: Curves.easeOutQuart,
       );
@@ -180,7 +190,7 @@ class _ShortsScreenScreenState extends State<ShortsScreen> {
   void dispose() {
     _pauseSignal.dispose();
     _line.dispose();
-    _pageController.dispose();
+    _pageController?.dispose();
     super.dispose();
   }
 
@@ -191,7 +201,7 @@ class _ShortsScreenScreenState extends State<ShortsScreen> {
   Widget build(BuildContext context) {
     return Consumer<ShortsProvider>(
       builder: (_, shorts, __) {
-        if (shorts.shorts.isEmpty) {
+        if (!_opened || shorts.shorts.isEmpty) {
           // 아래 탭 막대가 쇼츠에서는 늘 어둡다. 여기만 흰 화면이라 처음 온 사람은
           // 흰 바탕에 검은 막대를 봤다. 같은 어두운 색으로 맞춘다(12-29).
           return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -200,13 +210,20 @@ class _ShortsScreenScreenState extends State<ShortsScreen> {
               data: AppTheme.dark,
               child: Scaffold(
                 backgroundColor: Colors.black,
-                body: shorts.loading
+                body: !_opened || shorts.loading
                     ? const Center(child: CircularProgressIndicator())
                     : const _NoShorts(),
               ),
             ),
           );
         }
+
+        if (_pageController == null) {
+          _currentIndex = shorts.at;
+          _startAt = shorts.leftAt;
+        }
+        final pages =
+            _pageController ??= PageController(initialPage: _currentIndex);
 
         // removeItems로 목록이 줄어든 프레임에서 _currentIndex가 범위를
         // 넘을 수 있다. 아래에서 그대로 쓰므로 먼저 맞춘다.
@@ -230,11 +247,12 @@ class _ShortsScreenScreenState extends State<ShortsScreen> {
             body: Stack(
               children: [
                 PageView.builder(
-                  controller: _pageController,
+                  controller: pages,
                   scrollDirection: Axis.vertical,
                   itemCount: shorts.shorts.length,
                   onPageChanged: (i) {
                     _line.value = 0; // 새 클립은 첫 줄부터
+                    _startAt = Duration.zero;
                     // 초기 호출 한 번은 무시
                     if (!_initialized) {
                       _initialized = true;
@@ -257,7 +275,7 @@ class _ShortsScreenScreenState extends State<ShortsScreen> {
                       // (2) 화면 점프: 현재 i에서 10을 뺀 위치로 이동 (i=10 -> 0)
                       // jumpToPage는 즉시 반영되므로 끊김 없이 보임
                       final newIndex = i - batchSize;
-                      _pageController.jumpToPage(newIndex);
+                      pages.jumpToPage(newIndex);
 
                       // (3) 상태 업데이트
                       setState(() => _currentIndex = newIndex);
@@ -281,6 +299,8 @@ class _ShortsScreenScreenState extends State<ShortsScreen> {
                       segments: item.segments,
                       pauseSignal: _pauseSignal,
                       line: _line,
+                      startAt: index == current ? _startAt : Duration.zero,
+                      onLeave: (at) => shorts.leftAt = at,
                       showSubtilte: _showSubtitle,
                       onEnded: () {
                         _failedClips.clear();

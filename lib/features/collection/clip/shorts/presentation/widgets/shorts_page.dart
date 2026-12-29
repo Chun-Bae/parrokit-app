@@ -63,7 +63,15 @@ class ShortsPage extends StatefulWidget {
     required this.showSubtilte, // 자막 표시 여부
     this.onFailed, // 못 튼 채로 잠깐 지났을 때 콜백
     this.line, // 지금 보고 있는 자막 줄 번호를 적을 곳
+    this.startAt = Duration.zero, // 처음 틀 때 시작할 자리
+    this.onLeave, // 보던 채로 화면을 떠날 때 콜백
   });
+
+  /// 쇼츠를 떠났다 돌아온 클립이면 보던 자리.
+  final Duration startAt;
+
+  /// 이 클립을 보던 채로 쇼츠를 떠날 때, 어디까지 봤는지 알린다.
+  final ValueChanged<Duration>? onLeave;
 
   /// 보고 있는 동안 지금 자막 줄 번호를 여기에 적는다. 줄 사이의 빈 때는 바로 앞
   /// 줄이다. '연습'이 이 줄에서 열린다.
@@ -122,6 +130,11 @@ class _ShortsPageState extends State<ShortsPage>
   bool _wasPlayingBeforeDrag = false;
   Timer? _failed;
 
+  /// 다시 틀 때 시작할 자리. '연습'이나 광고에서 돌아왔을 때도 처음부터 틀었다
+  /// (12-29). 다른 클립으로 넘겼다 오면 처음부터다.
+  late Duration _resumeAt = widget.startAt;
+  Duration get _position => _controller?.value.position ?? _resumeAt;
+
   /// 전화가 와서 멈췄다. 끝나면 그 자리부터 잇는다.
   bool _heldByCall = false;
   late final AppLifecycleListener _lifecycle;
@@ -176,6 +189,7 @@ class _ShortsPageState extends State<ShortsPage>
     final paused = widget.pauseSignal.value;
     if (paused) {
       // 외부로 나갈 때: 즉시 해제
+      _resumeAt = _position;
       setActive(false);
     } else {
       // 복귀했을 때: 내가 활성 페이지면 다시 초기화/재생
@@ -226,6 +240,7 @@ class _ShortsPageState extends State<ShortsPage>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.isActive != widget.isActive) {
       setActive(widget.isActive);
+      _resumeAt = Duration.zero;
     }
     if (oldWidget.pauseSignal != widget.pauseSignal) {
       oldWidget.pauseSignal.removeListener(_onPauseSignalChanged);
@@ -264,6 +279,12 @@ class _ShortsPageState extends State<ShortsPage>
         return;
       }
 
+      // 거의 다 보고 떠났으면 처음부터 튼다.
+      final from = _resumeAt;
+      if (from > Duration.zero &&
+          from < c.value.duration - const Duration(seconds: 1)) {
+        await c.seekTo(from);
+      }
       await c.setLooping(!widget.autoNextEnabled);
       // 멈춤 신호(전면 광고 등) 중에 활성이 된 페이지는 만들어만 두고 틀지
       // 않는다. 신호가 풀리면 _onPauseSignalChanged가 튼다.
@@ -360,6 +381,7 @@ class _ShortsPageState extends State<ShortsPage>
 
   @override
   void dispose() {
+    if (widget.isActive) widget.onLeave?.call(_position);
     widget.pauseSignal.removeListener(_onPauseSignalChanged);
     CallState.busy.removeListener(_onCall);
     _lifecycle.dispose();

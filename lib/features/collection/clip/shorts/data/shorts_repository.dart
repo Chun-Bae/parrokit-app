@@ -64,21 +64,57 @@ class ShortsRepository {
     Set<int> seen = const {},
   }) async {
     final currentAccountId = _currentUid();
+    final shuffled = await _clipsOf(currentAccountId).get();
+    return _ready(
+      [
+        ...shuffled.where((c) => !seen.contains(c.id)),
+        ...shuffled.where((c) => seen.contains(c.id)),
+      ],
+      limit: limit,
+      currentAccountId: currentAccountId,
+    );
+  }
 
-    // 1. 랜덤 클립 조회
-    final shuffled = await (pdb.select(pdb.clips)
-          ..where((c) =>
-              c.ownerScope.equals(ClipStorageConstants.ownerScopeDevice) |
-              (currentAccountId == null
-                  ? const Constant(false)
-                  : (c.ownerScope
-                          .equals(ClipStorageConstants.ownerScopeAppAccount) &
-                      c.ownerKey.equals(currentAccountId))))
-          ..orderBy([
-            (c) => OrderingTerm(expression: const CustomExpression('RANDOM()'))
-          ]))
-        .get();
+  /// 전에 내준 클립을 같은 차례로 다시 읽는다. 그 사이 지운 것과 지금 계정의 것이
+  /// 아닌 것은 빠진다.
+  Future<List<ClipItem>> getClipsAgain(List<int> clipIds) async {
+    final currentAccountId = _currentUid();
+    final byId = {
+      for (final c in await (_clipsOf(currentAccountId)
+            ..where((c) => c.id.isIn(clipIds)))
+          .get())
+        c.id: c,
+    };
+    return _ready(
+      [
+        for (final id in clipIds)
+          if (byId[id] case final clip?) clip,
+      ],
+      limit: clipIds.length,
+      currentAccountId: currentAccountId,
+    );
+  }
 
+  /// 이 계정이 볼 수 있는 클립을 섞어서.
+  SimpleSelectStatement<$ClipsTable, Clip> _clipsOf(String? currentAccountId) =>
+      pdb.select(pdb.clips)
+        ..where((c) =>
+            c.ownerScope.equals(ClipStorageConstants.ownerScopeDevice) |
+            (currentAccountId == null
+                ? const Constant(false)
+                : (c.ownerScope
+                        .equals(ClipStorageConstants.ownerScopeAppAccount) &
+                    c.ownerKey.equals(currentAccountId))))
+        ..orderBy([
+          (c) => OrderingTerm(expression: const CustomExpression('RANDOM()'))
+        ]);
+
+  /// [ordered]에서 지금 틀 수 있는 것을 [limit]개까지 골라 태그와 자막을 붙인다.
+  Future<List<ClipItem>> _ready(
+    List<Clip> ordered, {
+    required int limit,
+    required String? currentAccountId,
+  }) async {
     // 이 기기에 둔 클립인데 영상 파일이 없으면(새 폰에 구글 백업으로 옮긴 때)
     // 쇼츠에 섞지 않는다. 넘길 때마다 '다시 불러오지 못했어요'만 떴다
     // (손님 눈 목록 29 '부2', 12-26).
@@ -88,10 +124,7 @@ class ShortsRepository {
     final clips = <Clip>[];
     final needInternet = <Clip>[];
     bool? online;
-    for (final c in [
-      ...shuffled.where((c) => !seen.contains(c.id)),
-      ...shuffled.where((c) => seen.contains(c.id)),
-    ]) {
+    for (final c in ordered) {
       if (clips.length >= limit) break;
       if (c.storageMode == ClipStorageConstants.storageModeLocal &&
           !await _hasVideo(c.sourceFilePath ?? c.filePath)) {
@@ -111,7 +144,7 @@ class ShortsRepository {
     if (clips.isEmpty) clips.addAll(needInternet.take(limit));
     if (clips.isEmpty) return [];
 
-    // 2. 태그 정보 로드 (효율적인 Batch 조회)
+    // 태그 정보 로드 (효율적인 Batch 조회)
     final tagsByClip = await tagsByClipId(pdb, clips.map((c) => c.id));
 
     final result = <ClipItem>[];
