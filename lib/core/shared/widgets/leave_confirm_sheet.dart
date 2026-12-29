@@ -17,7 +17,7 @@ import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
 Future<bool?> showLeaveConfirmSheet(
   BuildContext context, {
   required String title,
-  required String body,
+  String? body,
   required String stayLabel,
   String leaveLabel = '나가기',
 }) {
@@ -40,18 +40,21 @@ Future<bool?> showLeaveConfirmSheet(
               const SizedBox(height: 16),
               Text(
                 title,
+                textAlign: TextAlign.center,
                 style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
               ),
-              const SizedBox(height: 8),
-              Text(
-                body,
-                style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
-                      color: cs.onSurface.withValues(alpha: 0.7),
-                    ),
-                textAlign: TextAlign.center,
-              ),
+              if (body != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  body,
+                  style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
+                        color: cs.onSurface.withValues(alpha: 0.7),
+                      ),
+                  textAlign: TextAlign.center,
+                ),
+              ],
               const SizedBox(height: 24),
               Row(
                 children: [

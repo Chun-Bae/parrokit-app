@@ -128,7 +128,7 @@ void main() {
 
   testWidgets('묻지 않고 나가고, 다 되면 알려서 듣기로 돌아온다', (tester) async {
     await leaveWhileMaking(tester);
-    expect(find.text('콘텐츠 제작에서 나갈까요?'), findsNothing);
+    expect(find.text('만들던 것을 버리고 나갈까요?'), findsNothing);
     expect(inStudio(), isFalse);
     expect(find.text(ttsKeepsGoingMessage), findsOneWidget);
 
@@ -145,7 +145,7 @@ void main() {
     // 다 만든 소리를 두고 나갈 때는 전처럼 묻는다.
     await tester.binding.handlePopRoute();
     await frames(tester);
-    expect(find.text('콘텐츠 제작에서 나갈까요?'), findsOneWidget);
+    expect(find.text('만들던 것을 버리고 나갈까요?'), findsOneWidget);
     await tester.tap(find.text('나가기'));
     await frames(tester);
     expect(inStudio(), isFalse);

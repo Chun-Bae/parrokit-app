@@ -96,16 +96,16 @@ void main() {
     await tester.pump();
     await tester.binding.handlePopRoute();
     await frames(tester);
-    expect(find.text('콘텐츠 제작에서 나갈까요?'), findsOneWidget);
+    expect(find.text('만들던 것을 버리고 나갈까요?'), findsOneWidget);
   }
 
-  testWidgets('쓰던 것이 있으면 묻고, 계속 보기를 누르면 남는다', (tester) async {
+  testWidgets('쓰던 것이 있으면 묻고, 계속 만들기를 누르면 남는다', (tester) async {
     await open(tester);
     await writeAndGoBack(tester);
 
-    await tester.tap(find.text('계속 보기'));
+    await tester.tap(find.text('계속 만들기'));
     await frames(tester);
-    expect(find.text('콘텐츠 제작에서 나갈까요?'), findsNothing);
+    expect(find.text('만들던 것을 버리고 나갈까요?'), findsNothing);
     expect(inStudio(), isTrue);
   });
 
@@ -284,7 +284,7 @@ void main() {
 
       await tester.binding.handlePopRoute();
       await frames(tester);
-      expect(find.text('콘텐츠 제작에서 나갈까요?'), findsOneWidget);
+      expect(find.text('만들던 것을 버리고 나갈까요?'), findsOneWidget);
       expect(inStudio(), isTrue);
 
       await tester.tap(find.text('나가기'));

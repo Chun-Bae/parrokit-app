@@ -62,17 +62,18 @@ void main() {
     testWidgets('이 탭의 말로 적는다', (tester) async {
       await open(tester, showContentStudioExitConfirmSheet);
 
-      expect(find.text('콘텐츠 제작에서 나갈까요?'), findsOneWidget);
-      expect(find.text('지금 나가면 이 탭에서 하던 작업은 이어서 볼 수 없어요.'),
-          findsOneWidget);
+      expect(find.text('만들던 것을 버리고 나갈까요?'), findsOneWidget);
+      // 제목이 다 말한다. 화면에 없는 이름도, 같은 말의 설명도 없다(12-29).
+      expect(find.textContaining('콘텐츠 제작'), findsNothing);
+      expect(find.textContaining('지금 나가면'), findsNothing);
       // 머무르기 단추의 말이 자막 쪽과 다르다. 그래서 글귀는 부르는 쪽에 둔다.
-      expect(find.text('계속 보기'), findsOneWidget);
+      expect(find.text('계속 만들기'), findsOneWidget);
       expect(find.text('계속 편집'), findsNothing);
     });
 
-    testWidgets('계속 보기는 false, 나가기는 true', (tester) async {
+    testWidgets('계속 만들기는 false, 나가기는 true', (tester) async {
       var answers = await open(tester, showContentStudioExitConfirmSheet);
-      await tester.tap(find.text('계속 보기'));
+      await tester.tap(find.text('계속 만들기'));
       await tester.pumpAndSettle();
       expect(answers, [false]);
 
@@ -90,8 +91,8 @@ void main() {
 
     final context = tester.element(find.text('나가기'));
     final error = Theme.of(context).colorScheme.error;
-    final leave = tester.widget<FilledButton>(
-        find.ancestor(of: find.text('나가기'), matching: find.byType(FilledButton)));
+    final leave = tester.widget<FilledButton>(find.ancestor(
+        of: find.text('나가기'), matching: find.byType(FilledButton)));
     expect(leave.style?.backgroundColor?.resolve({}), error);
     // 머무르기 쪽은 테두리 단추다(위험한 색이 아니다).
     expect(
