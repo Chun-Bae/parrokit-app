@@ -64,10 +64,12 @@ void main() {
       void Function(int index, int deltaMs)? onStartAdjusted,
       void Function(int index, int deltaMs)? onEndAdjusted,
       Size videoSize = Size.zero,
+      Size screen = const Size(600, 1600),
+      Widget segments = const Text('줄 칸'),
       bool playing = false}) async {
     // 조작 줄이 소수 초('3.5초 전')면 좁은 폭에서 넘친다(테스트 글꼴 기준,
     // 반복 467). 그 넘침은 결정 거리로 적고 여기서는 넓게 띄운다.
-    tester.view.physicalSize = const Size(600, 1600);
+    tester.view.physicalSize = screen;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     // 아직 안 만든 번호면 VideoPlayer가 빈 칸만 그린다(가짜 플랫폼이 필요 없다).
@@ -88,7 +90,7 @@ void main() {
           onPlayInline: () {},
           onToggleInline: () {},
           onStopInline: () {},
-          segmentsWidget: const Text('줄 칸'),
+          segmentsWidget: segments,
           segmentForms: segmentForms,
           onOverlayStartAdjusted: onStartAdjusted,
           onOverlayEndAdjusted: onEndAdjusted,
@@ -133,6 +135,43 @@ void main() {
       }
     });
   }
+
+  // 영상이 폭을 다 채워 재생 단추와 자막 칸이 화면 밖이었다(12-29 아이패드).
+  testWidgets('눕힌 화면은 영상 옆에 자막 칸을 두고, 돌려도 치던 것이 남는다', (tester) async {
+    const lines = TextField(key: Key('lines'));
+    await pump(tester,
+        videoSize: const Size(720, 1280),
+        playing: true,
+        screen: const Size(820, 1180),
+        segments: lines);
+    await tester.enterText(find.byKey(const Key('lines')), '치던 줄');
+    expect(tester.getTopLeft(find.byKey(const Key('lines'))).dy,
+        greaterThan(tester.getBottomLeft(find.text('확대')).dy));
+
+    await pump(tester,
+        videoSize: const Size(720, 1280),
+        playing: true,
+        screen: const Size(1180, 820),
+        segments: lines);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final field = tester.getRect(find.byKey(const Key('lines')));
+    expect((field.left, field.right), (591, 1180), reason: '오른쪽 절반');
+    expect(field.top, lessThan(10));
+    expect(tester.getBottomLeft(find.text('확대')).dy, lessThan(820));
+    expect(find.text('치던 줄'), findsOneWidget);
+    expect(tester.testTextInput.isVisible, isTrue, reason: '자판도 그대로');
+  });
+
+  testWidgets('눕힌 폰에서도 조작 줄과 자막 칸이 넘치지 않는다', (tester) async {
+    await pump(tester,
+        videoSize: const Size(1280, 720),
+        playing: true,
+        screen: const Size(844, 390));
+    expect(tester.takeException(), isNull);
+    expect(tester.getTopLeft(find.text('줄 칸')).dx, greaterThan(421));
+    expect(tester.getBottomLeft(find.text('확대')).dy, lessThan(390));
+  });
 
   group('파형 확대·축소', () {
     testWidgets('한 번에 1.25배씩, 창이 3초가 되면 더 못 키운다고 알린다', (tester) async {

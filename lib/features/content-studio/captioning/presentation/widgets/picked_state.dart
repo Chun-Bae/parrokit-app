@@ -83,6 +83,12 @@ class _PickedStateState extends State<PickedState> {
   int? _selectedOverlaySegmentIndex;
   final ChangeNotifier _overlayFallbackListenable = ChangeNotifier();
 
+  /// 화면을 돌려 놓는 자리가 바뀌어도 고르던 구간과 치던 칸이 그대로 남게 한다.
+  final _segmentsKey = GlobalKey();
+
+  /// 파형이 그려진 폭.
+  double _waveWidth = 0;
+
   @override
   void dispose() {
     _overlayFallbackListenable.dispose();
@@ -336,7 +342,18 @@ class _PickedStateState extends State<PickedState> {
     final waveformListenable =
         overlayRebuildListenable ?? _overlayFallbackListenable;
 
-    return Column(
+    // 눕힌 화면은 영상 옆에 자막 칸을 둔다. 전에는 영상이 폭을 다 채워,
+    // 아이패드를 눕히면 재생 단추도 자막 칸도 화면 밖이었다(12-29 아이패드).
+    final screen = MediaQuery.sizeOf(context);
+    final sideBySide = widget.segmentsWidget != null &&
+        screen.width > screen.height &&
+        screen.width >= 700;
+    // 눕힌 폰(높이 500 아래)은 아래 재생 단추까지 보이게 조금 더 낮춘다.
+    final videoHeight = math.min(
+        (sideBySide ? screen.width / 2 : screen.width) * 9 / 16,
+        screen.height * (screen.height < 500 ? 0.35 : 0.45));
+
+    final player = Column(
       children: [
         // ── 1. 비디오 플레이어 ──────────────────────────────────────────────
         AnimatedSize(
@@ -347,8 +364,9 @@ class _PickedStateState extends State<PickedState> {
               // 칸 높이는 늘 16:9로 둔다. 전에는 재생을 누르면 영상 비율로 바뀌어,
               // 세로 영상(쇼츠·릴스)이 화면을 다 차지하고 일시 정지와 A·B 단추를
               // 화면 밖으로 밀어냈다(손님 눈 목록 26 허2, 12-25).
-              : AspectRatio(
-                  aspectRatio: 16 / 9,
+              : SizedBox(
+                  width: double.infinity,
+                  height: videoHeight,
                   child: Stack(
                     children: [
                       Positioned.fill(
@@ -475,39 +493,51 @@ class _PickedStateState extends State<PickedState> {
               skipSeconds: _skipSeconds,
               onSettings: _openSettings,
             ),
-            if (widget.segmentsWidget case final segments?)
-              Container(
-                decoration: BoxDecoration(
-                  color: Theme.of(context).brightness == Brightness.dark
-                      ? cs.surfaceContainerHigh
-                      : cs.surface,
-                  border: Border(
-                    top: BorderSide(
-                        color: cs.outlineVariant.withValues(alpha: 0.3)),
-                  ),
-                ),
-                child: segments,
-              ),
           ],
         ),
       ],
     );
+
+    final line = BorderSide(color: cs.outlineVariant.withValues(alpha: 0.3));
+    final segments = widget.segmentsWidget == null
+        ? null
+        : Container(
+            key: _segmentsKey,
+            decoration: BoxDecoration(
+              color: Theme.of(context).brightness == Brightness.dark
+                  ? cs.surfaceContainerHigh
+                  : cs.surface,
+              border: sideBySide ? Border(left: line) : Border(top: line),
+            ),
+            child: widget.segmentsWidget,
+          );
+
+    if (sideBySide) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [Expanded(child: player), Expanded(child: segments!)],
+      );
+    }
+    return Column(children: [player, if (segments != null) segments]);
   }
 
   Widget _buildWaveform(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final overlayRanges = _buildOverlayRanges(cs);
 
-    return AudioWaveformBar(
-      videoController: widget.playerController,
-      waveformData: widget.waveformData,
-      overlayRanges: overlayRanges,
-      onOverlaySelectionChanged: _handleOverlaySelectionChanged,
-      showOverlayHandles: false,
-      isLoading: widget.waveformLoading,
-      zoomFactor: _zoomFactor,
-      height: 44,
-    );
+    return LayoutBuilder(builder: (context, box) {
+      _waveWidth = box.maxWidth;
+      return AudioWaveformBar(
+        videoController: widget.playerController,
+        waveformData: widget.waveformData,
+        overlayRanges: overlayRanges,
+        onOverlaySelectionChanged: _handleOverlaySelectionChanged,
+        showOverlayHandles: false,
+        isLoading: widget.waveformLoading,
+        zoomFactor: _zoomFactor,
+        height: 44,
+      );
+    });
   }
 
   Listenable? _overlayRebuildListenable() {
@@ -563,18 +593,17 @@ class _PickedStateState extends State<PickedState> {
       return const SizedBox.shrink();
     }
 
-    final msPerPixel = _msPerPixel(context);
     final startText = TimecodeService().msToMMSSmmm(startMs);
     final endText = TimecodeService().msToMMSSmmm(endMs);
 
     void adjustStart(double dx) {
-      final deltaMs = (dx * msPerPixel).round();
+      final deltaMs = (dx * _msPerPixel()).round();
       if (deltaMs == 0) return;
       widget.onOverlayStartAdjusted?.call(index, deltaMs);
     }
 
     void adjustEnd(double dx) {
-      final deltaMs = (dx * msPerPixel).round();
+      final deltaMs = (dx * _msPerPixel()).round();
       if (deltaMs == 0) return;
       widget.onOverlayEndAdjusted?.call(index, deltaMs);
     }
@@ -663,7 +692,7 @@ class _PickedStateState extends State<PickedState> {
     );
   }
 
-  double _msPerPixel(BuildContext context) {
+  double _msPerPixel() {
     final c = widget.playerController;
     if (c == null || !c.value.isInitialized) return 1.0;
     final durationMs = c.value.duration.inMilliseconds;
@@ -672,9 +701,8 @@ class _PickedStateState extends State<PickedState> {
     // 따로 적고 있었다(정리 잡 반복 468).
     final windowDurMs = waveformWindowMs(durationMs, _zoomFactor);
     final actualWindowDurMs = math.min(windowDurMs, durationMs);
-    final width = MediaQuery.sizeOf(context).width - 32;
-    if (width <= 0) return 1.0;
-    return actualWindowDurMs / width;
+    if (_waveWidth <= 0) return 1.0;
+    return actualWindowDurMs / _waveWidth;
   }
 
   // 바꾸는 일은 TimecodeService.tryParseToMs 한 곳에 있다(반복 116).
