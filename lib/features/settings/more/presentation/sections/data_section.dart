@@ -20,6 +20,7 @@ import 'package:parrokit/core/shared/theme/app_radius.dart';
 import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme.dart';
 import 'package:parrokit/core/shared/utils/app_logger.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
+import 'package:parrokit/core/shared/utils/study_share.dart';
 import 'package:parrokit/core/state/provider/clip_provider.dart';
 import 'package:parrokit/core/content/study_data_transfer.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
@@ -224,9 +225,11 @@ class _DataSectionState extends State<DataSection> {
       final dir = await getTemporaryDirectory();
       final file = File('${dir.path}/${studyFileName(DateTime.now())}');
       await file.writeAsString(json);
+      if (!mounted) return;
       await SharePlus.instance.share(ShareParams(
         files: [XFile(file.path)],
         title: 'Parrokit 문장·단어',
+        sharePositionOrigin: shareOriginOf(context),
       ));
     } catch (e) {
       if (mounted) {

@@ -295,6 +295,7 @@ void main() {
 
       expect(shared, hasLength(1));
       expect(shared.single['title'], 'Parrokit 문장·단어');
+      expect(shared.single['originWidth'], greaterThan(0), reason: '아이패드');
       final path = (shared.single['paths'] as List).single as String;
       expect(path, startsWith('${root.path}/Caches/'));
       // 그 파일을 다른 계정에 불러오면 같은 문장이 들어온다.

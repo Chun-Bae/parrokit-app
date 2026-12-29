@@ -639,9 +639,11 @@ class _SentenceCollectionPreviewState extends State<SentenceCollectionPreview>
       } else {
         await file.writeAsString(SentenceTransfer.exportCsv(mine));
       }
+      if (!mounted) return;
       await SharePlus.instance.share(ShareParams(
         files: [XFile(file.path)],
         title: 'Parrokit 내 문장',
+        sharePositionOrigin: shareOriginOf(context),
       ));
     } catch (e) {
       if (mounted) {
