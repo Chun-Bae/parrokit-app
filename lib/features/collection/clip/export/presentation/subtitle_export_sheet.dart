@@ -1,7 +1,8 @@
 // '자막 넣어 내보내기' 화면(5차, 사용자 요청).
 //
-// 백업과 달리 앱 밖으로 가지고 나가는 길이다. 구우면 자막을 못 고치고
-// 시간이 걸리므로, 무엇을 하는지와 얼마나 걸리는지 먼저 알리고 시작한다.
+// 백업과 달리 앱 밖으로 가지고 나가는 길이다. 열면 바로 만들기 시작하고, 만드는
+// 동안 무엇을 하는지와 얼마나 남았는지 보여 준다. 전에는 같은 말을 먼저 읽히고
+// '만들기'를 한 번 더 누르게 했다. 드는 것이 없고 언제든 그만둘 수 있다(12-29).
 
 import 'dart:async';
 import 'dart:io';
@@ -14,28 +15,22 @@ import 'package:parrokit/core/shared/theme/components/typography/app_texts_theme
 import 'package:parrokit/core/shared/utils/action_failed_text.dart';
 import 'package:parrokit/core/shared/utils/keep_screen_on.dart';
 import 'package:parrokit/core/shared/utils/show_toast.dart';
+import 'package:parrokit/core/shared/utils/study_share.dart';
 import 'package:parrokit/core/shared/widgets/app_bottom_sheet.dart';
 import 'package:parrokit/data/local/app_database.dart';
 import 'package:parrokit/features/collection/clip/export/data/subtitle_burn_service.dart';
 import 'package:parrokit/features/collection/clip/export/domain/subtitle_burn.dart';
 
 const String subtitleExportTitle = '자막 넣어 내보내기';
-const String subtitleExportBody =
-    '원문과 해석을 영상에 넣어 새 파일을 만들어요. 자막이 박히므로 나중에 고칠 수 없어요.';
-const String subtitleExportStartLabel = '만들기';
 const String subtitleExportCancelLabel = '그만두기';
 const String subtitleExportShareLabel = '공유하기';
-const String subtitleExportRunningText = '영상을 만드는 중이에요. 앱을 닫지 말아 주세요.';
-const String subtitleExportDoneText = '다 됐어요. 공유하거나 사진 앱에 저장할 수 있어요.';
+const String subtitleExportRunningText = '원문과 해석을 넣은 영상을 만들고 있어요.';
+const String subtitleExportKeepOpenText = '앱을 닫지 말아 주세요.';
+const String subtitleExportDoneText = '다 됐어요.';
 
 /// 안드로이드 공유 창에는 기기에 저장하는 칸이 없다(드라이브·메시지·Photos
-/// 올리기 등뿐). 그래서 안드로이드엔 저장 단추를 따로 두고 말도 바꾼다
-/// (안드로이드 점검 46번, 12-21).
-///
-/// 전에는 '공유하거나 기기에 저장할 수 있어요.'가 붙어 있었다. 바로 아래의
-/// '공유하기'·'기기에 저장' 두 단추와 같은 말이다(12-28). 아이폰은 저장이
-/// 공유 창 안에 있어 그 말을 둔다.
-const String subtitleExportDoneTextAndroid = '다 됐어요.';
+/// 올리기 등뿐). 그래서 안드로이드엔 저장 단추를 따로 둔다(안드로이드 점검 46번,
+/// 12-21).
 const String subtitleExportSaveLabel = '기기에 저장';
 const String subtitleExportSavedText = '영상을 저장했어요.';
 const String subtitleExportFailedText = '만들지 못했어요.';
@@ -51,7 +46,6 @@ Future<void> showSubtitleExportSheet(
   return showAppSheet<void>(
     context: context,
     scrolls: true,
-    dismissible: false,
     builder: (_) => SubtitleExportSheet(
       videoPath: videoPath,
       segments: segments,
@@ -98,25 +92,34 @@ class SubtitleExportSheet extends StatefulWidget {
   State<SubtitleExportSheet> createState() => SubtitleExportSheetState();
 }
 
-enum SubtitleExportStage { ready, running, done, failed }
+enum SubtitleExportStage { running, done, failed }
 
 class SubtitleExportSheetState extends State<SubtitleExportSheet> {
   late final SubtitleBurnService service =
       widget.service ?? SubtitleBurnService();
-  SubtitleExportStage stage = SubtitleExportStage.ready;
+  SubtitleExportStage stage = SubtitleExportStage.running;
   double progress = 0;
+  String? timeLeft;
   String? resultPath;
   String? message;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(start());
+  }
 
   Future<void> start() async {
     setState(() {
       stage = SubtitleExportStage.running;
       progress = 0;
+      timeLeft = null;
       message = null;
     });
     // 몇 분 걸리는데 기다리는 동안 손을 안 댄다. 화면이 꺼지면 아이폰은 만들기도
     // 멈춘다(손님 눈 목록 30 '주2').
     KeepScreenOn.set(this, true);
+    final began = DateTime.now();
     final result = await service
         .burn(
           videoPath: widget.videoPath,
@@ -124,16 +127,16 @@ class SubtitleExportSheetState extends State<SubtitleExportSheet> {
           clipTitle: widget.clipTitle,
           videoLength: widget.videoLength,
           onProgress: (value) {
-            if (mounted) setState(() => progress = value);
+            if (!mounted) return;
+            setState(() {
+              progress = value;
+              timeLeft = burnTimeLeft(DateTime.now().difference(began), value);
+            });
           },
         )
         .whenComplete(() => KeepScreenOn.set(this, false));
     if (!mounted) return;
-    if (result.canceled) {
-      final navigator = Navigator.of(context);
-      if (navigator.canPop()) navigator.pop();
-      return;
-    }
+    if (result.canceled) return _close();
     setState(() {
       stage = result.isSuccess
           ? SubtitleExportStage.done
@@ -141,6 +144,20 @@ class SubtitleExportSheetState extends State<SubtitleExportSheet> {
       resultPath = result.path;
       message = result.message;
     });
+    // 보내려고 연 창이니 바로 고르게 한다. 안드로이드는 저장이 공유 창에 없어
+    // 둘 가운데 고르게 둔다.
+    if (result.isSuccess && !canSave) unawaited(share());
+  }
+
+  bool _closed = false;
+
+  /// 창을 한 번만 닫는다. 그만두면 누른 쪽과 만들기가 끝난 쪽이 둘 다 닫으려 해서,
+  /// 창이 내려가는 사이에 뒤의 클립 화면까지 닫힐 수 있었다(12-29).
+  void _close() {
+    if (_closed || !mounted) return;
+    _closed = true;
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) navigator.pop();
   }
 
   /// 그만두라고 눌렀는지. dispose가 또 멈추라고 하지 않게 들고 있는다.
@@ -149,18 +166,23 @@ class SubtitleExportSheetState extends State<SubtitleExportSheet> {
   Future<void> cancel() async {
     stopped = true;
     await service.cancel();
-    if (!mounted) return;
-    final navigator = Navigator.of(context);
-    if (navigator.canPop()) navigator.pop();
+    _close();
   }
 
   Future<void> share() async {
     final path = resultPath;
     if (path == null) return;
     try {
-      await SharePlus.instance.share(
-        ShareParams(files: [XFile(path)], text: widget.clipTitle),
-      );
+      // 클립 제목을 글로 붙이면 아이폰은 영상이 아니라 '글과 문서'로 여긴다. 영상
+      // 그림이 안 보이고, 파일에 저장하면 글 파일이 하나 더 생긴다. 제목은 파일
+      // 이름에 있다(12-29).
+      final shared = await SharePlus.instance.share(ShareParams(
+        files: [XFile(path, mimeType: 'video/mp4')],
+        sharePositionOrigin: shareOriginOf(context),
+      ));
+      // 보냈으면 이 창에 더 할 일이 없다. 안드로이드는 창을 닫으면 만든 영상을
+      // 지우니, 저장도 할 수 있게 둔다.
+      if (shared.status == ShareResultStatus.success && !canSave) _close();
     } catch (e) {
       if (mounted) {
         showToast(userErrorMessage(e, fallback: actionFailedMessage));
@@ -192,97 +214,87 @@ class SubtitleExportSheetState extends State<SubtitleExportSheet> {
   }
 
   String get bodyText => switch (stage) {
-        SubtitleExportStage.ready =>
-          '$subtitleExportBody ${burnTimeHint(widget.videoLength)}',
-        SubtitleExportStage.running => subtitleExportRunningText,
-        SubtitleExportStage.done =>
-          canSave ? subtitleExportDoneTextAndroid : subtitleExportDoneText,
+        SubtitleExportStage.running =>
+          '$subtitleExportRunningText $subtitleExportKeepOpenText',
+        SubtitleExportStage.done => subtitleExportDoneText,
         SubtitleExportStage.failed => message ?? subtitleExportFailedText,
       };
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(subtitleExportTitle, style: context.texts.titleLarge),
-            const SizedBox(height: 6),
-            Text(
-              bodyText,
-              key: const ValueKey('subtitle-export-body'),
-              style: context.texts.bodyReading
-                  .copyWith(color: cs.onSurfaceVariant),
-            ),
-            if (stage == SubtitleExportStage.running) ...[
-              const SizedBox(height: 16),
-              LinearProgressIndicator(
-                key: const ValueKey('subtitle-export-progress'),
-                value: progress == 0 ? null : progress,
-                minHeight: 8,
-              ),
+    // 만드는 동안에는 '그만두기'로만 닫는다. 잘못 밀어 몇 분을 버리지 않게.
+    return PopScope(
+      canPop: stage != SubtitleExportStage.running,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(subtitleExportTitle, style: context.texts.titleLarge),
               const SizedBox(height: 6),
-              Text('${(progress * 100).round()}%',
-                  style: context.texts.labelSmall
-                      .copyWith(color: cs.onSurfaceVariant)),
-            ],
-            const SizedBox(height: 20),
-            if (stage == SubtitleExportStage.ready)
-              FilledButton(
-                key: const ValueKey('subtitle-export-start'),
-                style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48)),
-                onPressed: start,
-                child: const Text(subtitleExportStartLabel),
-              )
-            else if (stage == SubtitleExportStage.running)
-              OutlinedButton(
-                key: const ValueKey('subtitle-export-cancel'),
-                style: OutlinedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48)),
-                onPressed: cancel,
-                child: const Text(subtitleExportCancelLabel),
-              )
-            else if (stage == SubtitleExportStage.done)
-              FilledButton(
-                key: const ValueKey('subtitle-export-share'),
-                style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48)),
-                onPressed: share,
-                child: const Text(subtitleExportShareLabel),
-              )
-            else if (stage == SubtitleExportStage.failed)
-              FilledButton(
-                key: const ValueKey('subtitle-export-retry'),
-                style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48)),
-                onPressed: start,
-                child: const Text('다시 시도'),
+              Text(
+                bodyText,
+                key: const ValueKey('subtitle-export-body'),
+                style: context.texts.bodyReading
+                    .copyWith(color: cs.onSurfaceVariant),
               ),
-            if (stage == SubtitleExportStage.done && canSave) ...[
-              const SizedBox(height: 8),
-              OutlinedButton(
-                key: const ValueKey('subtitle-export-save'),
-                style: OutlinedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48)),
-                onPressed: save,
-                child: const Text(subtitleExportSaveLabel),
-              ),
+              if (stage == SubtitleExportStage.running) ...[
+                const SizedBox(height: 16),
+                LinearProgressIndicator(
+                  key: const ValueKey('subtitle-export-progress'),
+                  value: progress == 0 ? null : progress,
+                  minHeight: 8,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                    [
+                      '${(progress * 100).round()}%',
+                      if (timeLeft != null) timeLeft!,
+                    ].join(' · '),
+                    style: context.texts.labelSmall
+                        .copyWith(color: cs.onSurfaceVariant)),
+              ],
+              const SizedBox(height: 20),
+              if (stage == SubtitleExportStage.running)
+                OutlinedButton(
+                  key: const ValueKey('subtitle-export-cancel'),
+                  style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48)),
+                  onPressed: cancel,
+                  child: const Text(subtitleExportCancelLabel),
+                )
+              else if (stage == SubtitleExportStage.done)
+                FilledButton(
+                  key: const ValueKey('subtitle-export-share'),
+                  style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48)),
+                  onPressed: share,
+                  child: const Text(subtitleExportShareLabel),
+                )
+              else if (stage == SubtitleExportStage.failed)
+                FilledButton(
+                  key: const ValueKey('subtitle-export-retry'),
+                  style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48)),
+                  onPressed: start,
+                  child: const Text('다시 시도'),
+                ),
+              if (stage == SubtitleExportStage.done && canSave) ...[
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  key: const ValueKey('subtitle-export-save'),
+                  style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48)),
+                  onPressed: save,
+                  child: const Text(subtitleExportSaveLabel),
+                ),
+              ],
             ],
-            if (stage != SubtitleExportStage.running) ...[
-              const SizedBox(height: 8),
-              TextButton(
-                key: const ValueKey('subtitle-export-close'),
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('닫기'),
-              ),
-            ],
-          ],
+          ),
         ),
       ),
     );

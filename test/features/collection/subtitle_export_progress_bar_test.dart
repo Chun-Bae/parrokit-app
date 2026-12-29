@@ -52,9 +52,6 @@ void main() {
         ),
       ),
     ));
-    await tester.tap(find.byKey(const ValueKey('subtitle-export-start')));
-    await tester.pump();
-
     double? bar() => tester
         .widget<LinearProgressIndicator>(
             find.byKey(const ValueKey('subtitle-export-progress')))

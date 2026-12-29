@@ -1,4 +1,4 @@
-// 자막 넣어 내보내기 화면의 흐름: 안내 → 진행률 → 공유, 그리고 실패와 취소.
+// 자막 넣어 내보내기 화면의 흐름: 진행률 → 공유, 그리고 실패와 취소.
 
 import 'dart:async';
 
@@ -12,7 +12,8 @@ import 'package:parrokit/features/collection/clip/export/presentation/subtitle_e
 
 /// 실제로 굽지 않고 결과만 돌려주는 가짜.
 class _FakeBurnService implements SubtitleBurnService {
-  _FakeBurnService({this.result = const SubtitleBurnResult(path: '/tmp/a.mp4')});
+  _FakeBurnService(
+      {this.result = const SubtitleBurnResult(path: '/tmp/a.mp4')});
 
   SubtitleBurnResult result;
   final completer = Completer<SubtitleBurnResult>();
@@ -64,25 +65,17 @@ Future<void> _open(WidgetTester tester, _FakeBurnService service) async {
 }
 
 void main() {
-  testWidgets('시작하기 전에 무엇을 하는지와 얼마나 걸리는지 알린다', (tester) async {
-    await _open(tester, _FakeBurnService());
-
-    expect(find.text(subtitleExportTitle), findsOneWidget);
-    expect(find.textContaining('나중에 고칠 수 없어요'), findsOneWidget);
-    expect(find.textContaining('30초쯤 걸려요'), findsOneWidget);
-    expect(find.byKey(const ValueKey('subtitle-export-start')), findsOneWidget);
-  });
-
-  testWidgets('만드는 동안 진행률과 그만두기가 보인다', (tester) async {
+  testWidgets('열면 바로 만들고, 무엇을 하는지·진행률·그만두기가 보인다', (tester) async {
     final service = _FakeBurnService()..useCompleter = true;
     await _open(tester, service);
 
-    await tester.tap(find.byKey(const ValueKey('subtitle-export-start')));
-    await tester.pump();
-
-    expect(find.text(subtitleExportRunningText), findsOneWidget);
-    expect(find.byKey(const ValueKey('subtitle-export-progress')), findsOneWidget);
-    expect(find.byKey(const ValueKey('subtitle-export-cancel')), findsOneWidget);
+    expect(find.text(subtitleExportTitle), findsOneWidget);
+    expect(find.textContaining(subtitleExportRunningText), findsOneWidget);
+    expect(find.textContaining(subtitleExportKeepOpenText), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('subtitle-export-progress')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('subtitle-export-cancel')), findsOneWidget);
 
     service.lastProgress!(0.4);
     await tester.pump();
@@ -97,8 +90,6 @@ void main() {
   testWidgets('그만두기를 누르면 굽던 것을 멈춘다', (tester) async {
     final service = _FakeBurnService()..useCompleter = true;
     await _open(tester, service);
-    await tester.tap(find.byKey(const ValueKey('subtitle-export-start')));
-    await tester.pump();
 
     await tester.tap(find.byKey(const ValueKey('subtitle-export-cancel')));
     await tester.pump();
@@ -111,10 +102,10 @@ void main() {
         result: const SubtitleBurnResult(message: '넣을 자막이 없어요.'));
     await _open(tester, service);
 
-    await tester.tap(find.byKey(const ValueKey('subtitle-export-start')));
-    await tester.pump();
-
     expect(find.text('넣을 자막이 없어요.'), findsOneWidget);
-    expect(find.byKey(const ValueKey('subtitle-export-retry')), findsOneWidget);
+    service.result = const SubtitleBurnResult(path: '/tmp/a.mp4');
+    await tester.tap(find.byKey(const ValueKey('subtitle-export-retry')));
+    await tester.pump();
+    expect(find.text(subtitleExportDoneText), findsOneWidget);
   });
 }

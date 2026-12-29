@@ -141,12 +141,6 @@ Second
     expect(exportFileName('가' * 60, at: at).length, lessThan(70));
   });
 
-  test('얼마나 걸릴지 어림해서 알린다', () {
-    expect(burnTimeHint(const Duration(seconds: 8)), '10초쯤 걸려요.');
-    expect(burnTimeHint(const Duration(seconds: 60)), '30초쯤 걸려요.');
-    expect(burnTimeHint(const Duration(minutes: 3)), '2분쯤 걸려요.');
-  });
-
   test('글꼴 이름이 실제 글꼴 파일에 적힌 이름과 같다', () {
     // 이름이 한 글자라도 다르면 libass가 못 찾고 다른 글꼴로 떨어진다.
     // 그 글꼴에 한글이 없으면 자막이 깨져 나온다(5차, 사용자 신고).

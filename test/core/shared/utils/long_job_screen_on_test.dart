@@ -69,9 +69,6 @@ void main() {
           service: burn,
         ),
       );
-      expect(on, isFalse, reason: '아직 시작하지 않았다');
-      await tester.tap(find.byKey(const ValueKey('subtitle-export-start')));
-      await tester.pump();
       expect(on, isTrue);
       return burn;
     }
