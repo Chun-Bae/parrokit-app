@@ -12,7 +12,6 @@
 
 import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:parrokit/core/shared/player/preview_video_controller.dart';
 import 'package:parrokit/core/shared/utils/audio_focus.dart';
@@ -167,15 +166,6 @@ class _FileSectionState extends State<FileSection> {
             _stopInline();
             vm.removePicked();
           }),
-          onAddToSandbox: () async {
-            final result = await FilePicker.platform.pickFiles(
-              type: FileType.video,
-              allowMultiple: false,
-            );
-            if (result != null && result.files.isNotEmpty) {
-              vm.pickFromSandbox();
-            }
-          },
           onPickFromPhotos: _unlessCaptioning(vm.pickFromPhotos),
           thumb: vm.thumb,
           isPlayingInline: _vpReady,
@@ -183,18 +173,15 @@ class _FileSectionState extends State<FileSection> {
           onPlayInline: _playInline,
           onToggleInline: _toggleInline,
           onStopInline: _stopInline,
-          onReopenLast: () {},
-          onReopenFile: _unlessCaptioning(vm.pickFromSandbox),
-          onReopenPhotos: _unlessCaptioning(vm.pickFromPhotos),
           onPickPart: vm.canChoosePart ? _unlessCaptioning(_pickPart) : null,
           usedPart: switch (vm.usedPart) {
             final part? => segmentRangeLabel(part.startMs, part.endMs),
             null => null,
           },
-          lastSourceLabel: '파일',
           waveformData: vm.waveformData,
           waveformLoading: vm.waveformLoading,
           isVideoLoading: vm.isVideoLoading,
+          isReplacing: vm.isReplacingVideo,
           segmentsWidget: SegmentsSection(
             vm: vm,
             playerController: _vp,

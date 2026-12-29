@@ -344,7 +344,7 @@ void main() {
         }
       });
 
-      test('아이폰은 돌아왔다는 신호가 없어, 영상이 없을 때만 처음부터 켠다', () async {
+      test('아이폰은 돌아왔다는 신호가 없어 처음부터 켠다', () async {
         debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
         addTearDown(() => debugDefaultTargetPlatformOverride = null);
         files
@@ -358,8 +358,33 @@ void main() {
         files.copying = Completer<void>();
         final second = vm.pickFromSandbox();
         expect(vm.isVideoLoading, isFalse, reason: '바꾸는 중에는 쓰던 화면을 지킨다');
+        expect(vm.isReplacingVideo, isTrue);
+
+        // 기다리는 사이 또 고르면 받고 있던 것까지 잃는다(12-29).
+        _log.clear();
+        await vm.pickFromPhotos();
+        expect(_log, isEmpty);
+        expect(vm.toasts, ['새 영상을 불러오는 중이에요. 끝나면 또 바꿀 수 있어요.']);
+        expect(vm.isReplacingVideo, isTrue);
+
+        files.next = _picked('/raw/b.mp4', 'b.mp4');
         files.copying!.complete();
         await second;
+        expect(vm.isReplacingVideo, isFalse);
+        expect(vm.picked?.name, 'b.mp4');
+      });
+
+      test('바꾸다 그만두거나 실패해도 표시가 꺼지고 쓰던 영상은 남는다', () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        files.next = _picked('/raw/a.mp4', 'a.mp4');
+        await vm.pickFromSandbox();
+
+        files.next = null;
+        await vm.pickFromSandbox();
+        expect(vm.isReplacingVideo, isFalse);
+        expect(vm.picked?.name, 'a.mp4');
+        expect(vm.toasts, isEmpty);
       });
 
       test('화면을 닫았으면 사본을 버리고 아무 말도 안 한다', () async {

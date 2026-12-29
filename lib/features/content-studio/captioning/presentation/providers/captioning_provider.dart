@@ -766,7 +766,8 @@ class CaptioningProvider extends ChangeNotifier
     if (_disposed) return;
     // 자동 자막·저장(올리기)·소리 파일 바꾸기는 몇 분 걸리기도 한다. 그동안
     // 화면이 꺼지지 않게 한다(손님 눈 목록 30 '주2').
-    KeepScreenOn.set(this, isSttProcessing || isSaving || isVideoLoading);
+    KeepScreenOn.set(this,
+        isSttProcessing || isSaving || isVideoLoading || isReplacingVideo);
     super.notifyListeners();
   }
 

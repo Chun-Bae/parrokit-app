@@ -97,6 +97,11 @@ mixin EditFileMixin on ChangeNotifier {
   bool _isVideoLoading = false;
   bool get isVideoLoading => _isVideoLoading;
 
+  /// 쓰던 영상을 그대로 두고 새 영상을 기다리는 중인지. 아이폰에서만 켜진다
+  /// ([_showCopying]).
+  bool _isReplacing = false;
+  bool get isReplacingVideo => _isReplacing;
+
   List<double>? _waveformData;
   List<double>? get waveformData => _waveformData;
 
@@ -294,7 +299,15 @@ mixin EditFileMixin on ChangeNotifier {
   /// 반쯤 쓴 사본이 남아 저장 공간이 0이 됐다. 화면에는 아무 말도 없었고, 1~2초
   /// 뒤 Firestore가 제 캐시를 못 써서 앱이 통째로 꺼졌다. 남은 사본부터 지워
   /// 공간을 돌려놓고 까닭을 알린다.
+  ///
+  /// 새 영상을 기다리는 사이에는 또 고르지 않는다. 고르기 플러그인은 한 번에
+  /// 하나만 받아서 둘 가운데 하나를 오류로 끝내고, 여기서 사본을 치우면 받고 있던
+  /// 영상까지 사라졌다(12-29).
   Future<void> _pickSafely(Future<void> Function() pick) async {
+    if (_isReplacing) {
+      showToast('새 영상을 불러오는 중이에요. 끝나면 또 바꿀 수 있어요.');
+      return;
+    }
     final back = _showCopying();
     try {
       await pick();
@@ -305,8 +318,9 @@ mixin EditFileMixin on ChangeNotifier {
       showToast(isDiskFullError(error) ? diskFullMessage : pickFailedMessage);
     } finally {
       back.dispose();
-      if (_isVideoLoading) {
+      if (_isVideoLoading || _isReplacing) {
         _isVideoLoading = false;
+        _isReplacing = false;
         notifyListeners();
       }
     }
@@ -321,8 +335,9 @@ mixin EditFileMixin on ChangeNotifier {
   /// 고르기 창에서 앱으로 돌아온 때에 켠다. 고르기 창은 반만 덮기도 해서 미리
   /// 켜면 고르지도 않은 영상을 불러온다고 보인다.
   ///
-  /// 아이폰의 고르기 창은 앱 안에 떠서 돌아왔다는 신호가 없다. 아직 영상이
-  /// 없으면 처음부터 켜 두고, 바꾸는 중이면 쓰던 화면을 지킨다.
+  /// 아이폰의 고르기 창은 앱 안에 떠서 돌아왔다는 신호가 없다. 그래서 처음부터
+  /// 켜 둔다. 바꾸는 중이면 그만두고 돌아올 수도 있으니 쓰던 화면을 지키고 그 위에
+  /// 알린다. 전에는 바꿀 때 아무 표시가 없었다(12-29).
   AppLifecycleListener _showCopying() {
     void show() {
       if (_isVideoLoading || editorClosed) return;
@@ -330,7 +345,14 @@ mixin EditFileMixin on ChangeNotifier {
       notifyListeners();
     }
 
-    if (_picked == null && defaultTargetPlatform == TargetPlatform.iOS) show();
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      if (_picked == null) {
+        show();
+      } else {
+        _isReplacing = true;
+        notifyListeners();
+      }
+    }
     return AppLifecycleListener(onResume: show);
   }
 

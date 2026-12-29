@@ -63,6 +63,7 @@ void main() {
   Future<void> pump(WidgetTester tester,
       {PlatformFile? picked,
       bool isVideoLoading = false,
+      bool isReplacing = false,
       bool waveformLoading = false}) async {
     tester.view.physicalSize = const Size(600, 1600);
     tester.view.devicePixelRatio = 1;
@@ -75,7 +76,6 @@ void main() {
             picked: picked,
             onPick: onPick,
             onRemove: onRemove,
-            onAddToSandbox: () {},
             onPickFromPhotos: onPhotos,
             thumb: thumb,
             isPlayingInline: true,
@@ -83,13 +83,10 @@ void main() {
             onPlayInline: onPlay,
             onToggleInline: onToggle,
             onStopInline: onStop,
-            onReopenLast: () {},
-            onReopenFile: () {},
-            onReopenPhotos: () {},
-            lastSourceLabel: '파일',
             waveformData: waveform,
             waveformLoading: waveformLoading,
             isVideoLoading: isVideoLoading,
+            isReplacing: isReplacing,
             segmentsWidget: segments,
             segmentForms: forms,
             onOverlayRangeChanged: onRange,
@@ -127,6 +124,21 @@ void main() {
       expect(find.text('영상을 불러오는 중...'), findsOneWidget);
     });
   }
+
+  // 아이폰에서 영상을 바꿀 때(12-29). 큰 영상은 한참 걸리는데 아무 표시가 없었다.
+  testWidgets('새 영상을 기다리는 동안 쓰던 칸을 두고 그 위에 알린다', (tester) async {
+    await pump(tester, picked: file);
+    final kept = tester.state(find.byType(PickedState));
+    expect(find.text('새 영상을 불러오는 중...'), findsNothing);
+
+    await pump(tester, picked: file, isReplacing: true);
+    expect(tester.state(find.byType(PickedState)), same(kept));
+    expect(find.text('새 영상을 불러오는 중...'), findsOneWidget);
+
+    await pump(tester, picked: file);
+    expect(tester.state(find.byType(PickedState)), same(kept));
+    expect(find.text('새 영상을 불러오는 중...'), findsNothing);
+  });
 
   testWidgets('다 불러왔으면 고른 칸에 받은 것을 그대로 넘긴다', (tester) async {
     await pump(tester, picked: file);
