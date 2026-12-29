@@ -480,6 +480,7 @@ class _ClipPlayerViewState extends State<_ClipPlayerView>
                     pron: vm.currentSegment.pron,
                     ko: vm.currentSegment.trans,
                     bottomInset: inset.bottom,
+                    videoAspect: vm.engine.aspectRatio,
                   ),
 
                 // 풀스크린 토글. 전에는 맞은편 구석에 '전체 화면 닫기'(X)도 있었다.

@@ -66,6 +66,10 @@ void main() {
       expect(rotates(const Size(690, 829), 16 / 9), isFalse);
     });
 
+    test('세워 둔 아이패드에서도 돌리지 않는다', () {
+      expect(rotates(const Size(820, 1180), 16 / 9), isFalse);
+    });
+
     test('눕혀 든 화면에서는 돌리지 않는다', () {
       expect(rotates(const Size(914, 411), 16 / 9), isFalse);
       expect(rotates(const Size(914, 411), 9 / 16), isFalse);

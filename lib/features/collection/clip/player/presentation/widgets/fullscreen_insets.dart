@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
+import 'package:parrokit/core/app/navigation/app_bottom_navbar.dart';
 
 /// 세로로 든 화면에서 전체 화면 영상을 옆으로 돌려 그릴지.
 ///
@@ -8,10 +9,12 @@ import 'package:flutter/widgets.dart';
 /// 가운데 4분의 1만 보였고, 펼친 접는 폰(거의 정사각형)에서는 돌려 봐야 얼마
 /// 커지지도 않는데 고개만 꺾게 했다(손님 눈 목록 26 허2, 12-25). 돌렸을 때
 /// 그림이 눈에 띄게(1.3배 넘게) 커질 때만 돌린다. 가로로 든 화면은 이미
-/// 누워 있으니 돌리지 않는다.
+/// 누워 있으니 돌리지 않는다. 아이패드·태블릿도 돌리지 않는다. 기기를 돌리면
+/// 화면이 따라 돌고, 세워 둔 채로도 영상이 충분히 큰데 고개만 꺾게 했다(12-29).
 bool shouldRotateFullscreenVideo(
     {required Size screen, required double videoAspect}) {
   if (screen.width >= screen.height) return false;
+  if (screen.shortestSide >= tabletShortestSide) return false;
   final aspect = videoAspect <= 0 ? 16 / 9 : videoAspect;
   final uprightWidth = math.min(screen.width, screen.height * aspect);
   final rotatedWidth = math.min(screen.height, screen.width * aspect);

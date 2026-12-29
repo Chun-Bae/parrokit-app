@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:parrokit/core/app/navigation/app_bottom_navbar.dart';
 
 /// 영상 위에 얹는 자막의 공통 규칙.
 ///
@@ -16,3 +17,10 @@ const List<Shadow> videoSubtitleShadows = [
 /// 발음 줄 색. 원문·해석보다 살짝 여리지만 흐릿하지는 않다.
 /// 예전 `Colors.white70`은 밝은 영상에서 바탕에 묻혔다.
 const Color videoSubtitlePronColor = Color(0xE6FFFFFF);
+
+/// 자막 글자를 몇 배로 그릴지. 아이패드·태블릿은 영상이 두 배 넘게 큰데 자막은
+/// 폰 크기 그대로라 잘 안 보였다(12-29 아이패드). 폰은 늘 1이다.
+double subtitleScale({required Size screen, required double width}) =>
+    screen.shortestSide < tabletShortestSide
+        ? 1
+        : (width / tabletShortestSide).clamp(1.0, 1.6);
