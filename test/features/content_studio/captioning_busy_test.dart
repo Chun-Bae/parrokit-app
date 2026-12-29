@@ -1,7 +1,7 @@
 // 자동 자막이 도는 동안 진행 창을 닫아 둔 사람(손님 눈 목록 36 '피2', 12-26).
 //
 // 진행 창은 닫을 수 있어서, 그 뒤의 편집 화면이 틀리면 조용하다:
-// - 뒤로를 눌러도 아무 일이 없다(고장 난 것 같다)
+// - 뒤로를 눌러도 아무 일이 없거나, 나가면 만들던 자막이 사라진다
 // - 영상을 바꾸거나 지우면 앞 영상의 자막이 새 영상에 들어간다(패롯은 들었다)
 //
 // 실행: flutter test test/features/content_studio/captioning_busy_test.dart
@@ -89,6 +89,7 @@ void main() {
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+    CaptioningProvider.forgetLeft();
     root = Directory.systemTemp.createTempSync('captioning_busy');
     PathProviderPlatform.instance = _Paths(root);
     VideoPlayerPlatform.instance = _NeverOpens();
@@ -165,15 +166,16 @@ void main() {
     return (vm, closed);
   }
 
-  testWidgets('뒤로를 누르면 나가지 않고 진행 창을 다시 보여 준다', (tester) async {
+  // 전에는 나가지 않고 진행 창을 다시 보여 줬다. 긴 영상이면 다 만들 때까지 이
+  // 화면에 있어야 했다. 이제 나가도 끝까지 만든다(12-29, captioning_left_test).
+  testWidgets('뒤로를 누르면 묻지 않고 나간다', (tester) async {
     final (_, closed) = await openBusy(tester);
-    expect(find.byType(SttProgressCard), findsNothing);
 
     await tester.tap(find.byTooltip('뒤로'));
     await settle(tester);
 
-    expect(find.byType(SttProgressCard), findsOneWidget);
-    expect(closed, isEmpty);
+    expect(find.text('편집을 그만둘까요?'), findsNothing);
+    expect(closed, [null]);
   });
 
   testWidgets("'자동 자막'을 다시 누르면 진행 창이 열리고, 자막 파일은 막힌다", (tester) async {

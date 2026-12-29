@@ -179,9 +179,6 @@ class _ContentStudioHubScreenState extends State<ContentStudioHubScreen> {
 
   Future<void> _handleBack(StudioHubProvider hub) async {
     final router = GoRouter.of(context);
-    // 자막을 만드는 중이면 탭이 진행 창을 다시 보여 주고, 나가지 않는다.
-    if (await hub.handleBack()) return;
-    if (!mounted) return;
     if (!hub.hasUnsavedWork) {
       _leave(router);
       return;

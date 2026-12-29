@@ -21,6 +21,8 @@ import 'package:parrokit/core/domain/collection_clip/data/constants/clip_storage
 import 'package:parrokit/core/shared/utils/app_logger.dart';
 import 'package:parrokit/core/shared/utils/write_draft_keeper.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:parrokit/core/app/router/app_router.dart';
 
 import 'package:parrokit/core/state/provider/clip_provider.dart';
 import 'package:parrokit/core/state/provider/user_provider.dart';
@@ -56,6 +58,9 @@ import 'mixins/edit_segment_mixin.dart';
 import 'mixins/edit_tag_mixin.dart';
 import 'mixins/edit_autocomplete_mixin.dart';
 
+/// 자동 자막을 만드는 중에 화면을 떠났을 때.
+const String captionsKeepGoingMessage = '자막을 다 만들면 알려 드릴게요.';
+
 /// 캡션링 provider.
 class CaptioningProvider extends ChangeNotifier
     with EditFileMixin, EditSegmentMixin, EditTagMixin, EditAutocompleteMixin {
@@ -70,6 +75,47 @@ class CaptioningProvider extends ChangeNotifier
   }) : _injectedDraftByEngine = generateDraftByEngine {
     segmentToShow.value = initialSegment;
     _init();
+  }
+
+  /// 자동 자막을 만드는 중에 화면을 떠난 것. 끝까지 만들고, 같은 클립(새 클립은
+  /// null)을 다시 열면 이어 쓴다.
+  ///
+  /// 전에는 다 만들 때까지 뒤로를 막아서, 긴 영상이면 몇 분을 이 화면에서 기다려야
+  /// 했다(12-29).
+  static final Map<int?, CaptioningProvider> _left = {};
+  String? _leftOwner;
+
+  static CaptioningProvider? takeLeft(int? clipId, String? owner) {
+    final left = _left[clipId];
+    if (left == null || left._leftOwner != owner) return null;
+    return _left.remove(clipId);
+  }
+
+  @visibleForTesting
+  static void forgetLeft() => _left.clear();
+
+  bool get _hasLeft => identical(_left[clipId], this);
+
+  void _openAgain() {
+    final context = rootNavigatorKey.currentContext;
+    if (context == null) return;
+    unawaited(GoRouter.of(context).push(clipId == null
+        ? '${AppRoutes.clipsPath}/${AppRoutes.clipsCreatePath}'
+        : AppRoutes.clipsEditPathOf(clipId!)));
+  }
+
+  /// 자동 자막이 끝났다고 알린다. 떠난 뒤면 [label]을 눌러 돌아온다.
+  void _tellAfterStt(String message, {required String label}) {
+    // 진행 창이 닫힌 뒤에 띄운다.
+    Future.delayed(const Duration(milliseconds: 400), () {
+      if (_hasLeft) {
+        // 그 사이 다른 계정으로 바꿨으면 그 사람 일이 아니다.
+        if (_leftOwner != userProvider.currentUser?.id) return;
+        utils.showToast(message, action: (label: label, onPressed: _openAgain));
+      } else {
+        showToast(message);
+      }
+    });
   }
 
   /// 자동 자막 초안 만들기를 바꿔 끼울 자리(정리 잡 반복 227). 안 주면 아래
@@ -181,12 +227,13 @@ class CaptioningProvider extends ChangeNotifier
       _anotherFingerprint == null &&
       _nothingWritten;
 
-  /// 나가면 잃을 것이 있어 물어야 하는지.
+  /// 나가면 잃을 것이 있어 물어야 하는지. 자동 자막을 만드는 중에는 나가도 그대로
+  /// 남아 있어 잃는 것이 없다.
   ///
   /// 전에는 영상만 고르고 나가도 '적은 내용이 모두 사라져요'라고 물었다. 적은 것이
   /// 없으니 맞지 않는 말이고, 영상은 다시 고르면 된다(12-29).
   bool get asksBeforeLeaving =>
-      !(isUntouchedNew || isUnchangedEdit || hasOnlyVideo);
+      !isSttProcessing && !(isUntouchedNew || isUnchangedEdit || hasOnlyVideo);
 
   /// 자막 줄도 본다. 전에는 자막을 적고 영상을 지운 뒤 나가면 묻지도 남기지도
   /// 않고 사라졌다(12-29).
@@ -379,7 +426,9 @@ class CaptioningProvider extends ChangeNotifier
   }
 
   /// 사용자가 '나가기'를 골랐다. 남기지 않고, 고른 영상도 닫을 때 지운다.
-  void discardDraft() => _keeper?.finish();
+  void discardDraft() {
+    if (!isSttProcessing) _keeper?.finish();
+  }
 
   // ─────────────────────────────────────────────────────────────────
   // STT + 초안 생성 (UseCase 위임)
@@ -453,9 +502,7 @@ class CaptioningProvider extends ChangeNotifier
           charged: charged,
           hasBlank: draftHasBlankFields(result.segments),
         );
-        Future.delayed(const Duration(milliseconds: 400), () {
-          showToast(message);
-        });
+        _tellAfterStt(message, label: '보기');
       }
 
       _setSttState(SttProcessState.done);
@@ -466,9 +513,7 @@ class CaptioningProvider extends ChangeNotifier
         }
       });
     } catch (e) {
-      Future.delayed(const Duration(milliseconds: 400), () {
-        showToast(_sttFailureMessage(e));
-      });
+      _tellAfterStt(_sttFailureMessage(e), label: '열기');
       _setSttState(SttProcessState.error);
       Future.delayed(const Duration(seconds: 2), () {
         if (_sttState == SttProcessState.error) {
@@ -807,6 +852,15 @@ class CaptioningProvider extends ChangeNotifier
 
   @override
   void dispose() {
+    if (isSttProcessing && !_disposed) {
+      _left[clipId] = this;
+      _leftOwner = userProvider.currentUser?.id;
+      // 화면을 치우는 중에는 알림을 띄울 수 없다.
+      scheduleMicrotask(() {
+        if (_hasLeft && isSttProcessing) showToast(captionsKeepGoingMessage);
+      });
+      return;
+    }
     // 알림을 눌러 화면이 닫히는 때처럼 묻지 않고 닫혔으면 만들던 것을 남긴다.
     // 그때는 고른 영상도 지우지 않는다. 안 쓰면 48시간 뒤 sweepOld가 치운다.
     // 영상만 고른 것은 남기지 않는다. 남기면 다음 '새 클립'이 안 쓰기로 한 영상을

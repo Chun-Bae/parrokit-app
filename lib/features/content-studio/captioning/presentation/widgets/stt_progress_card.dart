@@ -1,4 +1,3 @@
-import 'package:parrokit/features/content-studio/captioning/data/constants/edit_strings.dart';
 // ============================================================================
 // lib/features/_content/clip_editor/presentation/widgets/stt_progress_card.dart
 // ============================================================================
@@ -14,7 +13,6 @@ import 'package:flutter/material.dart';
 
 import '../models/edit_state.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
-import 'package:parrokit/core/shared/theme/app_tokens.dart';
 
 /// STT 진행 상황 표시 카드.
 class SttProgressCard extends StatelessWidget {
@@ -41,7 +39,7 @@ class SttProgressCard extends StatelessWidget {
 
     final steps = [
       (SttProcessState.extracting, '오디오 추출', Icons.music_note_rounded),
-      (SttProcessState.transcribing, '음성 인식 (STT)', Icons.hearing_rounded),
+      (SttProcessState.transcribing, '음성 인식', Icons.hearing_rounded),
       (SttProcessState.translating, translatingLabel, Icons.translate_rounded),
     ];
 
@@ -55,20 +53,6 @@ class SttProgressCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(Icons.auto_awesome, color: cs.primary, size: 20),
-              const SizedBox(width: 8),
-              Text(
-                EditStrings.sttRunningLabel,
-                style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: context.tokens.primary,
-                    ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
           ...steps.map((step) {
             final (state, label, icon) = step;
             final isActive = sttState == state;

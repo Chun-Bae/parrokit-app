@@ -48,8 +48,8 @@ void main() {
         find.descendant(of: row(label), matching: what);
 
     expect(inRow('오디오 추출', find.byIcon(Icons.check_circle)), findsOneWidget);
-    expect(inRow('음성 인식 (STT)', find.byType(CircularProgressIndicator)),
-        findsOneWidget);
+    expect(
+        inRow('음성 인식', find.byType(CircularProgressIndicator)), findsOneWidget);
     expect(inRow('번역 중', find.byType(CircularProgressIndicator)), findsNothing);
     expect(inRow('번역 중', find.byIcon(Icons.circle_outlined)), findsOneWidget);
   });

@@ -54,16 +54,25 @@ class CaptioningScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
-      create: (context) => CaptioningProvider(
-        clipProvider: context.read<ClipProvider>(),
-        userProvider: context.read<UserProvider>(),
-        clipId: clipId,
-        initialCollectionName: initialCollectionName,
-        initialSegment: initialSegment,
-        generateDraftByEngine: generateDraftByEngine,
-        restoreKept:
-            context.read<StudioHubProvider?>()?.pendingCaptionFilePath == null,
-      ),
+      create: (context) {
+        final userProvider = context.read<UserProvider>();
+        // 음성·영상 만들기에서 파일을 들고 왔으면 그 파일로 새로 만든다.
+        final fresh =
+            context.read<StudioHubProvider?>()?.pendingCaptionFilePath == null;
+        final left = fresh
+            ? CaptioningProvider.takeLeft(clipId, userProvider.currentUser?.id)
+            : null;
+        return left ??
+            CaptioningProvider(
+              clipProvider: context.read<ClipProvider>(),
+              userProvider: userProvider,
+              clipId: clipId,
+              initialCollectionName: initialCollectionName,
+              initialSegment: initialSegment,
+              generateDraftByEngine: generateDraftByEngine,
+              restoreKept: fresh,
+            );
+      },
       child: _CaptioningBody(
         onClose: onClose,
         showAppBar: showAppBar,
@@ -98,6 +107,13 @@ class _CaptioningBodyState extends State<_CaptioningBody> {
     super.didChangeDependencies();
     final vm = context.read<CaptioningProvider>();
     if (vm == _vm) return;
+    if (vm.isSttProcessing) {
+      // 만드는 중에 나갔다 돌아왔다.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !vm.isSttProcessing) return;
+        showSttConfirmDialog(context, vm: vm);
+      });
+    }
     _vm?.another.removeListener(_toTop);
     _vm = vm
       ..another.addListener(_toTop)
@@ -115,6 +131,7 @@ class _CaptioningBodyState extends State<_CaptioningBody> {
 
   @override
   void dispose() {
+    _vm?.another.removeListener(_toTop);
     _scroll.dispose();
     super.dispose();
   }
@@ -164,14 +181,8 @@ class _CaptioningBodyState extends State<_CaptioningBody> {
     // 만들기 화면(허브) 안에 든 때는 뒤로를 허브가 받는다. 전에는 여기서도
     // 받아, 이 탭을 한 번이라도 본 뒤 뒤로를 누르면 두 번 나갔다 - 보관함에서
     // 들어온 사람이 홈까지 나갔고, 다른 탭에 적던 것이 있어 뜬 '나갈까요?' 창은
-    // 뜨자마자 닫혔다(12-28). 자막을 만드는 중에 진행 창을 다시 보여 주는 일만
-    // 허브에 맡겨 둔다.
+    // 뜨자마자 닫혔다(12-28).
     final insideHub = hubProvider != null;
-    hubProvider?.setBackHandler('caption', () async {
-      if (!mounted || !vm.isSttProcessing) return false;
-      await showSttConfirmDialog(context, vm: vm);
-      return true;
-    });
 
     return PopScope(
       canPop: insideHub,
@@ -362,13 +373,6 @@ class _CaptioningBodyState extends State<_CaptioningBody> {
 
   Future<void> _showExitConfirmation(
       BuildContext context, CaptioningProvider vm) async {
-    // 자막을 만드는 중에는 나가지 않는다. 진행 창을 닫아 둔 채 뒤로를 누르면
-    // 아무 일도 없어 고장 난 것 같았다. 진행 창을 다시 보여 준다(손님 눈 목록 36
-    // '피2', 12-26).
-    if (vm.isSttProcessing) {
-      await showSttConfirmDialog(context, vm: vm);
-      return;
-    }
     // 아무것도 안 적었으면 잃을 것이 없으니 묻지 않고 닫는다.
     // 편집으로 열어 구경만 한 때도 마찬가지다(5차 523).
     if (!vm.asksBeforeLeaving) {
