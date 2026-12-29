@@ -17,6 +17,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:parrokit/core/shared/theme/app_theme.dart';
 import 'package:parrokit/core/shared/theme/system_bars_style.dart';
 import 'package:parrokit/core/shared/utils/audio_focus.dart';
 import 'package:go_router/go_router.dart';
@@ -190,14 +191,20 @@ class _ShortsScreenScreenState extends State<ShortsScreen> {
   Widget build(BuildContext context) {
     return Consumer<ShortsProvider>(
       builder: (_, shorts, __) {
-        if (shorts.loading && shorts.shorts.isEmpty) {
-          return const Center(child: CircularProgressIndicator());
-        }
         if (shorts.shorts.isEmpty) {
-          // 영상이 없을 때는 레터박스 검정 대신 보통 화면색을 쓴다.
-          return Scaffold(
-            backgroundColor: Theme.of(context).colorScheme.surface,
-            body: const _NoShorts(),
+          // 아래 탭 막대가 쇼츠에서는 늘 어둡다. 여기만 흰 화면이라 처음 온 사람은
+          // 흰 바탕에 검은 막대를 봤다. 같은 어두운 색으로 맞춘다(12-29).
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: shortsStatusBarStyle,
+            child: Theme(
+              data: AppTheme.dark,
+              child: Scaffold(
+                backgroundColor: Colors.black,
+                body: shorts.loading
+                    ? const Center(child: CircularProgressIndicator())
+                    : const _NoShorts(),
+              ),
+            ),
           );
         }
 

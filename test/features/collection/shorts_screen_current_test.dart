@@ -220,6 +220,18 @@ void main() {
     // 클립이 아예 없는 사람에게 '기기나 서버에…'는 군말이었다(12-28).
     expect(find.textContaining('기기나 서버'), findsNothing);
     expect(find.widgetWithText(FilledButton, '클립 추가'), findsOneWidget);
+    // 아래 탭 막대가 쇼츠에서는 늘 어둡다. 빈 화면만 희면 색이 끊긴다(12-29).
+    final title = tester.element(find.text('쇼츠로 볼 클립이 없어요'));
+    expect(Theme.of(title).brightness, Brightness.dark);
+    expect(
+        tester
+            .widget<Scaffold>(find
+                .ancestor(
+                    of: find.text('쇼츠로 볼 클립이 없어요'),
+                    matching: find.byType(Scaffold))
+                .first)
+            .backgroundColor,
+        Colors.black);
   });
 
   testWidgets('Drive에만 남은 클립이 있으면 왜 안 나오는지 알린다', (tester) async {
