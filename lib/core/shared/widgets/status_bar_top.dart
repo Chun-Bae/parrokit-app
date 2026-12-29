@@ -11,34 +11,77 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
-class StatusBarTop extends StatelessWidget {
+/// 테스트에서 바꿔 끼우는 시계.
+@visibleForTesting
+DateTime Function() statusBarClock = DateTime.now;
+
+/// 기기는 '맨 위로'를 화면 왼쪽 위 모서리(0,0)를 **누른 척해서** 알려 준다. 손가락이
+/// 딱 그 점을 누르는 일은 없다(모서리가 둥글다).
+///
+/// 이 가짜 눌림은 여기서 다 받고 아래로 보내지 않는다. 아이패드(26.1부터)는 시계
+/// 자리가 64까지 넓어져, 머리줄 단추의 위쪽을 눌러도 가짜 눌림이 따라온다. 그것이
+/// 방금 뜬 창의 바깥에 떨어져 창이 바로 닫혔다 - 보관함 '+'를 눌러도 아무 일이
+/// 없는 것처럼 보였다(12-29 시뮬레이터, Flutter 이슈 177992, Flutter 3.41에서
+/// 고쳐짐). 아이폰에서도 시계를 누르면 떠 있던 창이 닫혔다.
+class StatusBarTop extends StatefulWidget {
   const StatusBarTop({super.key, required this.child});
 
   final Widget child;
 
   @override
+  State<StatusBarTop> createState() => _StatusBarTopState();
+}
+
+class _StatusBarTopState extends State<StatusBarTop> {
+  /// 화면 속을 진짜로 만진 마지막 때.
+  DateTime? _touched;
+
+  static const _echo = Duration(milliseconds: 500);
+
+  void _onTouch(PointerEvent event) {
+    if (event.position == Offset.zero ||
+        event.position.dy < MediaQuery.viewPaddingOf(context).top) {
+      return;
+    }
+    _touched = statusBarClock();
+  }
+
+  void _toTopIfAsked() {
+    final touched = _touched;
+    // 방금 만진 것에 따라온 신호다. 그 단추가 할 일은 이미 했다.
+    if (touched != null && statusBarClock().difference(touched) < _echo) return;
+    _listInView(context)?.animateTo(0,
+        duration: const Duration(milliseconds: 400),
+        curve: Curves.easeOutCubic);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final height = MediaQuery.viewPaddingOf(context).top;
-    return Stack(children: [
-      Positioned.fill(child: child),
-      if (defaultTargetPlatform == TargetPlatform.iOS && height > 0)
-        Positioned(
-          left: 0,
-          right: 0,
-          top: 0,
-          height: height,
-          child: _OnlyWhen(
-            () => _listInView(context) != null,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              excludeFromSemantics: true, // 화면 읽기는 시계에 제 손짓이 있다.
-              onTap: () => _listInView(context)?.animateTo(0,
-                  duration: const Duration(milliseconds: 400),
-                  curve: Curves.easeOutCubic),
+    final ios = defaultTargetPlatform == TargetPlatform.iOS;
+    return Listener(
+      onPointerDown: ios ? _onTouch : null,
+      onPointerUp: ios ? _onTouch : null,
+      child: Stack(children: [
+        Positioned.fill(child: widget.child),
+        if (ios)
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            height: height > 0 ? height : 1,
+            child: _OnlyWhen(
+              (position) =>
+                  position == Offset.zero || _listInView(context) != null,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true, // 화면 읽기는 시계에 제 손짓이 있다.
+                onTap: _toTopIfAsked,
+              ),
             ),
           ),
-        ),
-    ]);
+      ]),
+    );
   }
 }
 
@@ -91,7 +134,7 @@ ScrollPosition? _toTop(ScrollableState list) {
 class _OnlyWhen extends SingleChildRenderObjectWidget {
   const _OnlyWhen(this.when, {required super.child});
 
-  final ValueGetter<bool> when;
+  final bool Function(Offset position) when;
 
   @override
   RenderObject createRenderObject(BuildContext context) => _RenderWhen(when);
@@ -104,11 +147,11 @@ class _OnlyWhen extends SingleChildRenderObjectWidget {
 class _RenderWhen extends RenderProxyBox {
   _RenderWhen(this.when);
 
-  ValueGetter<bool> when;
+  bool Function(Offset position) when;
 
   @override
   bool hitTest(BoxHitTestResult result, {required Offset position}) =>
       size.contains(position) &&
-      when() &&
+      when(position) &&
       super.hitTest(result, position: position);
 }
