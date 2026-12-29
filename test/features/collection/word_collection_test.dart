@@ -566,7 +566,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('review-known')));
     await tester.pumpAndSettle();
-    expect(find.text('알아요 1개 · 다시 0개'), findsOneWidget);
+    expect(find.text('알아요 1개'), findsOneWidget);
     expect(find.text('다시 본 단어까지 끝냈어요'), findsOneWidget);
     expect(find.byKey(const ValueKey('review-again-round')), findsNothing);
   });

@@ -91,8 +91,7 @@ void main() {
         await answer(tester);
       }
       expect(textOf(tester, 'sentence-review-done'), '20개를 마쳤어요');
-      expect(
-          textOf(tester, 'sentence-review-tally'), '알아요 20개 · 다시 0개 · 남은 40개');
+      expect(textOf(tester, 'sentence-review-tally'), '알아요 20개 · 남은 40개');
 
       await tester.tap(find.text('20개 더 하기'));
       await tester.pump();
@@ -142,7 +141,7 @@ void main() {
         await answer(tester);
       }
       expect(textOf(tester, 'sentence-review-done'), '오늘 문장 복습을 마쳤어요');
-      expect(textOf(tester, 'sentence-review-tally'), '알아요 3개 · 다시 0개');
+      expect(textOf(tester, 'sentence-review-tally'), '알아요 3개');
     });
   });
 
@@ -197,7 +196,7 @@ void main() {
       await closeOverlay(tester);
 
       expect(textOf(tester, 'review-done-title'), '20개를 마쳤어요');
-      expect(textOf(tester, 'word-review-tally'), '알아요 20개 · 다시 0개 · 남은 30개');
+      expect(textOf(tester, 'word-review-tally'), '알아요 20개 · 남은 30개');
       await tester.tap(find.text('20개 더 하기'));
       await tester.pumpAndSettle();
       expect(textOf(tester, 'review-word'), 'word20');

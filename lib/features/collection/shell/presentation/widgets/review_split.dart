@@ -29,8 +29,9 @@ String reviewTally({
   required int left,
 }) =>
     [
-      '알아요 $known개',
-      '다시 $again개',
+      // 하나도 없는 쪽은 적지 않는다. 다 맞혀도 '다시 0개'가 붙었다(12-29).
+      if (known > 0) '알아요 $known개',
+      if (again > 0) '다시 $again개',
       if (left > 0) '남은 $left개',
     ].join(' · ');
 

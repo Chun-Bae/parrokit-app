@@ -113,7 +113,7 @@ void main() {
       expect(find.byKey(const ValueKey('reward-celebration')), findsOneWidget);
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
-      expect(find.text('알아요 2개 · 다시 0개'), findsOneWidget);
+      expect(find.text('알아요 2개'), findsOneWidget);
       expect(grants, 2);
       final calendar = await PracticeCalendar.load('guest');
       expect(calendar.wordCounts.values, [2]);
@@ -152,7 +152,7 @@ void main() {
       expect(find.text('뜻 a'), findsOneWidget);
       expect(await SentenceReviewStore.loadAll('guest'), isEmpty);
       await tap(tester, 'sentence-review-again');
-      expect(find.text('알아요 0개 · 다시 1개'), findsOneWidget);
+      expect(find.text('다시 1개'), findsOneWidget);
       expect((await SentenceReviewStore.loadAll('guest'))['a']!.easyCount, 0);
     });
 
