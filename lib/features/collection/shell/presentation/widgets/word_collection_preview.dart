@@ -3167,6 +3167,7 @@ class _WordReviewSheetState extends State<WordReviewSheet>
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final done = index >= queue.length;
+    final tally = reviewTally(known: knownCount, left: rest.length);
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
@@ -3196,22 +3197,20 @@ class _WordReviewSheetState extends State<WordReviewSheet>
                           size: 48, color: colors.primary),
                       const SizedBox(height: 12),
                       Text(
-                          round > 0
-                              ? '다시 본 단어까지 끝냈어요'
-                              : rest.isEmpty
-                                  ? '오늘 복습을 마쳤어요'
-                                  : '${queue.length}개를 마쳤어요',
-                          key: const ValueKey('review-done-title'),
-                          style: context.texts.titleMedium),
-                      const SizedBox(height: 4),
-                      Text(
-                          reviewTally(
-                              known: knownCount,
+                          reviewDoneTitle('단어',
+                              round: round,
+                              total: queue.length,
                               again: again.length,
                               left: rest.length),
-                          key: const ValueKey('word-review-tally'),
-                          style: context.texts.bodySmall
-                              .copyWith(color: colors.onSurfaceVariant)),
+                          key: const ValueKey('review-done-title'),
+                          style: context.texts.titleMedium),
+                      if (tally.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(tally,
+                            key: const ValueKey('word-review-tally'),
+                            style: context.texts.bodySmall
+                                .copyWith(color: colors.onSurfaceVariant)),
+                      ],
                       if (earnedCrackers > 0) ...[
                         const SizedBox(height: 6),
                         Text(practiceRewardEarned(earnedCrackers),

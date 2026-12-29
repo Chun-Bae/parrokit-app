@@ -88,7 +88,8 @@ void main() {
     await tapKey(tester, 'sentence-review-again');
     await tapKey(tester, 'reveal-sentence');
     await tapKey(tester, 'sentence-review-known');
-    expect(find.text('알아요 1개 · 다시 1개'), findsOneWidget);
+    expect(find.text('2개를 다 봤어요'), findsOneWidget);
+    expect(find.text('알아요 1개'), findsOneWidget);
     await tapKey(tester, 'sentence-review-again-round');
     expect(find.text("'다시' 고른 문장"), findsOneWidget);
     expect(find.text('Sentence a'), findsOneWidget);

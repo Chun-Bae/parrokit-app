@@ -22,16 +22,26 @@ class ReviewStep<T> {
   late final Future<void> written;
 }
 
-/// 마친 화면의 셈. 남은 것은 있을 때만 적는다.
-String reviewTally({
-  required int known,
+/// 마친 화면의 제목. [noun]은 '문장'이나 '단어'다.
+///
+/// '다시'를 고른 것은 오늘 복습에 그대로 남는다. 전에는 다섯 개 모두 '다시'여도
+/// '오늘 복습을 마쳤어요'라고 했다(12-29).
+String reviewDoneTitle(
+  String noun, {
+  required int round,
+  required int total,
   required int again,
   required int left,
-}) =>
-    [
-      // 하나도 없는 쪽은 적지 않는다. 다 맞혀도 '다시 0개'가 붙었다(12-29).
+}) {
+  if (again > 0) return '$total개를 다 봤어요';
+  if (round > 0) return '다시 본 $noun까지 끝냈어요';
+  return left > 0 ? '$total개를 마쳤어요' : '오늘 $noun 복습을 마쳤어요';
+}
+
+/// 마친 화면의 셈. 하나도 없는 것은 적지 않는다. '다시'의 수는 바로 아래 '한 번 더'
+/// 단추에 있다. 적을 것이 없으면 빈 글이다.
+String reviewTally({required int known, required int left}) => [
       if (known > 0) '알아요 $known개',
-      if (again > 0) '다시 $again개',
       if (left > 0) '남은 $left개',
     ].join(' · ');
 

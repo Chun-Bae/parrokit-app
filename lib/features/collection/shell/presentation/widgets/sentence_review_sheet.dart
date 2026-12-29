@@ -190,6 +190,7 @@ class _SentenceReviewSheetState extends State<SentenceReviewSheet>
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final done = index >= queue.length;
+    final tally = reviewTally(known: knownCount, left: rest.length);
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
@@ -216,22 +217,20 @@ class _SentenceReviewSheetState extends State<SentenceReviewSheet>
                           size: 48, color: colors.primary),
                       const SizedBox(height: 12),
                       Text(
-                          round > 0
-                              ? '다시 본 문장까지 끝냈어요'
-                              : rest.isEmpty
-                                  ? '오늘 문장 복습을 마쳤어요'
-                                  : '${queue.length}개를 마쳤어요',
-                          key: const ValueKey('sentence-review-done'),
-                          style: context.texts.titleMedium),
-                      const SizedBox(height: 4),
-                      Text(
-                          reviewTally(
-                              known: knownCount,
+                          reviewDoneTitle('문장',
+                              round: round,
+                              total: queue.length,
                               again: again.length,
                               left: rest.length),
-                          key: const ValueKey('sentence-review-tally'),
-                          style: context.texts.bodySmall
-                              .copyWith(color: colors.onSurfaceVariant)),
+                          key: const ValueKey('sentence-review-done'),
+                          style: context.texts.titleMedium),
+                      if (tally.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(tally,
+                            key: const ValueKey('sentence-review-tally'),
+                            style: context.texts.bodySmall
+                                .copyWith(color: colors.onSurfaceVariant)),
+                      ],
                     ], actions: [
                       if (again.isNotEmpty) ...[
                         SizedBox(

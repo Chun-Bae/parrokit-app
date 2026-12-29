@@ -345,7 +345,7 @@ void main() {
     expect(find.text('밤'), findsWidgets);
     await tester.tap(find.byKey(const ValueKey('review-known')));
     await tester.pumpAndSettle();
-    expect(find.text('오늘 복습을 마쳤어요'), findsOneWidget);
+    expect(find.text('오늘 단어 복습을 마쳤어요'), findsOneWidget);
     expect((await MyWordStore.load('guest')).single.meaning, '밤');
   });
 
@@ -440,7 +440,7 @@ void main() {
     expect(find.text('미묘한'), findsWidgets);
     await tester.tap(find.byKey(const ValueKey('review-known')));
     await tester.pumpAndSettle();
-    expect(find.text('오늘 복습을 마쳤어요'), findsOneWidget);
+    expect(find.text('오늘 단어 복습을 마쳤어요'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('finish-word-review')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('word-review-deck')), findsNothing);
@@ -548,8 +548,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('review-known')));
     await tester.pumpAndSettle();
 
-    expect(find.text('오늘 복습을 마쳤어요'), findsOneWidget);
-    expect(find.text('알아요 1개 · 다시 1개'), findsOneWidget);
+    expect(find.text('2개를 다 봤어요'), findsOneWidget);
+    expect(find.text('알아요 1개'), findsOneWidget);
 
     // 전에는 '다시'를 골라도 창을 닫고 '시작'을 다시 눌러야 그 단어를
     // 또 볼 수 있었다.

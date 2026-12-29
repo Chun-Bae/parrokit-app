@@ -96,7 +96,8 @@ void main() {
         await tap(tester, 'reveal-word');
         await tap(tester, key);
       }
-      expect(find.text('알아요 1개 · 다시 1개'), findsOneWidget);
+      expect(find.text('알아요 1개'), findsOneWidget);
+      expect(find.text("'다시' 고른 1개 한 번 더"), findsOneWidget);
       // 다 끝난 화면에서 둘 다 거꾸로 되돌린다.
       await tester.tap(undo);
       await tester.pumpAndSettle();
@@ -152,7 +153,10 @@ void main() {
       expect(find.text('뜻 a'), findsOneWidget);
       expect(await SentenceReviewStore.loadAll('guest'), isEmpty);
       await tap(tester, 'sentence-review-again');
-      expect(find.text('다시 1개'), findsOneWidget);
+      // 다 '다시'면 마친 것이 아니다. 개수는 단추에만 적는다(12-29).
+      expect(find.text('1개를 다 봤어요'), findsOneWidget);
+      expect(find.byKey(const ValueKey('sentence-review-tally')), findsNothing);
+      expect(find.text("'다시' 고른 1개 한 번 더"), findsOneWidget);
       expect((await SentenceReviewStore.loadAll('guest'))['a']!.easyCount, 0);
     });
 
