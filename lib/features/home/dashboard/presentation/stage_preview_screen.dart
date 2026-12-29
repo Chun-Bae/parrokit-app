@@ -137,7 +137,15 @@ class StagePreviewScreen extends StatefulWidget {
 }
 
 class _StagePreviewScreenState extends State<StagePreviewScreen>
-    with TickerProviderStateMixin, WidgetsBindingObserver {
+    with
+        TickerProviderStateMixin,
+        WidgetsBindingObserver,
+        AutomaticKeepAliveClientMixin {
+  /// 홈을 내려 무대가 화면 밖으로 나가면 목록이 무대를 버린다. 듣기나 따라 말하기를
+  /// 켜 둔 채 아래 기록을 보러 가면 소리가 끊기고 모드까지 꺼졌다(12-29).
+  @override
+  bool get wantKeepAlive => listenMode || mode == _SpeakingMode.repeat;
+
   late final animation = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 3),
@@ -841,6 +849,7 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
 
   void setListenMode(bool on) {
     setState(() => listenMode = on);
+    updateKeepAlive();
     if (on) _noVoiceTold.clear();
     applyVoiceSetting();
   }
@@ -1193,6 +1202,7 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
       paused = false;
       awaitingResponse = false;
     });
+    updateKeepAlive();
     pendingAdvance = false;
     stopTts();
     animation.reset();
@@ -1428,6 +1438,7 @@ class _StagePreviewScreenState extends State<StagePreviewScreen>
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final palette = HomeTokens.of(context);
     final accent = palette.primary;
     final content =

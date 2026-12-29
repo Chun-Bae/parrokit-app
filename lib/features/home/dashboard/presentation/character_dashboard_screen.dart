@@ -25,6 +25,7 @@ import 'package:parrokit/core/shared/widgets/learning_language_picker.dart';
 import 'package:parrokit/features/collection/library/presentation/widgets/clip_backup_action.dart';
 
 import 'package:parrokit/core/shared/theme/app_tokens.dart';
+import 'package:parrokit/core/shared/widgets/keep_alive.dart';
 import 'widgets/study_garden_preview.dart';
 import 'widgets/most_practiced_card.dart';
 import 'widgets/other_language_reviews.dart';
@@ -448,6 +449,11 @@ class _CharacterDashboardScreenState extends State<CharacterDashboardScreen>
                 final mostPracticed =
                     MostPracticedCard(accountId: accountId, language: language);
 
+                // 화면 밖으로 나가도 카드를 버리지 않는다. 버리면 다시 다가갈 때 '읽는
+                // 중' 높이로 새로 만들어졌다가 커지며 보던 자리를 밀어, 맨 아래에서
+                // 한 번 더 밀면 화면이 위로 껑충 뛰었다(12-29).
+                Widget kept(Widget child) => TabKeepAlive(child: child);
+
                 if (!usesWideDashboard(screen)) {
                   return ListView(
                     controller: scrollController,
@@ -456,12 +462,12 @@ class _CharacterDashboardScreenState extends State<CharacterDashboardScreen>
                       stage,
                       padded(startBar),
                       const SizedBox(height: 20),
-                      padded(languageRow),
+                      kept(padded(languageRow)),
                       const SizedBox(height: 16),
-                      ...records.map(padded),
+                      for (final card in records) kept(padded(card)),
                       const SizedBox(height: 30),
-                      padded(garden),
-                      padded(mostPracticed),
+                      kept(padded(garden)),
+                      kept(padded(mostPracticed)),
                     ],
                   );
                 }
@@ -504,7 +510,7 @@ class _CharacterDashboardScreenState extends State<CharacterDashboardScreen>
                           24,
                           bottomSpace,
                         ),
-                        children: records,
+                        children: [for (final card in records) kept(card)],
                       ),
                     ),
                   ],
