@@ -15,6 +15,10 @@ DialogThemeData appDialogTheme(ColorScheme cs, {required bool isDark}) {
     backgroundColor: isDark ? AppColors.surfaceContainerDark : cs.surface,
     elevation: 0,
     surfaceTintColor: Colors.transparent,
+    // 넓은 화면에서 창이 화면 폭까지 늘어나지 않게 한다. 아이패드에서 두 줄짜리
+    // 안내 창이 화면 끝에서 끝까지 벌어졌다(12-29 시뮬레이터). 560은 바닥 창
+    // 대신 뜨는 가운데 카드(centeredSheetWidth)와 같은 폭이다.
+    constraints: const BoxConstraints(minWidth: 280, maxWidth: 560),
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(AppRadius.lg),
     ),

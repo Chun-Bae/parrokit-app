@@ -95,6 +95,8 @@ class _SentenceImportMethodDialogState
       key: const ValueKey('import-method-dialog'),
       insetPadding:
           EdgeInsets.symmetric(horizontal: 20, vertical: short ? 8 : 24),
+      // 눕히면 두 칸이라 다른 창(560)보다 넓다.
+      constraints: const BoxConstraints(minWidth: 280),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: side ? 720 : 440, maxHeight: 600),
         child: Column(
@@ -252,6 +254,7 @@ class _SentenceImportMethodDialogState
         builder: (context) => Dialog(
           key: const ValueKey('import-sample-viewer'),
           insetPadding: const EdgeInsets.all(12),
+          constraints: const BoxConstraints(minWidth: 280),
           child: Stack(children: [
             InteractiveViewer(
               maxScale: 4,
