@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'app_logger.dart';
+import 'toast_over_sheet.dart';
 import 'undo_toast.dart';
 
 final scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
@@ -39,6 +40,9 @@ Duration toastDuration(String msg) =>
 /// 화면이 아직 없거나(앱 시작 전) 테스트처럼 바인딩이 없는 데서 불러도
 /// 터지지 않는다. 알리지 못하면 로그만 남긴다(5차 382).
 ///
+/// 아래에서 올라온 창이 떠 있으면 그 창 위에 띄운다([showToastOverSheet]). 화면
+/// 아래의 알림은 창 뒤에 깔려 안 보인다.
+///
 /// [hold]면 이 말도 다음 토스트가 지우지 못한다([holdToast]). [action]이 있으면
 /// 단추를 함께 띄우고, 누를 만큼 더 오래 둔다.
 void showToast(
@@ -57,6 +61,23 @@ void showToast(
     AppLogger.w('🍞 Toast (no messenger): $msg');
     return;
   }
+  final overSheet = openSheetOverlay;
+  if (overSheet != null) {
+    showToastOverSheet(
+      overSheet,
+      msg,
+      duration: action == null
+          ? toastDuration(msg)
+          // 화면 읽기로는 시간 안에 단추까지 가기 어렵다.
+          : actionToastPersists(overSheet.context)
+              ? const Duration(seconds: 30)
+              : undoToastDuration,
+      action: action,
+    );
+    AppLogger.d('[🍞] $msg');
+    return;
+  }
+  hideToastOverSheet();
   if (!identical(_heldBy, messenger)) messenger.hideCurrentSnackBar();
   final shown = messenger.showSnackBar(
     SnackBar(

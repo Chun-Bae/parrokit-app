@@ -17,6 +17,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:parrokit/core/app/router/app_shell.dart';
 import 'package:parrokit/core/shared/theme/app_radius.dart';
+import 'package:parrokit/core/shared/utils/toast_over_sheet.dart';
 
 /// 시트를 가운데 카드로 띄우는 화면의 가장 짧은 변(논리 픽셀). 아이패드
 /// 미니(744)부터이고, 아이폰과 좁게 나눠 띄운 창은 아니다.
@@ -42,9 +43,12 @@ final ValueNotifier<int> openAppSheetCount = ValueNotifier<int>(0);
 
 /// 공통 시트를 쓰지 않고 showModalBottomSheet를 직접 부르는 곳에서도
 /// 탭 바 숨김만 같이 쓰려고 열어 둔다. [show]가 끝나면 다시 보인다.
-Future<T?> withNavBarHiddenForSheet<T>(Future<T?> Function() show) {
+/// [navigator]는 그 창이 얹히는 곳이다. 창 안에서 띄운 알림이 그 위에 보인다.
+Future<T?> withNavBarHiddenForSheet<T>(
+    NavigatorState navigator, Future<T?> Function() show) {
   openAppSheetCount.value++;
-  return show().whenComplete(() => openAppSheetCount.value--);
+  return trackOpenSheet(navigator, show())
+      .whenComplete(() => openAppSheetCount.value--);
 }
 
 /// 지금 화면에 아래 탭 바가 있는지. 라우터 밖(테스트 등)에서는 없다고 본다.
@@ -87,21 +91,24 @@ Future<T?> showAppSheet<T>({
       ? (context) => SingleChildScrollView(child: Builder(builder: builder))
       : builder;
   openAppSheetCount.value++;
+  final navigator =
+      Navigator.of(context, rootNavigator: rootNavigator ?? hasNavBar);
   if (usesCenteredSheet(MediaQuery.sizeOf(context))) {
-    return showDialog<T>(
-      context: context,
-      useRootNavigator: rootNavigator ?? hasNavBar,
-      barrierDismissible: dismissible,
-      builder: (context) =>
-          _CenteredSheet(fullHeight: fullHeight, builder: content),
+    return trackOpenSheet(
+      navigator,
+      showDialog<T>(
+        context: context,
+        useRootNavigator: rootNavigator ?? hasNavBar,
+        barrierDismissible: dismissible,
+        builder: (context) =>
+            _CenteredSheet(fullHeight: fullHeight, builder: content),
+      ),
     ).whenComplete(() => openAppSheetCount.value--);
   }
   // 탭 바는 셸의 Scaffold가 그리므로 그 위에 뜨려면 루트 내비게이터가 필요하다.
   // 탭 바가 없는 화면(과 라우터 밖)에서는 그 화면의 내비게이터에 그대로 띄운다.
   // 전에 늘 루트로 띄웠더니 화면 안에 내비게이터를 따로 둔 곳에서 시트가
   // 그 화면 밖으로 빠져나갔다.
-  final navigator =
-      Navigator.of(context, rootNavigator: rootNavigator ?? hasNavBar);
   final localizations = MaterialLocalizations.of(context);
   final sheet = _AppSheetRoute<T>(
     openerTheme: Theme.of(context),
@@ -127,7 +134,8 @@ Future<T?> showAppSheet<T>({
     // (5차, 사용자 의견).
     builder: content,
   );
-  return navigator.push(sheet).whenComplete(() => openAppSheetCount.value--);
+  return trackOpenSheet(navigator, navigator.push(sheet))
+      .whenComplete(() => openAppSheetCount.value--);
 }
 
 /// `showModalBottomSheet`가 띄우는 것과 같은 창인데, 적던 글이 있으면 끌어내려 닫을

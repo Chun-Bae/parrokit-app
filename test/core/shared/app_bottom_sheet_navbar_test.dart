@@ -73,6 +73,7 @@ void main() {
     ));
 
     final future = withNavBarHiddenForSheet<void>(
+      Navigator.of(ctx),
       () => showModalBottomSheet<void>(
         context: ctx,
         builder: (_) => const SizedBox(height: 100, child: Text('직접 시트')),

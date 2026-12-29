@@ -59,33 +59,35 @@ Future<SentenceImportResult?> showSentenceImportSheet(
     // 탭 바는 UiKitView로 띄운 네이티브 뷰라 프레임 밖 위쪽에 그림자를
     // 드리우고, 그게 시트 위로 희미한 가로선으로 비친다(5차). 공통 시트와
     // 같게 시트가 떠 있는 동안은 탭 바를 숨긴다.
-    withNavBarHiddenForSheet(() =>
-        // 다른 시트와 달리 공통 showAppSheet를 쓰지 않는다. 이 시트는 가져오는
-        // 동안 루트에 진행 창을 띄웠다 닫는데, 공통 시트로 바꾸면 중첩 내비게이터
-        // 안에서 진행 창이 닫히지 않고 남았다(회귀 테스트가 멈춤). 원인을 찾기
-        // 전까지 예전 설정을 그대로 둔다. 화면은 거의 전체 높이라 탭 바와 겹치는
-        // 문제는 적다.
-        showModalBottomSheet<SentenceImportResult>(
-          context: context,
-          // 창 밖 어두운 곳의 이름. 안 주면 화면 읽기가 '스크림'이라고 읽는다
-          // (손님 눈 목록 8 '누', 12-24 에뮬레이터).
-          barrierLabel: '창 닫기',
-          useRootNavigator: true,
-          isScrollControlled: true,
-          useSafeArea: true,
-          showDragHandle: true,
-          enableDrag: false,
-          builder: (context) => SentenceImportSheet(
-            items: items,
-            defaultLanguage: defaultLanguage,
-            existingKeys: existingKeys,
-            addSome: addSome,
-            removeSome: removeSome,
-            edits: edits,
-            editSome: editSome,
-            batchSize: batchSize,
-          ),
-        ));
+    withNavBarHiddenForSheet(
+        Navigator.of(context, rootNavigator: true),
+        () =>
+            // 다른 시트와 달리 공통 showAppSheet를 쓰지 않는다. 이 시트는 가져오는
+            // 동안 루트에 진행 창을 띄웠다 닫는데, 공통 시트로 바꾸면 중첩 내비게이터
+            // 안에서 진행 창이 닫히지 않고 남았다(회귀 테스트가 멈춤). 원인을 찾기
+            // 전까지 예전 설정을 그대로 둔다. 화면은 거의 전체 높이라 탭 바와 겹치는
+            // 문제는 적다.
+            showModalBottomSheet<SentenceImportResult>(
+              context: context,
+              // 창 밖 어두운 곳의 이름. 안 주면 화면 읽기가 '스크림'이라고 읽는다
+              // (손님 눈 목록 8 '누', 12-24 에뮬레이터).
+              barrierLabel: '창 닫기',
+              useRootNavigator: true,
+              isScrollControlled: true,
+              useSafeArea: true,
+              showDragHandle: true,
+              enableDrag: false,
+              builder: (context) => SentenceImportSheet(
+                items: items,
+                defaultLanguage: defaultLanguage,
+                existingKeys: existingKeys,
+                addSome: addSome,
+                removeSome: removeSome,
+                edits: edits,
+                editSome: editSome,
+                batchSize: batchSize,
+              ),
+            ));
 
 /// 언어와 문장으로 같은 문장인지 가리는 키.
 String sentenceImportKey(String language, String text) =>
