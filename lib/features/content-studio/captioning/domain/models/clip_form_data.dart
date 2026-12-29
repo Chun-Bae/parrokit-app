@@ -110,11 +110,17 @@ const _sentinel = Object();
 /// 영상 길이는 넣지 않는다. 사람이 적는 값이 아니라 미리 보기가 열리며 다시 재는
 /// 값이라, 저장해 둔 길이와 조금만 달라도 손대지 않은 클립이 바뀐 것이 됐다
 /// (손님 눈 목록 43 '처3', 12-27 아이폰).
+///
+/// 빈 시각은 0으로 본다. 시각 칸이 화면에 뜨면서 빈칸을 00:00.000으로 채워, 구간이
+/// 없는 클립은 열어 보기만 해도 고친 것이 됐다(12-29).
 String clipFormFingerprint(ClipFormData data) => [
       data.collectionName ?? '',
       data.clipTitle,
       data.filePath ?? '',
       data.tags.join('\u0001'),
       for (final seg in data.segments)
-        [seg.start, seg.end, seg.original, seg.pron, seg.ko].join('\u0002'),
+        [_time(seg.start), _time(seg.end), seg.original, seg.pron, seg.ko]
+            .join('\u0002'),
     ].join('\u0003');
+
+String _time(String text) => text.isEmpty ? '00:00.000' : text;

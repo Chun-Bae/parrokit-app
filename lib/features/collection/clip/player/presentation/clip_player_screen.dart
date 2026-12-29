@@ -282,15 +282,27 @@ class _ClipPlayerViewState extends State<_ClipPlayerView>
           surfaceTintColor: Colors.transparent,
           elevation: 0,
           foregroundColor: fg,
-          title: const Text('재생'),
+          title: Text(vm.clip?.title ?? '재생'),
         ),
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
-            child: Text(
-              vm.clip == null ? clipNotFoundMessage : clipHasNoSegmentsMessage,
-              textAlign: TextAlign.center,
-            ),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(
+                vm.clip == null
+                    ? clipNotFoundMessage
+                    : clipHasNoSegmentsMessage,
+                textAlign: TextAlign.center,
+              ),
+              if (vm.clip != null) ...[
+                const SizedBox(height: 16),
+                FilledButton(
+                  key: const ValueKey('player-add-segments'),
+                  onPressed: () => _edit(vm),
+                  child: const Text('자막 넣기'),
+                ),
+              ],
+            ]),
           ),
         ),
       );

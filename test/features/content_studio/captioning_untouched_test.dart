@@ -175,7 +175,7 @@ void main() {
   });
 
   group('편집', () {
-    Future<int> seedClip({bool inFolder = true}) async {
+    Future<int> seedClip({bool inFolder = true, bool subtitled = true}) async {
       final clipId = await db.into(db.clips).insert(ClipsCompanion.insert(
             title: '원래 제목',
             filePath: videoPath,
@@ -186,6 +186,7 @@ void main() {
                     .insert(CollectionsCompanion.insert(name: '폴더')))
                 : const Value.absent(),
           ));
+      if (!subtitled) return clipId;
       await db.into(db.segments).insert(SegmentsCompanion.insert(
           clipId: clipId,
           startMs: 0,
@@ -214,6 +215,20 @@ void main() {
       expect(vm.isUnchangedEdit, isTrue);
       vm.segmentForms.first.koCtl.text = '안녕하세요';
       expect(vm.isUnchangedEdit, isFalse);
+    });
+
+    test('자막이 없는 클립도 열어 보기만 했으면 묻지 않는다', () async {
+      final vm = open(clipId: await seedClip(subtitled: false));
+      await pumpEventQueue(times: 50);
+      expect(vm.isLoadingForEdit, isFalse);
+      expect(vm.asksBeforeLeaving, isFalse);
+      // 시각 칸이 화면에 뜨면서 빈칸을 0으로 채운다. 사람이 적은 것이 아니다.
+      vm.segmentForms.single
+        ..startCtl.text = '00:00.000'
+        ..endCtl.text = '00:00.000';
+      expect(vm.asksBeforeLeaving, isFalse);
+      vm.segmentForms.single.endCtl.text = '00:01.000';
+      expect(vm.asksBeforeLeaving, isTrue);
     });
 
     test("'추가'를 안 누른 태그만 있어도 바뀐 것이다", () async {

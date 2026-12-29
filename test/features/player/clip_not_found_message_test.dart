@@ -15,10 +15,15 @@ void main() {
     expect(clipNotFoundMessage, '클립을 찾을 수 없어요.');
   });
 
-  test('구간이 없는 클립은 없는 클립이라 하지 않고 할 일을 적는다', () {
+  test('구간이 없는 클립은 없는 클립이라 하지 않고 자막을 넣게 한다', () {
     expect(clipHasNoSegmentsMessage, isNot(clipNotFoundMessage));
     expect(clipHasNoSegmentsMessage, contains('구간이 없어요'));
-    expect(clipHasNoSegmentsMessage, contains('클립 편집'));
+    // 할 일은 글이 아니라 단추가 한다(12-29).
+    expect(
+        File('lib/features/collection/clip/player/presentation/'
+                'clip_player_screen.dart')
+            .readAsStringSync(),
+        contains("ValueKey('player-add-segments')"));
   });
 
   test('lib 어디에도 이 말을 손으로 적은 곳이 없다', () {
